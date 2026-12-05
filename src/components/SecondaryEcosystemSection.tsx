@@ -18,7 +18,7 @@ export const SecondaryEcosystemSection: React.FC<SecondaryEcosystemSectionProps>
       {builds.map((build) => (
         <div
           key={build.id}
-          className="flex flex-col justify-between gap-6 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 sm:p-8 lg:flex-row lg:items-center"
+          className="sb-card-hover flex flex-col justify-between gap-6 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 sm:p-8 lg:flex-row lg:items-center"
           style={{ borderRadius: 'var(--radius-card)' }}
         >
           <div className="max-w-2xl">

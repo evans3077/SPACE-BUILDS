@@ -26,8 +26,6 @@ import type {
   ReferralRuleConfig,
   SocialAccount,
   StoreProfile,
-  ThemeConfig,
-  ThemeKey,
 } from '../types';
 import { apiRequest } from '../lib/api';
 
@@ -40,7 +38,6 @@ interface AdminDashboardViewProps {
 
 interface AdminOverviewPayload {
   storeProfile: StoreProfile;
-  themes: ThemeConfig[];
   brandColors: BrandColorScheme;
   currencies: CurrencyConfig[];
   socialAccounts: SocialAccount[];
@@ -54,7 +51,7 @@ interface AdminOverviewPayload {
 }
 
 type AdminTab =
-  | 'themes'
+  | 'colors'
   | 'store'
   | 'builds'
   | 'catalog'
@@ -77,7 +74,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [authLoading, setAuthLoading] = React.useState(false);
 
   const [data, setData] = React.useState<AdminOverviewPayload | null>(null);
-  const [activeTab, setActiveTab] = React.useState<AdminTab>('themes');
+  const [activeTab, setActiveTab] = React.useState<AdminTab>('colors');
   const [toast, setToast] = React.useState('');
 
   // Local editable form drafts
@@ -194,8 +191,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           </h1>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
             {authStatus?.needsClaim
-              ? 'Set your private store owner password (minimum 8 characters) to unlock theme switching, hex colors, store setup, catalog, and legal policies.'
-              : 'Enter your store owner passcode to manage themes, storefront setup, builds, catalog, and referrals.'}
+              ? 'Set your private store owner password (minimum 8 characters) to unlock hex colors, store setup, catalog, and legal policies.'
+              : 'Enter your store owner passcode to manage storefront setup, builds, catalog, brand colors, and referrals.'}
           </p>
 
           <form onSubmit={handleAuthSubmit} className="mt-5 space-y-3">
@@ -249,16 +246,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   }
 
   // Admin mutation helpers
-  const handleActivateTheme = async (themeKey: ThemeKey) => {
-    await apiRequest('/api/admin/themes/activate', {
-      method: 'POST',
-      token: adminToken,
-      body: { themeKey },
-    });
-    await Promise.all([loadAdminOverview(), onRefreshStorefront()]);
-    showNotice(`Activated theme "${themeKey}" and cleanly deactivated previous theme.`);
-  };
-
   const handleSaveColors = async (e: React.FormEvent) => {
     e.preventDefault();
     await apiRequest('/api/admin/appearance/colors', {
@@ -267,7 +254,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       body: colorDraft,
     });
     await Promise.all([loadAdminOverview(), onRefreshStorefront()]);
-    showNotice('Validated hex brand colors applied across the active theme.');
+    showNotice('Validated hex brand colors applied across the storefront.');
   };
 
   const handleSaveStoreAndCurrencies = async (e: React.FormEvent) => {
@@ -463,7 +450,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       {/* Admin Navigation Tabs */}
       <div className="mt-5 flex flex-wrap gap-2">
         {[
-          { id: 'themes' as const, label: 'Themes & Hex Colors', icon: Palette },
+          { id: 'colors' as const, label: 'Brand Hex Colors', icon: Palette },
           { id: 'store' as const, label: 'Store, Currencies & Socials', icon: Store },
           { id: 'builds' as const, label: 'Builds & Tiers', icon: Layers },
           { id: 'catalog' as const, label: 'Catalog & Sales', icon: Sliders },
@@ -500,63 +487,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         })}
       </div>
 
-      {/* Tab 1: 6 Switchable Themes + Validated Hex Colors */}
-      {activeTab === 'themes' && (
+      {/* Tab 1: Validated Hex Brand Colors */}
+      {activeTab === 'colors' && (
         <div className="mt-6 space-y-6">
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {data.themes.map((theme) => (
-              <div
-                key={theme.themeKey}
-                className={`flex flex-col justify-between border p-5 ${
-                  theme.isActive
-                    ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)]'
-                    : 'border-[var(--border-hairline)] bg-[var(--bg-surface)]'
-                }`}
-                style={{ borderRadius: 'var(--radius-card)' }}
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2 text-xs font-semibold">
-                    <span className="text-[var(--brand-primary)]">
-                      {theme.isActive ? 'ACTIVE THEME' : theme.isDefault ? 'Default Blueprint' : 'Available Pattern'}
-                    </span>
-                    <span className="font-mono-num text-[var(--text-secondary)]">{theme.themeKey}</span>
-                  </div>
-                  <h2 className="font-display mt-1.5 text-lg font-bold text-[var(--text-primary)]">
-                    {theme.displayName}
-                  </h2>
-                  <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
-                    {theme.visualCharacter}
-                  </p>
-                  <p className="mt-2 text-xs text-[var(--text-primary)]">
-                    <span className="font-semibold">Hero:</span> {theme.heroStyle}
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={theme.isActive}
-                  onClick={() => handleActivateTheme(theme.themeKey)}
-                  className="mt-4 inline-flex h-10 w-full items-center justify-center text-xs font-semibold disabled:opacity-60"
-                  style={
-                    theme.isActive
-                      ? {
-                          backgroundColor: 'var(--bg-surface-muted)',
-                          color: 'var(--text-primary)',
-                          borderRadius: 'var(--radius-button)',
-                        }
-                      : {
-                          backgroundColor: 'var(--brand-primary)',
-                          color: 'var(--on-primary)',
-                          borderRadius: 'var(--radius-button)',
-                        }
-                  }
-                >
-                  {theme.isActive ? 'Currently Active' : `Activate ${theme.displayName}`}
-                </button>
-              </div>
-            ))}
-          </div>
-
           <form
             onSubmit={handleSaveColors}
             className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5"

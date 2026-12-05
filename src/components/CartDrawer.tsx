@@ -52,6 +52,16 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState('');
   const [confirmedOrder, setConfirmedOrder] = React.useState<Order | null>(null);
+  const [isClosing, setIsClosing] = React.useState(false);
+
+  const handleAnimatedClose = React.useCallback(() => {
+    setIsClosing(true);
+    window.setTimeout(() => {
+      setConfirmedOrder(null);
+      setIsClosing(false);
+      onClose();
+    }, 210);
+  }, [onClose]);
 
   React.useEffect(() => {
     if (customerName && !buyerName) setBuyerName(customerName);
@@ -125,8 +135,22 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/60 backdrop-blur-xs" role="dialog" aria-modal="true" aria-label="Shopping Bag and Checkout">
-      <div className="flex h-full w-full max-w-lg flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl">
+    <div
+      className={`fixed inset-0 z-50 flex justify-end bg-slate-950/60 backdrop-blur-xs ${
+        isClosing ? 'sb-backdrop-out' : 'sb-backdrop-in'
+      }`}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Shopping Bag and Checkout"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) handleAnimatedClose();
+      }}
+    >
+      <div
+        className={`flex h-full w-full max-w-lg flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl ${
+          isClosing ? 'sb-drawer-out' : 'sb-drawer-in'
+        }`}
+      >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-4">
           <div>
@@ -139,11 +163,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           </div>
           <button
             type="button"
-            onClick={() => {
-              setConfirmedOrder(null);
-              onClose();
-            }}
-            className="inline-flex h-9 w-9 items-center justify-center border border-[var(--border-hairline)]"
+            onClick={handleAnimatedClose}
+            className="inline-flex h-9 w-9 items-center justify-center border border-[var(--border-hairline)] transition-colors hover:border-[var(--brand-primary)]"
             style={{ borderRadius: 'var(--radius-button)' }}
             aria-label="Close bag"
           >

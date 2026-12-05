@@ -93,6 +93,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
   const [liveQuote, setLiveQuote] = React.useState<CartQuoteResponse | null>(null);
 
   const [swapDrawerSlot, setSwapDrawerSlot] = React.useState<BuildSlot | null>(null);
+  const [swapDrawerClosing, setSwapDrawerClosing] = React.useState(false);
   const [extrasPanelOpen, setExtrasPanelOpen] = React.useState(false);
   const [openFaqIdx, setOpenFaqIdx] = React.useState<number | null>(0);
   const [swapError, setSwapError] = React.useState('');
@@ -199,6 +200,14 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
     };
   }, [build, slotStates, extraItems, customName, currency.code]);
 
+  const closeSwapDrawer = React.useCallback(() => {
+    setSwapDrawerClosing(true);
+    window.setTimeout(() => {
+      setSwapDrawerSlot(null);
+      setSwapDrawerClosing(false);
+    }, 210);
+  }, []);
+
   const handleConfirmSwap = async (slot: BuildSlot, targetProduct: Product) => {
     if (!build) return;
     setSwapError('');
@@ -217,7 +226,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
             : item
         )
       );
-      setSwapDrawerSlot(null);
+      closeSwapDrawer();
     } catch (err) {
       setSwapError((err as Error).message);
     }
@@ -467,7 +476,10 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                         {ZONE_LABELS[zone]}
                       </span>
                       {zoneUnits > 0 && (
-                        <span className="font-mono-num text-xs font-bold text-[var(--brand-primary)]">
+                        <span
+                          key={`${zone}-${zoneUnits}`}
+                          className="font-mono-num sb-qty-pop text-xs font-bold text-[var(--brand-primary)]"
+                        >
                           ×{zoneUnits}
                         </span>
                       )}
@@ -580,7 +592,10 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                                 <h3 className="font-display text-sm font-bold text-[var(--text-primary)] hover:text-[var(--brand-primary)]">
                                   {product.name}
                                   {qty > 1 && (
-                                    <span className="font-mono-num ml-2 text-xs font-bold text-[var(--brand-primary)]">
+                                    <span
+                                      key={`${slot.id}-${qty}`}
+                                      className="font-mono-num sb-qty-pop ml-2 text-xs font-bold text-[var(--brand-primary)]"
+                                    >
                                       (×{qty} Stacked)
                                     </span>
                                   )}
@@ -646,9 +661,10 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                           type="button"
                           onClick={() => {
                             setSwapError('');
+                            setSwapDrawerClosing(false);
                             setSwapDrawerSlot(slot);
                           }}
-                          className="inline-flex h-9 items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
+                          className="inline-flex h-9 items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)]"
                           style={{ borderRadius: 'var(--radius-button)' }}
                         >
                           <ArrowLeftRight className="h-3.5 w-3.5 text-[var(--brand-primary)]" />
@@ -734,7 +750,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
 
               {/* Compatible Candidates Drawer */}
               {extrasPanelOpen && (
-                <div className="mt-4 grid grid-cols-1 gap-2.5 border-t border-[var(--border-hairline)] pt-4 sm:grid-cols-2">
+                <div className="sb-panel-reveal mt-4 grid grid-cols-1 gap-2.5 border-t border-[var(--border-hairline)] pt-4 sm:grid-cols-2">
                   {extraCandidates.map((cand) => {
                     const pr = getDisplayProductPrices(cand, currency);
                     return (
@@ -801,7 +817,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                         {open ? <ChevronUp className="h-4 w-4 shrink-0" /> : <ChevronDown className="h-4 w-4 shrink-0" />}
                       </button>
                       {open && (
-                        <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
+                        <p className="sb-panel-reveal mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
                           {faq.answer}
                         </p>
                       )}
@@ -829,12 +845,12 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
               </span>
             </div>
 
-            {/* Segmented Tier Progress Bar */}
+            {/* Segmented Tier Progress Bar (GPU scaleX transition) */}
             <div className="mt-3 h-2.5 w-full overflow-hidden bg-[var(--bg-surface-muted)]" style={{ borderRadius: 'var(--radius-button)' }}>
               <div
-                className="h-full transition-all duration-300"
+                className="h-full w-full origin-left transition-transform duration-300 ease-out"
                 style={{
-                  width: `${buildQuote?.tierCompletionPercent ?? buildQuote?.completionPercent ?? 100}%`,
+                  transform: `scaleX(${Math.max(0, Math.min(100, buildQuote?.tierCompletionPercent ?? buildQuote?.completionPercent ?? 100)) / 100})`,
                   backgroundColor: 'var(--brand-primary)',
                 }}
               />
@@ -848,7 +864,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                 return (
                   <div
                     key={tier.id}
-                    className={`border p-2.5 text-xs ${
+                    className={`border p-2.5 text-xs transition-colors duration-200 ${
                       unlocked
                         ? 'border-emerald-500/50 bg-emerald-500/10 text-[var(--text-primary)]'
                         : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)]'
@@ -964,11 +980,23 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
         </div>
       </div>
 
-      {/* Category-Locked Swap Drawer / Bottom Sheet */}
+      {/* Category-Locked Slide-In/Out Swap Drawer (Side Drawer on Desktop, Bottom Sheet on Mobile) */}
       {swapDrawerSlot && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 backdrop-blur-xs sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={`Swap ${swapDrawerSlot.roleLabel}`}>
+        <div
+          className={`fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 backdrop-blur-xs sm:items-stretch sm:justify-end ${
+            swapDrawerClosing ? 'sb-backdrop-out' : 'sb-backdrop-in'
+          }`}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Swap ${swapDrawerSlot.roleLabel}`}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeSwapDrawer();
+          }}
+        >
           <div
-            className="max-h-[85vh] w-full max-w-xl overflow-y-auto border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 text-[var(--text-primary)] shadow-2xl"
+            className={`max-h-[88vh] w-full max-w-xl overflow-y-auto border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 text-[var(--text-primary)] shadow-2xl sm:h-full sm:max-h-none sm:max-w-lg sm:border-y-0 sm:border-r-0 ${
+              swapDrawerClosing ? 'sb-sheet-out' : 'sb-sheet-in'
+            }`}
             style={{ borderRadius: 'var(--radius-card)' }}
           >
             <div className="flex items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-3">
@@ -985,8 +1013,8 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setSwapDrawerSlot(null)}
-                className="inline-flex h-9 w-9 items-center justify-center border border-[var(--border-hairline)]"
+                onClick={closeSwapDrawer}
+                className="inline-flex h-9 w-9 items-center justify-center border border-[var(--border-hairline)] transition-colors hover:border-[var(--brand-primary)]"
                 style={{ borderRadius: 'var(--radius-button)' }}
                 aria-label="Close swap drawer"
               >

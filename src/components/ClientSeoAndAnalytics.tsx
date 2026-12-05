@@ -1,8 +1,7 @@
 import { useEffect } from 'react';
-import type { AnalyticsIntegration, BrandColorScheme, ThemeKey } from '../types';
+import type { AnalyticsIntegration, BrandColorScheme } from '../types';
 
 interface ClientSeoAndAnalyticsProps {
-  activeTheme: ThemeKey;
   brandColors: BrandColorScheme;
   analytics: AnalyticsIntegration;
   pageTitle: string;
@@ -10,22 +9,20 @@ interface ClientSeoAndAnalyticsProps {
 }
 
 export const ClientSeoAndAnalytics: React.FC<ClientSeoAndAnalyticsProps> = ({
-  activeTheme,
   brandColors,
   analytics,
   pageTitle,
   pageDescription,
 }) => {
-  // Apply active theme + validated hex CSS variables cleanly
+  // Apply validated hex CSS variables cleanly
   useEffect(() => {
     const root = document.documentElement;
-    root.setAttribute('data-theme', activeTheme);
     root.style.setProperty('--brand-primary', brandColors.primaryHex);
     root.style.setProperty('--on-primary', brandColors.onPrimaryHex);
     root.style.setProperty('--brand-accent', brandColors.accentHex);
     root.style.setProperty('--on-accent', brandColors.onAccentHex);
     root.style.setProperty('--surface-tint', brandColors.surfaceTintHex);
-  }, [activeTheme, brandColors]);
+  }, [brandColors]);
 
   // Sync dynamic document title & meta description on SPA navigation
   useEffect(() => {

@@ -9,7 +9,6 @@ import type {
   PublicCustomer,
   SavedBuild,
   StorefrontBootstrap,
-  ThemeKey,
 } from './types';
 import { apiRequest } from './lib/api';
 import { detectDefaultCurrency } from './lib/currency';
@@ -59,7 +58,6 @@ export const App: React.FC = () => {
   const [resumeBuild, setResumeBuild] = React.useState<SavedBuild | null>(null);
   const [capturedReferralCode, setCapturedReferralCode] = React.useState<string>('');
   const [trackOrderParam, setTrackOrderParam] = React.useState<string>('SB-2026-1042');
-  const [previewThemeKey, setPreviewThemeKey] = React.useState<ThemeKey | null>(null);
 
   const fetchBootstrapAndHome = React.useCallback(async () => {
     const [boot, home] = await Promise.all([
@@ -191,12 +189,9 @@ export const App: React.FC = () => {
     pageTitle = `Admin Console | ${bootstrap.storeProfile.storeName}`;
   }
 
-  const effectiveThemeKey: ThemeKey = previewThemeKey || bootstrap.activeTheme.themeKey;
-
   return (
     <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <ClientSeoAndAnalytics
-        activeTheme={effectiveThemeKey}
         brandColors={bootstrap.brandColors}
         analytics={bootstrap.analytics}
         pageTitle={pageTitle}
@@ -211,7 +206,7 @@ export const App: React.FC = () => {
         onOpenCart={() => setCartOpen(true)}
       />
 
-      <main className="flex-1">
+      <main key={currentPath} className="sb-view-enter flex-1">
         {buildMatch ? (
           <BuildConfiguratorView
             slug={buildMatch[1]}
@@ -276,12 +271,9 @@ export const App: React.FC = () => {
             <HeroSection
               builds={homeData.primaryHeroBuilds}
               heroProductsBySku={homeData.heroProductsBySku || {}}
-              themes={bootstrap.themes}
-              activeTheme={effectiveThemeKey}
               currencies={bootstrap.currencies}
               selectedCurrency={selectedCurrency}
               onSelectCurrency={setSelectedCurrency}
-              onPreviewTheme={(key) => setPreviewThemeKey(key)}
               onLaunchBuild={(slug) => {
                 setResumeBuild(null);
                 navigate(`/builds/${slug}`);

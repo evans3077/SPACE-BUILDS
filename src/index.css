@@ -6,11 +6,11 @@
   --font-body: 'Manrope', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-  /* Overridden dynamically by active theme & validated admin hex palette */
+  /* Default design tokens + dynamically updated validated admin hex brand colors */
   --bg-canvas: #f8fafc;
   --bg-surface: #ffffff;
   --bg-surface-muted: #f1f5f9;
-  --bg-hero: #0f172a;
+  --bg-hero: #0b1120;
   --text-primary: #0f172a;
   --text-secondary: #475569;
   --text-hero: #f8fafc;
@@ -24,102 +24,6 @@
   --brand-accent: #0ea5e9;
   --on-accent: #0f172a;
   --surface-tint: #f0f9ff;
-}
-
-/* Theme 1: Orbital Command (Default Active Theme) */
-[data-theme="orbital-command"] {
-  --bg-canvas: #f8fafc;
-  --bg-surface: #ffffff;
-  --bg-surface-muted: #f1f5f9;
-  --bg-hero: #0b1120;
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-hero: #f8fafc;
-  --text-hero-muted: #cbd5e1;
-  --border-hairline: #e2e8f0;
-  --border-hero: #1e293b;
-  --radius-card: 0.75rem;
-  --radius-button: 0.5rem;
-}
-
-/* Theme 2: Studio Minimalist */
-[data-theme="studio-minimalist"] {
-  --bg-canvas: #fafaf9;
-  --bg-surface: #ffffff;
-  --bg-surface-muted: #f4f4f5;
-  --bg-hero: #f4f4f5;
-  --text-primary: #18181b;
-  --text-secondary: #52525b;
-  --text-hero: #18181b;
-  --text-hero-muted: #52525b;
-  --border-hairline: #e4e4e7;
-  --border-hero: #e4e4e7;
-  --radius-card: 0.5rem;
-  --radius-button: 0.375rem;
-}
-
-/* Theme 3: Esports & Rig Lab */
-[data-theme="esports-rig-lab"] {
-  --bg-canvas: #09090b;
-  --bg-surface: #18181b;
-  --bg-surface-muted: #27272a;
-  --bg-hero: #050507;
-  --text-primary: #fafafa;
-  --text-secondary: #a1a1aa;
-  --text-hero: #fafafa;
-  --text-hero-muted: #a1a1aa;
-  --border-hairline: #27272a;
-  --border-hero: #3f3f46;
-  --radius-card: 0.375rem;
-  --radius-button: 0.25rem;
-}
-
-/* Theme 4: Modular Grid / Blueprint */
-[data-theme="modular-blueprint"] {
-  --bg-canvas: #f1f5f9;
-  --bg-surface: #ffffff;
-  --bg-surface-muted: #e2e8f0;
-  --bg-hero: #0f172a;
-  --text-primary: #0f172a;
-  --text-secondary: #334155;
-  --text-hero: #f8fafc;
-  --text-hero-muted: #cbd5e1;
-  --border-hairline: #cbd5e1;
-  --border-hero: #334155;
-  --radius-card: 0.25rem;
-  --radius-button: 0.25rem;
-}
-
-/* Theme 5: Warm Creator & Workspace */
-[data-theme="warm-creator"] {
-  --bg-canvas: #f7f5f2;
-  --bg-surface: #ffffff;
-  --bg-surface-muted: #efebe4;
-  --bg-hero: #1c1917;
-  --text-primary: #1c1917;
-  --text-secondary: #57534e;
-  --text-hero: #fafaf9;
-  --text-hero-muted: #d6d3d1;
-  --border-hairline: #e7e2da;
-  --border-hero: #292524;
-  --radius-card: 1rem;
-  --radius-button: 0.625rem;
-}
-
-/* Theme 6: Compact Mobile-First Express */
-[data-theme="mobile-express"] {
-  --bg-canvas: #ffffff;
-  --bg-surface: #f8fafc;
-  --bg-surface-muted: #f1f5f9;
-  --bg-hero: #0f172a;
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-hero: #ffffff;
-  --text-hero-muted: #cbd5e1;
-  --border-hairline: #e2e8f0;
-  --border-hero: #1e293b;
-  --radius-card: 0.625rem;
-  --radius-button: 0.5rem;
 }
 
 html {
@@ -143,21 +47,203 @@ h1, h2, h3, h4, .font-display {
   font-variant-numeric: tabular-nums;
 }
 
-/* Performance-safe GPU transitions only */
+/* Performance-safe GPU compositor transitions only */
 .sb-card-hover {
-  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms ease;
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 200ms ease,
+    background-color 200ms ease;
 }
 
 .sb-card-hover:hover {
-  transform: translateY(-2px);
+  transform: translate3d(0, -2px, 0);
 }
 
-/* Blueprint subtle grid pattern for Modular Blueprint & Orbital Command hero */
+/* Horizontal build carousel track */
+.sb-slide-track {
+  display: flex;
+  transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+/* Subtle tech grid backdrop for hardware command center */
 .sb-tech-grid {
   background-image:
     linear-gradient(to right, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(148, 163, 184, 0.08) 1px, transparent 1px);
   background-size: 28px 28px;
+}
+
+@keyframes sb-slide-in-right {
+  from {
+    opacity: 0;
+    transform: translate3d(24px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sb-slide-in-left {
+  from {
+    opacity: 0;
+    transform: translate3d(-24px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sb-view-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sb-drawer-slide-in-right {
+  from {
+    opacity: 0.4;
+    transform: translate3d(100%, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sb-drawer-slide-out-right {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0.4;
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+@keyframes sb-sheet-slide-in-up {
+  from {
+    opacity: 0.5;
+    transform: translate3d(0, 100%, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sb-sheet-slide-out-down {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0.4;
+    transform: translate3d(0, 100%, 0);
+  }
+}
+
+@keyframes sb-backdrop-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sb-backdrop-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes sb-panel-reveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sb-qty-pop {
+  0% {
+    transform: scale(0.92);
+  }
+  55% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.sb-slide-in-right {
+  animation: sb-slide-in-right 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sb-slide-in-left {
+  animation: sb-slide-in-left 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sb-view-enter {
+  animation: sb-view-enter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sb-drawer-in {
+  animation: sb-drawer-slide-in-right 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sb-drawer-out {
+  animation: sb-drawer-slide-out-right 220ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+.sb-sheet-in {
+  animation: sb-sheet-slide-in-up 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sb-sheet-out {
+  animation: sb-sheet-slide-out-down 220ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+@media (min-width: 640px) {
+  .sb-sheet-in {
+    animation: sb-drawer-slide-in-right 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .sb-sheet-out {
+    animation: sb-drawer-slide-out-right 220ms cubic-bezier(0.4, 0, 1, 1) both;
+  }
+}
+
+.sb-backdrop-in {
+  animation: sb-backdrop-fade-in 220ms ease-out both;
+}
+
+.sb-backdrop-out {
+  animation: sb-backdrop-fade-out 200ms ease-in both;
+}
+
+.sb-panel-reveal {
+  animation: sb-panel-reveal 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sb-qty-pop {
+  display: inline-block;
+  animation: sb-qty-pop 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -166,6 +252,18 @@ h1, h2, h3, h4, .font-display {
   }
   .sb-card-hover,
   .sb-card-hover:hover,
+  .sb-slide-track,
+  .sb-slide-in-right,
+  .sb-slide-in-left,
+  .sb-view-enter,
+  .sb-drawer-in,
+  .sb-drawer-out,
+  .sb-sheet-in,
+  .sb-sheet-out,
+  .sb-backdrop-in,
+  .sb-backdrop-out,
+  .sb-panel-reveal,
+  .sb-qty-pop,
   * {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
