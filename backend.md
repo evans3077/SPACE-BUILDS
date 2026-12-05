@@ -14,6 +14,11 @@ Space Builds uses a **100% server-driven, data-authoritative** backend so commer
 3. **Fast SSR Payload Delivery (90%+ PageSpeed Support):** Public read endpoints provide pre-joined, cache-friendly payloads for Home, Catalog, Product Detail, and Custom Builds so server rendering produces complete HTML + SEO/GEO/AEO metadata with minimal TTFB.
 4. **Template Portability & Clean Adapter Boundaries:** Payment gateways and shipping carriers sit behind clean service interfaces so template buyers can attach regional providers (e.g., Stripe, PayPal, M-Pesa, Paystack, or local couriers) without modifying core storefront logic.
 
+### Recommended Reference Stack
+- **Application Runtime & API:** Next.js (App Router) + TypeScript (server actions/route handlers running in standalone Node.js).
+- **Database & ORM:** PostgreSQL + Drizzle ORM (relational integrity for strict swap locks, atomic single-active theme switching, integer minor-unit pricing, and auditable referral/order ledgers).
+- **Auth & Payment Adapters:** DB-backed HTTP-only session auth (`customer` / `admin` RBAC) with pluggable payment adapters (**Stripe** for `USD`/`GBP`, **Paystack / M-Pesa** for `KES`, plus **PayPal**).
+
 ---
 
 ## 2. Core Data Model (Schema Specification)
@@ -154,12 +159,11 @@ All cart and build quotes execute server-side in deterministic order:
 
 ---
 
-## 6. Demo Seed Data & Local Test Catalogs
+## 6. Demo Seed Data & Local Test Catalog
 
-Two identical local seed datasets (36 demo SKUs across all 7 categories, all 6 Primary Hero Builds, and the 7th Secondary Mobile Ecosystem bundle) are stored in the workspace for demo product seeding, CSV bulk-import testing, multi-currency verification, and build-swap validation:
+A canonical local seed dataset (36 demo SKUs across all 7 categories, all 6 Primary Hero Builds, and the 7th Secondary Mobile Ecosystem bundle) is stored in the workspace for demo product seeding, multi-currency verification, and build-swap validation (duplicate CSV removed):
 
-- **Primary JSON Seed:** `public/assets/aistudio/space_builds_test_catalogs_space_builds_test_catalog_981b43a5.json`
-- **CSV Import Test Seed:** `public/assets/aistudio/space_builds_test_catalogs_space_builds_test_catalog_2bbbee97.csv`
+- **Canonical JSON Seed:** `public/assets/aistudio/space_builds_test_catalogs_space_builds_test_catalog_981b43a5.json`
 
 ### Seed Field Mapping to Backend Entities
 | Seed Field | Target Backend Mapping & Purpose |

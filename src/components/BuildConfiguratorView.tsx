@@ -1,0 +1,1088 @@
+import React from 'react';
+import {
+  ArrowLeft,
+  ArrowLeftRight,
+  Bookmark,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Layers,
+  Minus,
+  Plus,
+  ShoppingBag,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type {
+  BuildSlot,
+  CartQuoteBuildGroupInput,
+  CartQuoteResponse,
+  CurrencyConfig,
+  CustomBuild,
+  Product,
+  SavedBuild,
+  TopologyZone,
+} from '../types';
+import { apiRequest } from '../lib/api';
+import { formatMoney, getDisplayProductPrices } from '../lib/currency';
+import { HERO_BUILD_IMAGES } from '../lib/heroMedia';
+import { HardwareVisual } from './HardwareVisual';
+
+export interface WorkingBuildSlotState {
+  slotId: string;
+  sku: string;
+  qty: number;
+  included: boolean;
+}
+
+interface BuildConfiguratorViewProps {
+  slug: string;
+  currency: CurrencyConfig;
+  customerToken: string | null;
+  initialResumeBuild?: SavedBuild | null;
+  onBackHome: () => void;
+  onAddBuildToBag: (group: CartQuoteBuildGroupInput) => void;
+  onOpenProduct: (slug: string) => void;
+}
+
+const ZONE_LABELS: Record<TopologyZone, string> = {
+  compute: 'Core Compute',
+  display: 'Displays',
+  input: 'Input & Control',
+  studio: 'Audio / Creative',
+  power: 'Power & Protection',
+};
+
+const ZONE_ORDER: TopologyZone[] = ['compute', 'display', 'input', 'studio', 'power'];
+
+function inferZoneFromProduct(product: Product): TopologyZone {
+  const key = `${product.swapGroup} ${product.category} ${product.subcategory}`.toLowerCase();
+  if (key.includes('monitor') || key.includes('display') || key.includes('arm') || key.includes('extender')) {
+    return 'display';
+  }
+  if (key.includes('mouse') || key.includes('keyboard') || key.includes('tablet') || key.includes('stylus') || key.includes('pen')) {
+    return 'input';
+  }
+  if (key.includes('audio') || key.includes('mic') || key.includes('headset') || key.includes('webcam') || key.includes('light') || key.includes('camera')) {
+    return 'studio';
+  }
+  if (key.includes('ups') || key.includes('power') || key.includes('dock') || key.includes('bag')) {
+    return 'power';
+  }
+  return 'compute';
+}
+
+export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
+  slug,
+  currency,
+  customerToken,
+  initialResumeBuild,
+  onBackHome,
+  onAddBuildToBag,
+  onOpenProduct,
+}) => {
+  const [build, setBuild] = React.useState<CustomBuild | null>(null);
+  const [swapPools, setSwapPools] = React.useState<Record<string, Product[]>>({});
+  const [extraCandidates, setExtraCandidates] = React.useState<Product[]>([]);
+  const [slotStates, setSlotStates] = React.useState<WorkingBuildSlotState[]>([]);
+  const [extraItems, setExtraItems] = React.useState<Array<{ sku: string; qty: number }>>([]);
+  const [customName, setCustomName] = React.useState('');
+  const [liveQuote, setLiveQuote] = React.useState<CartQuoteResponse | null>(null);
+
+  const [swapDrawerSlot, setSwapDrawerSlot] = React.useState<BuildSlot | null>(null);
+  const [extrasPanelOpen, setExtrasPanelOpen] = React.useState(false);
+  const [openFaqIdx, setOpenFaqIdx] = React.useState<number | null>(0);
+  const [swapError, setSwapError] = React.useState('');
+  const [saveMessage, setSaveMessage] = React.useState('');
+  const [shareUrl, setShareUrl] = React.useState('');
+  const [copiedShare, setCopiedShare] = React.useState(false);
+  const [loading, setLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState('');
+
+  // Fetch build details from server
+  React.useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setLoadError('');
+    setSaveMessage('');
+    setShareUrl('');
+
+    apiRequest<{
+      build: CustomBuild;
+      slotDefaults: Record<string, Product | undefined>;
+      swapPools: Record<string, Product[]>;
+      extraCandidates: Product[];
+    }>(`/api/builds/${encodeURIComponent(slug)}`)
+      .then((res) => {
+        if (!active) return;
+        setBuild(res.build);
+        setSwapPools(res.swapPools);
+        setExtraCandidates(res.extraCandidates);
+
+        if (initialResumeBuild && initialResumeBuild.buildSlug === res.build.slug) {
+          setCustomName(initialResumeBuild.customName);
+          setSlotStates(initialResumeBuild.items);
+          setExtraItems(initialResumeBuild.extraSkus);
+        } else {
+          setCustomName(`My ${res.build.name}`);
+          setSlotStates(
+            res.build.slots
+              .slice()
+              .sort((a, b) => a.displayOrder - b.displayOrder)
+              .map((slot) => ({
+                slotId: slot.id,
+                sku: res.slotDefaults[slot.id]?.sku || slot.defaultSku,
+                qty: 1,
+                included: true,
+              }))
+          );
+          setExtraItems([]);
+        }
+      })
+      .catch((err) => {
+        if (active) setLoadError((err as Error).message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [slug, initialResumeBuild]);
+
+  // Product lookup map across pools & extras
+  const productBySku = React.useMemo(() => {
+    const map = new Map<string, Product>();
+    Object.values(swapPools).forEach((list) => {
+      list.forEach((p) => map.set(p.sku, p));
+    });
+    extraCandidates.forEach((p) => map.set(p.sku, p));
+    return map;
+  }, [swapPools, extraCandidates]);
+
+  // Live server quote whenever configuration changes
+  React.useEffect(() => {
+    if (!build || slotStates.length === 0) return;
+    let active = true;
+    const includedSlots = slotStates
+      .filter((s) => s.included)
+      .map((s) => ({ slotId: s.slotId, sku: s.sku, qty: s.qty }));
+
+    apiRequest<CartQuoteResponse>('/api/cart/quote', {
+      method: 'POST',
+      body: {
+        currency: currency.code,
+        standaloneItems: [],
+        buildGroups: [
+          {
+            buildSlug: build.slug,
+            customName: customName.trim() || build.name,
+            items: includedSlots,
+            extraItems,
+          },
+        ],
+      },
+    })
+      .then((res) => {
+        if (active) setLiveQuote(res);
+      })
+      .catch(() => {
+        // Ignore transient quote failure
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [build, slotStates, extraItems, customName, currency.code]);
+
+  const handleConfirmSwap = async (slot: BuildSlot, targetProduct: Product) => {
+    if (!build) return;
+    setSwapError('');
+    try {
+      await apiRequest<{ valid: true; product: Product }>(
+        `/api/builds/${encodeURIComponent(build.slug)}/validate-swap`,
+        {
+          method: 'POST',
+          body: { slotId: slot.id, targetSku: targetProduct.sku },
+        }
+      );
+      setSlotStates((prev) =>
+        prev.map((item) =>
+          item.slotId === slot.id
+            ? { ...item, sku: targetProduct.sku, included: true }
+            : item
+        )
+      );
+      setSwapDrawerSlot(null);
+    } catch (err) {
+      setSwapError((err as Error).message);
+    }
+  };
+
+  const handleSlotQtyChange = (slot: BuildSlot, delta: number) => {
+    setSlotStates((prev) =>
+      prev.map((item) => {
+        if (item.slotId !== slot.id) return item;
+        const max = slot.allowMultiUnit ? slot.maxQty : 1;
+        const nextQty = Math.max(1, Math.min(max, item.qty + delta));
+        return { ...item, qty: nextQty, included: true };
+      })
+    );
+  };
+
+  const handleToggleSlotIncluded = (slot: BuildSlot) => {
+    setSlotStates((prev) =>
+      prev.map((item) =>
+        item.slotId === slot.id ? { ...item, included: !item.included } : item
+      )
+    );
+  };
+
+  const handleAddExtraProduct = (sku: string) => {
+    setExtraItems((prev) => {
+      const existing = prev.find((x) => x.sku === sku);
+      if (existing) {
+        return prev.map((x) => (x.sku === sku ? { ...x, qty: Math.min(6, x.qty + 1) } : x));
+      }
+      return [...prev, { sku, qty: 1 }];
+    });
+  };
+
+  const handleUpdateExtraQty = (sku: string, delta: number) => {
+    setExtraItems((prev) =>
+      prev
+        .map((x) => (x.sku === sku ? { ...x, qty: x.qty + delta } : x))
+        .filter((x) => x.qty > 0)
+    );
+  };
+
+  const handleSaveBuild = async () => {
+    if (!build) return;
+    setSaveMessage('');
+    try {
+      const res = await apiRequest<{ savedBuild: SavedBuild }>('/api/builds/save', {
+        method: 'POST',
+        token: customerToken,
+        body: {
+          buildSlug: build.slug,
+          customName: customName.trim() || build.name,
+          items: slotStates,
+          extraSkus: extraItems,
+        },
+      });
+      const url = `${window.location.origin}/builds/${build.slug}?saved=${res.savedBuild.shareToken}`;
+      setShareUrl(url);
+      setSaveMessage(
+        customerToken
+          ? `Saved "${res.savedBuild.customName}" to your account.`
+          : `Snapshot saved! Copy your share link below or sign in to keep it in your portal.`
+      );
+    } catch (err) {
+      setSaveMessage((err as Error).message);
+    }
+  };
+
+  const handleCopyShare = () => {
+    if (!shareUrl) return;
+    navigator.clipboard?.writeText(shareUrl).catch(() => {});
+    setCopiedShare(true);
+    window.setTimeout(() => setCopiedShare(false), 2000);
+  };
+
+  const handleAddBuildToBagClick = () => {
+    if (!build) return;
+    onAddBuildToBag({
+      buildSlug: build.slug,
+      customName: customName.trim() || build.name,
+      items: slotStates
+        .filter((s) => s.included)
+        .map((s) => ({ slotId: s.slotId, sku: s.sku, qty: s.qty })),
+      extraItems,
+    });
+  };
+
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-7xl px-4 py-12 text-sm text-[var(--text-secondary)]">
+        Loading {slug} build configurator...
+      </div>
+    );
+  }
+
+  if (loadError || !build) {
+    return (
+      <div className="mx-auto max-w-4xl px-4 py-12">
+        <button
+          type="button"
+          onClick={onBackHome}
+          className="inline-flex items-center gap-2 text-sm font-medium text-[var(--brand-primary)]"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back to Storefront
+        </button>
+        <p className="mt-4 text-sm text-red-600">{loadError || 'Build not found.'}</p>
+      </div>
+    );
+  }
+
+  const buildQuote = liveQuote?.buildResults[0];
+  const heroImg = HERO_BUILD_IMAGES[build.heroImageKey];
+  const activeTiers = build.discountTiers
+    .filter((t) => t.isActive)
+    .sort((a, b) => a.minCompletionPercent - b.minCompletionPercent);
+
+  const totalUnitsInBuild =
+    slotStates.filter((s) => s.included).reduce((sum, s) => sum + s.qty, 0) +
+    extraItems.reduce((sum, x) => sum + x.qty, 0);
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 pb-28 pt-6 sm:px-6 lg:px-8 lg:pb-12">
+      {/* Top Breadcrumb & Ownership Name Input */}
+      <div className="flex flex-col justify-between gap-4 border-b border-[var(--border-hairline)] pb-5 sm:flex-row sm:items-center">
+        <div>
+          <button
+            type="button"
+            onClick={onBackHome}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            All Space Builds
+          </button>
+          <h1 className="font-display mt-1.5 text-2xl font-bold text-[var(--text-primary)] sm:text-3xl">
+            {build.name} Configurator
+          </h1>
+          <p className="text-xs text-[var(--text-secondary)]">
+            {build.personaTag} · Strict Same-Category Swap Protection · Multi-Unit Stacking
+          </p>
+        </div>
+
+        {/* Custom Build Naming + Save */}
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            value={customName}
+            onChange={(e) => setCustomName(e.target.value)}
+            aria-label="Name your custom build"
+            placeholder="Name your build..."
+            className="h-10 w-52 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-sm font-medium text-[var(--text-primary)]"
+            style={{ borderRadius: 'var(--radius-button)' }}
+          />
+          <button
+            type="button"
+            onClick={handleSaveBuild}
+            className="inline-flex h-10 items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
+            style={{ borderRadius: 'var(--radius-button)' }}
+          >
+            <Bookmark className="h-3.5 w-3.5 text-[var(--brand-primary)]" />
+            Save Build
+          </button>
+        </div>
+      </div>
+
+      {saveMessage && (
+        <div
+          className="mt-4 flex flex-wrap items-center justify-between gap-3 border border-[var(--brand-primary)]/40 bg-[var(--surface-tint)] px-4 py-3 text-xs text-[var(--text-primary)]"
+          style={{ borderRadius: 'var(--radius-card)' }}
+        >
+          <span>{saveMessage}</span>
+          {shareUrl && (
+            <button
+              type="button"
+              onClick={handleCopyShare}
+              className="inline-flex h-8 items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 font-semibold"
+              style={{ borderRadius: 'var(--radius-button)' }}
+            >
+              {copiedShare ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+              {copiedShare ? 'Copied Link' : 'Copy Share Link'}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Main Layout: Left 8 cols Topology + Slots, Right 4 cols Sticky Tier Summary */}
+      <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-12">
+        <div className="space-y-6 lg:col-span-8">
+          {/* Compact 5-Zone Setup Topology Visualizer (Zero Clutter When Stacking Multiples) */}
+          <section
+            className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5"
+            style={{ borderRadius: 'var(--radius-card)' }}
+            aria-label="Dynamic Setup Topology"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-[var(--brand-primary)]">
+                  Live Setup Topology
+                </p>
+                <h2 className="font-display text-base font-bold text-[var(--text-primary)]">
+                  {totalUnitsInBuild} Total Hardware Units Grouped Across 5 Desk Zones
+                </h2>
+              </div>
+              {heroImg && (
+                <img
+                  src={heroImg}
+                  alt={build.name}
+                  referrerPolicy="no-referrer"
+                  className="hidden h-12 w-24 border border-[var(--border-hairline)] object-cover sm:block"
+                  style={{ borderRadius: 'var(--radius-button)' }}
+                />
+              )}
+            </div>
+
+            <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-5">
+              {ZONE_ORDER.map((zone) => {
+                const slotsInZone = build.slots.filter((s) => s.topologyZone === zone);
+                const activeInZone = slotsInZone
+                  .map((s) => ({
+                    slot: s,
+                    state: slotStates.find((st) => st.slotId === s.id),
+                  }))
+                  .filter((entry) => entry.state?.included);
+
+                const extrasInZone = extraItems
+                  .map((ex) => ({ extra: ex, prod: productBySku.get(ex.sku) }))
+                  .filter((entry): entry is { extra: { sku: string; qty: number }; prod: Product } =>
+                    Boolean(entry.prod && inferZoneFromProduct(entry.prod) === zone)
+                  );
+
+                const zoneUnits =
+                  activeInZone.reduce((acc, e) => acc + (e.state?.qty || 0), 0) +
+                  extrasInZone.reduce((acc, e) => acc + e.extra.qty, 0);
+
+                return (
+                  <div
+                    key={zone}
+                    className={`border p-3 transition-colors ${
+                      zoneUnits > 0
+                        ? 'border-[var(--brand-primary)]/40 bg-[var(--bg-surface-muted)]'
+                        : 'border-dashed border-[var(--border-hairline)] bg-transparent opacity-65'
+                    }`}
+                    style={{ borderRadius: 'var(--radius-card)' }}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[11px] font-semibold tracking-wide text-[var(--text-secondary)]">
+                        {ZONE_LABELS[zone]}
+                      </span>
+                      {zoneUnits > 0 && (
+                        <span className="font-mono-num text-xs font-bold text-[var(--brand-primary)]">
+                          ×{zoneUnits}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="mt-2 space-y-1">
+                      {activeInZone.length === 0 && extrasInZone.length === 0 ? (
+                        <p className="text-xs text-[var(--text-secondary)]">Optional</p>
+                      ) : (
+                        <>
+                          {activeInZone.map(({ slot, state }) => {
+                            const prod = state ? productBySku.get(state.sku) : undefined;
+                            return (
+                              <div key={slot.id} className="flex items-center justify-between gap-1 text-xs">
+                                <span className="truncate font-medium text-[var(--text-primary)]">
+                                  {prod?.brand || slot.roleLabel}
+                                </span>
+                                {(state?.qty || 1) > 1 && (
+                                  <span className="font-mono-num shrink-0 font-bold text-[var(--brand-primary)]">
+                                    ×{state?.qty}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })}
+                          {extrasInZone.map(({ extra, prod }) => (
+                            <div key={extra.sku} className="flex items-center justify-between gap-1 text-xs">
+                              <span className="truncate font-medium text-[var(--brand-primary)]">
+                                +{prod.brand}
+                              </span>
+                              <span className="font-mono-num shrink-0 font-bold text-[var(--brand-primary)]">
+                                ×{extra.qty}
+                              </span>
+                            </div>
+                          ))}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Category-Grouped Slots List */}
+          <section className="space-y-3" aria-label="Build Slots">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
+                Customize Build Components
+              </h2>
+              <span className="text-xs text-[var(--text-secondary)]">
+                Swaps lock automatically to the same hardware category
+              </span>
+            </div>
+
+            {build.slots
+              .slice()
+              .sort((a, b) => a.displayOrder - b.displayOrder)
+              .map((slot) => {
+                const state = slotStates.find((s) => s.slotId === slot.id);
+                const product = state ? productBySku.get(state.sku) : undefined;
+                const pool = swapPools[slot.id] || [];
+                const prices = product ? getDisplayProductPrices(product, currency) : null;
+                const included = state?.included ?? true;
+                const qty = state?.qty ?? 1;
+
+                return (
+                  <article
+                    key={slot.id}
+                    className={`border p-4 transition-colors ${
+                      included
+                        ? 'border-[var(--border-hairline)] bg-[var(--bg-surface)]'
+                        : 'border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] opacity-75'
+                    }`}
+                    style={{ borderRadius: 'var(--radius-card)' }}
+                  >
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex min-w-0 items-start gap-3.5">
+                        <input
+                          type="checkbox"
+                          checked={included}
+                          onChange={() => handleToggleSlotIncluded(slot)}
+                          aria-label={`Include ${slot.roleLabel} in build`}
+                          className="mt-1 h-4 w-4 shrink-0 accent-[var(--brand-primary)]"
+                        />
+
+                        {product && (
+                          <HardwareVisual
+                            swapGroup={product.swapGroup}
+                            category={product.category}
+                            className="hidden h-16 w-16 shrink-0 sm:flex"
+                          />
+                        )}
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
+                            <span className="font-semibold uppercase tracking-wide text-[var(--brand-primary)]">
+                              {slot.roleLabel}
+                            </span>
+                            <span>· Category Lock: {slot.allowedSwapGroups.join(', ')}</span>
+                          </div>
+
+                          {product ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => onOpenProduct(product.slug)}
+                                className="mt-0.5 block text-left"
+                              >
+                                <h3 className="font-display text-sm font-bold text-[var(--text-primary)] hover:text-[var(--brand-primary)]">
+                                  {product.name}
+                                  {qty > 1 && (
+                                    <span className="font-mono-num ml-2 text-xs font-bold text-[var(--brand-primary)]">
+                                      (×{qty} Stacked)
+                                    </span>
+                                  )}
+                                </h3>
+                              </button>
+                              <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                                {product.keySpecs.slice(0, 3).join(' · ')}
+                              </p>
+                              {prices?.onSale && (
+                                <p className="mt-1 text-xs font-semibold text-amber-600">
+                                  Storefront Sale Active · {product.saleBadgeText}
+                                </p>
+                              )}
+                            </>
+                          ) : (
+                            <p className="mt-1 text-sm text-[var(--text-secondary)]">Select component</p>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Right Controls: Unit Pricing + Multi-Unit Stepper + Strict Swap Button */}
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-hairline)] pt-3 sm:justify-end sm:border-t-0 sm:pt-0">
+                        {prices && (
+                          <div className="text-left sm:text-right">
+                            <p className="font-mono-num text-sm font-bold text-[var(--text-primary)]">
+                              {formatMoney(prices.effective * qty, currency)}
+                            </p>
+                            {prices.onSale && (
+                              <p className="font-mono-num text-xs text-[var(--text-secondary)] line-through">
+                                {formatMoney(prices.base * qty, currency)}
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        {slot.allowMultiUnit && included && (
+                          <div className="flex items-center gap-1 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] p-0.5" style={{ borderRadius: 'var(--radius-button)' }}>
+                            <button
+                              type="button"
+                              onClick={() => handleSlotQtyChange(slot, -1)}
+                              disabled={qty <= 1}
+                              className="inline-flex h-8 w-8 items-center justify-center disabled:opacity-40"
+                              aria-label={`Decrease quantity for ${slot.roleLabel}`}
+                            >
+                              <Minus className="h-3.5 w-3.5" />
+                            </button>
+                            <span className="font-mono-num w-6 text-center text-xs font-bold">
+                              {qty}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleSlotQtyChange(slot, 1)}
+                              disabled={qty >= slot.maxQty}
+                              className="inline-flex h-8 w-8 items-center justify-center disabled:opacity-40"
+                              aria-label={`Increase quantity for ${slot.roleLabel}`}
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSwapError('');
+                            setSwapDrawerSlot(slot);
+                          }}
+                          className="inline-flex h-9 items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
+                          style={{ borderRadius: 'var(--radius-button)' }}
+                        >
+                          <ArrowLeftRight className="h-3.5 w-3.5 text-[var(--brand-primary)]" />
+                          Swap ({pool.length})
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+
+            {/* Clean Collapsible Extra Additions Panel (Zero Clutter) */}
+            <div
+              className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4"
+              style={{ borderRadius: 'var(--radius-card)' }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-display text-sm font-bold text-[var(--text-primary)]">
+                    Additional Multi-Monitor &amp; Compatible Gear ({extraItems.length} extra models added)
+                  </h3>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Add a secondary monitor model, drawing tablet, or dock cleanly inside this bundle.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setExtrasPanelOpen((prev) => !prev)}
+                  className="inline-flex h-9 items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
+                  style={{ borderRadius: 'var(--radius-button)' }}
+                >
+                  <Plus className="h-3.5 w-3.5 text-[var(--brand-primary)]" />
+                  {extrasPanelOpen ? 'Hide Compatible Gear' : 'Add Extra Compatible Item'}
+                </button>
+              </div>
+
+              {/* Active Extra Items */}
+              {extraItems.length > 0 && (
+                <ul className="mt-3 space-y-2 border-t border-[var(--border-hairline)] pt-3">
+                  {extraItems.map((extra) => {
+                    const p = productBySku.get(extra.sku);
+                    if (!p) return null;
+                    const pr = getDisplayProductPrices(p, currency);
+                    return (
+                      <li
+                        key={extra.sku}
+                        className="flex flex-wrap items-center justify-between gap-2 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 py-2 text-xs"
+                        style={{ borderRadius: 'var(--radius-button)' }}
+                      >
+                        <div>
+                          <span className="font-semibold text-[var(--text-primary)]">{p.name}</span>
+                          <span className="ml-2 text-[var(--text-secondary)]">({p.subcategory})</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono-num font-bold text-[var(--text-primary)]">
+                            {formatMoney(pr.effective * extra.qty, currency)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateExtraQty(extra.sku, -1)}
+                            className="inline-flex h-7 w-7 items-center justify-center border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                            style={{ borderRadius: 'var(--radius-button)' }}
+                            aria-label={`Remove one ${p.name}`}
+                          >
+                            {extra.qty <= 1 ? <Trash2 className="h-3 w-3" /> : <Minus className="h-3 w-3" />}
+                          </button>
+                          <span className="font-mono-num w-5 text-center font-bold">×{extra.qty}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateExtraQty(extra.sku, 1)}
+                            className="inline-flex h-7 w-7 items-center justify-center border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                            style={{ borderRadius: 'var(--radius-button)' }}
+                            aria-label={`Add one ${p.name}`}
+                          >
+                            <Plus className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+
+              {/* Compatible Candidates Drawer */}
+              {extrasPanelOpen && (
+                <div className="mt-4 grid grid-cols-1 gap-2.5 border-t border-[var(--border-hairline)] pt-4 sm:grid-cols-2">
+                  {extraCandidates.map((cand) => {
+                    const pr = getDisplayProductPrices(cand, currency);
+                    return (
+                      <div
+                        key={cand.sku}
+                        className="flex items-center justify-between gap-3 border border-[var(--border-hairline)] p-3 text-xs"
+                        style={{ borderRadius: 'var(--radius-button)' }}
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-bold text-[var(--text-primary)]">{cand.name}</p>
+                          <p className="text-[var(--text-secondary)]">
+                            {cand.subcategory} ·{' '}
+                            <span className="font-mono-num font-semibold text-[var(--text-primary)]">
+                              {formatMoney(pr.effective, currency)}
+                            </span>
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleAddExtraProduct(cand.sku)}
+                          className="inline-flex h-8 shrink-0 items-center gap-1 px-2.5 font-semibold"
+                          style={{
+                            backgroundColor: 'var(--brand-primary)',
+                            color: 'var(--on-primary)',
+                            borderRadius: 'var(--radius-button)',
+                          }}
+                        >
+                          <Plus className="h-3 w-3" />
+                          Add
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* GEO Summary & Interactive AEO FAQs */}
+          <section
+            className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5"
+            style={{ borderRadius: 'var(--radius-card)' }}
+          >
+            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--brand-primary)]">
+              System Architecture &amp; Buyer Guidance
+            </p>
+            <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
+              {build.geoSummary}
+            </p>
+
+            {build.aeoFaqs.length > 0 && (
+              <div className="mt-5 divide-y divide-[var(--border-hairline)] border-t border-[var(--border-hairline)] pt-2">
+                {build.aeoFaqs.map((faq, idx) => {
+                  const open = openFaqIdx === idx;
+                  return (
+                    <div key={faq.question} className="py-3">
+                      <button
+                        type="button"
+                        onClick={() => setOpenFaqIdx(open ? null : idx)}
+                        className="flex w-full items-center justify-between gap-3 text-left text-sm font-semibold text-[var(--text-primary)]"
+                        aria-expanded={open}
+                      >
+                        <span>{faq.question}</span>
+                        {open ? <ChevronUp className="h-4 w-4 shrink-0" /> : <ChevronDown className="h-4 w-4 shrink-0" />}
+                      </button>
+                      {open && (
+                        <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
+                          {faq.answer}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* Right 4 Columns: Sticky Tiered Discount Progress & Bundle Total */}
+        <aside className="lg:col-span-4">
+          <div
+            className="sticky top-20 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-sm"
+            style={{ borderRadius: 'var(--radius-card)' }}
+          >
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand-primary)]">
+                <Sparkles className="h-4 w-4" />
+                Tiered Bundle Meter
+              </span>
+              <span className="font-mono-num text-xs font-bold text-[var(--text-primary)]">
+                {buildQuote?.tierCompletionPercent ?? buildQuote?.completionPercent ?? 100}% Complete
+              </span>
+            </div>
+
+            {/* Segmented Tier Progress Bar */}
+            <div className="mt-3 h-2.5 w-full overflow-hidden bg-[var(--bg-surface-muted)]" style={{ borderRadius: 'var(--radius-button)' }}>
+              <div
+                className="h-full transition-all duration-300"
+                style={{
+                  width: `${buildQuote?.tierCompletionPercent ?? buildQuote?.completionPercent ?? 100}%`,
+                  backgroundColor: 'var(--brand-primary)',
+                }}
+              />
+            </div>
+
+            {/* Active & Upcoming Tier Steps */}
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              {activeTiers.map((tier) => {
+                const effectivePct = buildQuote?.tierCompletionPercent ?? buildQuote?.completionPercent ?? 0;
+                const unlocked = effectivePct >= tier.minCompletionPercent;
+                return (
+                  <div
+                    key={tier.id}
+                    className={`border p-2.5 text-xs ${
+                      unlocked
+                        ? 'border-emerald-500/50 bg-emerald-500/10 text-[var(--text-primary)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)]'
+                    }`}
+                    style={{ borderRadius: 'var(--radius-button)' }}
+                  >
+                    <div className="flex items-center justify-between font-bold">
+                      <span>{tier.minCompletionPercent}%+ Slots</span>
+                      <span className="font-mono-num text-emerald-600">{tier.discountPercent}% Off</span>
+                    </div>
+                    <p className="mt-0.5 truncate text-[11px]">{tier.label}</p>
+                  </div>
+                );
+              })}
+            </div>
+
+            {buildQuote?.nextTierPercent ? (
+              <p className="mt-3 text-xs font-semibold text-[var(--brand-primary)]">
+                Add {buildQuote.nextTierRemainingItems || 1} more slot item to unlock{' '}
+                {buildQuote.nextTierPercent}% Build Tier Discount!
+              </p>
+            ) : (
+              <p className="mt-3 flex items-center gap-1.5 text-xs font-semibold text-emerald-600">
+                <CheckCircle2 className="h-4 w-4" />
+                Maximum {buildQuote?.appliedTierPercent ?? 0}% Build Tier Discount Unlocked
+              </p>
+            )}
+
+            {/* Clear Separation of Storefront Sales vs. Build Tier Discounts */}
+            {buildQuote && (
+              <dl className="mt-5 space-y-2 border-t border-[var(--border-hairline)] pt-4 text-xs">
+                <div className="flex justify-between">
+                  <dt className="text-[var(--text-secondary)]">
+                    Components Subtotal ({totalUnitsInBuild} units)
+                  </dt>
+                  <dd className="font-mono-num font-medium text-[var(--text-primary)]">
+                    {formatMoney(buildQuote.subtotalDisplay, currency)}
+                  </dd>
+                </div>
+
+                {buildQuote.storefrontSavingsDisplay > 0 && (
+                  <div className="flex justify-between text-amber-600">
+                    <dt className="font-semibold">Storefront Sale Savings</dt>
+                    <dd className="font-mono-num font-bold">
+                      -{formatMoney(buildQuote.storefrontSavingsDisplay, currency)}
+                    </dd>
+                  </div>
+                )}
+
+                <div className="flex justify-between text-emerald-600">
+                  <dt className="font-semibold">
+                    Build Tier Discount ({buildQuote.appliedTierPercent}%)
+                  </dt>
+                  <dd className="font-mono-num font-bold">
+                    -{formatMoney(buildQuote.buildTierDiscountDisplay, currency)}
+                  </dd>
+                </div>
+
+                <div className="flex justify-between border-t border-[var(--border-hairline)] pt-3 text-lg font-bold text-[var(--text-primary)]">
+                  <dt>Build Total</dt>
+                  <dd className="font-mono-num">
+                    {formatMoney(buildQuote.netTotalDisplay, currency)}
+                  </dd>
+                </div>
+              </dl>
+            )}
+
+            <button
+              type="button"
+              onClick={handleAddBuildToBagClick}
+              className="mt-5 inline-flex h-12 w-full items-center justify-center gap-2 text-sm font-semibold shadow-sm transition-transform active:scale-[0.98]"
+              style={{
+                backgroundColor: 'var(--brand-primary)',
+                color: 'var(--on-primary)',
+                borderRadius: 'var(--radius-button)',
+              }}
+            >
+              <ShoppingBag className="h-4 w-4" />
+              Add Complete Build to Bag
+            </button>
+
+            <p className="mt-2.5 text-center text-[11px] text-[var(--text-secondary)]">
+              Multi-unit monitors &amp; extras are included cleanly at checkout.
+            </p>
+          </div>
+        </aside>
+      </div>
+
+      {/* Slim Mobile Sticky Action Bar (capped well under 15% mobile height) */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 px-4 py-2.5 backdrop-blur-sm lg:hidden">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-semibold text-emerald-600">
+              {buildQuote?.completionPercent ?? 100}% Build · {buildQuote?.appliedTierPercent ?? 0}% Tier Off
+            </p>
+            <p className="font-mono-num text-base font-bold text-[var(--text-primary)]">
+              {formatMoney(buildQuote?.netTotalDisplay ?? 0, currency)}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleAddBuildToBagClick}
+            className="inline-flex h-10 items-center gap-1.5 px-4 text-xs font-semibold"
+            style={{
+              backgroundColor: 'var(--brand-primary)',
+              color: 'var(--on-primary)',
+              borderRadius: 'var(--radius-button)',
+            }}
+          >
+            <Layers className="h-3.5 w-3.5" />
+            Add Build
+          </button>
+        </div>
+      </div>
+
+      {/* Category-Locked Swap Drawer / Bottom Sheet */}
+      {swapDrawerSlot && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 backdrop-blur-xs sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={`Swap ${swapDrawerSlot.roleLabel}`}>
+          <div
+            className="max-h-[85vh] w-full max-w-xl overflow-y-auto border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 text-[var(--text-primary)] shadow-2xl"
+            style={{ borderRadius: 'var(--radius-card)' }}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-3">
+              <div>
+                <p className="text-xs font-semibold text-[var(--brand-primary)]">
+                  Category-Locked Swap · {swapDrawerSlot.allowedSwapGroups.join(', ')}
+                </p>
+                <h2 className="font-display mt-0.5 text-lg font-bold">
+                  Select Replacement for {swapDrawerSlot.roleLabel}
+                </h2>
+                <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                  Swaps stay strictly within compatible categories so your bundle tier stays valid.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSwapDrawerSlot(null)}
+                className="inline-flex h-9 w-9 items-center justify-center border border-[var(--border-hairline)]"
+                style={{ borderRadius: 'var(--radius-button)' }}
+                aria-label="Close swap drawer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {swapError && (
+              <p className="mt-3 border border-red-500/40 bg-red-500/10 p-3 text-xs font-semibold text-red-600" style={{ borderRadius: 'var(--radius-button)' }}>
+                {swapError}
+              </p>
+            )}
+
+            <div className="mt-4 space-y-2.5">
+              {(swapPools[swapDrawerSlot.id] || []).map((candidate) => {
+                const currentState = slotStates.find((s) => s.slotId === swapDrawerSlot.id);
+                const currentProd = currentState ? productBySku.get(currentState.sku) : undefined;
+                const currentPrices = currentProd ? getDisplayProductPrices(currentProd, currency) : null;
+                const isSelected = currentState?.sku === candidate.sku;
+                const prices = getDisplayProductPrices(candidate, currency);
+                const delta = currentPrices ? prices.effective - currentPrices.effective : 0;
+
+                return (
+                  <div
+                    key={candidate.sku}
+                    className={`flex items-center justify-between gap-3 border p-3.5 ${
+                      isSelected
+                        ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]'
+                    }`}
+                    style={{ borderRadius: 'var(--radius-card)' }}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                        <span className="font-semibold text-[var(--text-primary)]">{candidate.brand}</span>
+                        <span>· {candidate.subcategory}</span>
+                        <span className="font-mono-num">· {candidate.sku}</span>
+                      </div>
+                      <h3 className="font-display mt-0.5 text-sm font-bold text-[var(--text-primary)]">
+                        {candidate.name}
+                      </h3>
+                      <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                        {candidate.keySpecs.join(' · ')}
+                      </p>
+                    </div>
+
+                    <div className="shrink-0 text-right">
+                      <p className="font-mono-num text-sm font-bold text-[var(--text-primary)]">
+                        {formatMoney(prices.effective, currency)}
+                      </p>
+                      {!isSelected && currentPrices && (
+                        <p
+                          className={`font-mono-num text-[11px] font-semibold ${
+                            delta > 0
+                              ? 'text-[var(--text-secondary)]'
+                              : delta < 0
+                                ? 'text-emerald-600'
+                                : 'text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {delta > 0
+                            ? `+${formatMoney(delta, currency)}`
+                            : delta < 0
+                              ? `-${formatMoney(Math.abs(delta), currency)}`
+                              : 'Same price'}
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleConfirmSwap(swapDrawerSlot, candidate)}
+                        className="mt-2 inline-flex h-8 items-center px-3 text-xs font-semibold"
+                        style={
+                          isSelected
+                            ? {
+                                backgroundColor: 'var(--bg-surface)',
+                                color: 'var(--brand-primary)',
+                                border: '1px solid var(--brand-primary)',
+                                borderRadius: 'var(--radius-button)',
+                              }
+                            : {
+                                backgroundColor: 'var(--brand-primary)',
+                                color: 'var(--on-primary)',
+                                borderRadius: 'var(--radius-button)',
+                              }
+                        }
+                      >
+                        {isSelected ? 'Selected' : 'Use This Item'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

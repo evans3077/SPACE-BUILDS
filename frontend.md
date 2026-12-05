@@ -14,6 +14,10 @@ Space Builds is engineered as a **server-driven, mobile-first** e-commerce front
 3. **Mobile-First Progressive Enhancement:** Built for `360px+` mobile viewports first, scaling cleanly across Tablet (`640px+`), Laptop (`1024px+`), and Large Desktop (`1280px+`) without horizontal overflow or layout shifts.
 4. **Performance-Safe Motion:** Heavy scripts and enhanced tech animations stay **dormant / lazy-loaded until needed** so initial paint and Core Web Vitals stay fast.
 
+### Recommended Reference Stack
+- **Framework:** Next.js (App Router) + TypeScript (React Server Components for SEO/GEO/AEO and 90%+ PageSpeed Insights; focused Client Components only for interactive configurator drawers/steppers).
+- **Styling & Theme Tokens:** Tailwind CSS + CSS Custom Properties (`data-theme` attribute for the 6 themes + server-injected validated hex variables).
+
 ---
 
 ## 2. Route & Page Architecture

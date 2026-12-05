@@ -44,6 +44,5 @@ All core planning and design Markdown files requested in `rules.md` are now draf
 - `plan.md`
 
 ## Local Demo & Test Assets
-- `public/assets/aistudio/space_builds_test_catalogs_space_builds_test_catalog_981b43a5.json` (36-SKU JSON seed covering all 7 categories, 6 primary builds + secondary mobile ecosystem, swap groups, multi-currency USD/GBP/KES, related add-ons, and SEO keywords)
-- `public/assets/aistudio/space_builds_test_catalogs_space_builds_test_catalog_2bbbee97.csv` (matching CSV dataset for bulk import testing)
+- `public/assets/aistudio/space_builds_test_catalogs_space_builds_test_catalog_981b43a5.json` (canonical 36-SKU JSON seed covering all 7 categories, 6 primary builds + secondary mobile ecosystem, swap groups, multi-currency USD/GBP/KES, related add-ons, and SEO keywords; duplicate CSV removed)
 
