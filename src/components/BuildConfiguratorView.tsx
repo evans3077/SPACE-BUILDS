@@ -20,6 +20,7 @@ import type {
   BuildSlot,
   CartQuoteBuildGroupInput,
   CartQuoteResponse,
+  CurrencyCode,
   CurrencyConfig,
   CustomBuild,
   Product,
@@ -41,6 +42,8 @@ export interface WorkingBuildSlotState {
 interface BuildConfiguratorViewProps {
   slug: string;
   currency: CurrencyConfig;
+  currencies?: CurrencyConfig[];
+  onSelectCurrency?: (code: CurrencyCode) => void;
   customerToken: string | null;
   initialResumeBuild?: SavedBuild | null;
   onBackHome: () => void;
@@ -78,6 +81,8 @@ function inferZoneFromProduct(product: Product): TopologyZone {
 export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
   slug,
   currency,
+  currencies = [],
+  onSelectCurrency,
   customerToken,
   initialResumeBuild,
   onBackHome,
@@ -835,14 +840,34 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
             className="sticky top-20 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-sm"
             style={{ borderRadius: 'var(--radius-card)' }}
           >
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand-primary)]">
                 <Sparkles className="h-4 w-4" />
                 Tiered Bundle Meter
               </span>
-              <span className="font-mono-num text-xs font-bold text-[var(--text-primary)]">
-                {buildQuote?.tierCompletionPercent ?? buildQuote?.completionPercent ?? 100}% Complete
-              </span>
+              <div className="flex items-center gap-2">
+                {currencies.length > 0 && onSelectCurrency && (
+                  <select
+                    value={currency.code}
+                    onChange={(e) => onSelectCurrency(e.target.value as CurrencyCode)}
+                    aria-label="Build configurator currency"
+                    className="font-mono-num h-7 cursor-pointer border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2 text-[11px] font-semibold text-[var(--text-primary)] outline-none focus:border-[var(--brand-primary)]"
+                    style={{ borderRadius: 'var(--radius-button)' }}
+                  >
+                    {(currencies.some((c) => c.isActive)
+                      ? currencies.filter((c) => c.isActive)
+                      : currencies
+                    ).map((cur) => (
+                      <option key={cur.code} value={cur.code}>
+                        {cur.code} ({cur.symbol})
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <span className="font-mono-num text-xs font-bold text-[var(--text-primary)]">
+                  {buildQuote?.tierCompletionPercent ?? buildQuote?.completionPercent ?? 100}% Complete
+                </span>
+              </div>
             </div>
 
             {/* Segmented Tier Progress Bar (GPU scaleX transition) */}

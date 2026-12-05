@@ -211,6 +211,8 @@ export const App: React.FC = () => {
           <BuildConfiguratorView
             slug={buildMatch[1]}
             currency={activeCurrency}
+            currencies={bootstrap.currencies}
+            onSelectCurrency={setSelectedCurrency}
             customerToken={customerToken}
             initialResumeBuild={resumeBuild}
             onBackHome={() => navigate('/')}
@@ -262,6 +264,8 @@ export const App: React.FC = () => {
         ) : currentPath === '/shop' || categoryMatch ? (
           <CatalogView
             currency={activeCurrency}
+            currencies={bootstrap.currencies}
+            onSelectCurrency={setSelectedCurrency}
             initialCategorySlug={categoryMatch ? categoryMatch[1] : ''}
             onOpenProduct={(slug) => navigate(`/products/${slug}`)}
             onAddStandaloneItem={handleAddStandaloneItem}
@@ -291,6 +295,8 @@ export const App: React.FC = () => {
 
             <CatalogView
               currency={activeCurrency}
+              currencies={bootstrap.currencies}
+              onSelectCurrency={setSelectedCurrency}
               onOpenProduct={(slug) => navigate(`/products/${slug}`)}
               onAddStandaloneItem={handleAddStandaloneItem}
             />

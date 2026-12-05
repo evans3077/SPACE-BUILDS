@@ -197,28 +197,24 @@ export const ConditionalFooter: React.FC<ConditionalFooterProps> = ({
                 htmlFor="footer-currency-select"
                 className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]"
               >
-                Display Currency
+                Active Currency
               </label>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {currencies.map((cur) => {
-                  const active = cur.code === selectedCurrency;
-                  return (
-                    <button
-                      key={cur.code}
-                      type="button"
-                      onClick={() => onSelectCurrency(cur.code)}
-                      className={`h-9 border px-3 text-xs font-semibold transition-colors ${
-                        active
-                          ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-[var(--on-primary)]'
-                          : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
-                      }`}
-                      style={{ borderRadius: 'var(--radius-button)' }}
-                    >
-                      {cur.code} ({cur.symbol})
-                    </button>
-                  );
-                })}
-              </div>
+              <select
+                id="footer-currency-select"
+                value={selectedCurrency}
+                onChange={(e) => onSelectCurrency(e.target.value as CurrencyCode)}
+                className="font-mono-num mt-2 h-10 w-full max-w-[220px] cursor-pointer border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-xs font-semibold text-[var(--text-primary)] outline-none transition-colors hover:border-[var(--brand-primary)] focus:border-[var(--brand-primary)]"
+                style={{ borderRadius: 'var(--radius-button)' }}
+              >
+                {(currencies.some((c) => c.isActive)
+                  ? currencies.filter((c) => c.isActive)
+                  : currencies
+                ).map((cur) => (
+                  <option key={cur.code} value={cur.code}>
+                    {cur.code} ({cur.symbol}) — {cur.label}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
         </div>

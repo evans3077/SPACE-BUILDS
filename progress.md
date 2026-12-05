@@ -39,8 +39,8 @@
 
 ---
 
-## Active Short-Term Plan (Sliding Builds, Smooth Transitions & Theme Removal)
-1. [x] **Lightweight Slide & Transition System (`src/index.css`):** Add compositor-only (`transform`, `opacity`), reduced-motion-safe keyframes and transition classes for horizontal build sliding, drawer/sheet slide-in/slide-out, collapsible compatible-gear reveals, multi-unit stack pop (`×2`, `×3`), and smooth tier progress bar scaling.
-2. [x] **Sliding Hero Builds & Theme Removal (`src/components/HeroSection.tsx`, `src/App.tsx`, `src/components/ClientSeoAndAnalytics.tsx`, `src/components/AdminDashboardView.tsx`):** Remove the storefront theme selector strip and multi-theme switching controls completely (keeping validated brand hex colors intact), and upgrade `HeroSection` into a smooth horizontal sliding command center for the `01`–`06` primary builds with directional transitions, arrow/swipe navigation, live Hardware Snapshot, multi-currency switcher, and instant CTAs.
-3. [x] **Smooth Configurator & Drawer Slide-In/Out (`src/components/BuildConfiguratorView.tsx`, `src/components/CartDrawer.tsx`, `src/components/SecondaryEcosystemSection.tsx`):** Animate swap drawers/sheets and cart drawer slide-in/slide-out, collapsible extra-gear toggles, multi-monitor `×2`/`×3` badge updates, and tiered discount meter progression while preserving strict same-category swap validation.
-4. [x] **Verification & Close-Out:** Run `compile_applet`, `lint_applet`, `restart_dev_server`, verify live storefront endpoints on port 3000, and mark completed short-term steps finished in `progress.md`.
+## Active Short-Term Plan (Single Compact Hero Build-Card Slider)
+1. [x] **Update Plan (`progress.md`, `rules.md`):** Document the removal of the upper hero spotlight slider so only the compact 6-build card slider remains in `HeroSection.tsx`.
+2. [x] **Retain Only the Compact Build-Card Slider (`src/components/HeroSection.tsx`):** Remove the top hero spotlight/pagination block and render a single clean header (storefront headline + single currency dropdown + slide controls) paired with one responsive, auto-sliding, touch-swipeable horizontal slider of the 6 primary build cards (`01`–`06`) with collapsible items/tiers drawers.
+3. [x] **Verification & Close-Out:** Mark short-term items complete in `progress.md`, run `compile_applet` and `lint_applet`, restart the dev server, and verify live rendering.
+

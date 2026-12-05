@@ -1,12 +1,14 @@
 import React from 'react';
 import { ArrowRight, Plus, Search, Tag } from 'lucide-react';
-import type { CategorySummary, CurrencyConfig, Product } from '../types';
+import type { CategorySummary, CurrencyCode, CurrencyConfig, Product } from '../types';
 import { apiRequest } from '../lib/api';
 import { formatMoney, getDisplayProductPrices } from '../lib/currency';
 import { HardwareVisual } from './HardwareVisual';
 
 interface CatalogViewProps {
   currency: CurrencyConfig;
+  currencies?: CurrencyConfig[];
+  onSelectCurrency?: (code: CurrencyCode) => void;
   initialCategorySlug?: string;
   onOpenProduct: (slug: string) => void;
   onAddStandaloneItem: (product: Product) => void;
@@ -14,6 +16,8 @@ interface CatalogViewProps {
 
 export const CatalogView: React.FC<CatalogViewProps> = ({
   currency,
+  currencies = [],
+  onSelectCurrency,
   initialCategorySlug = '',
   onOpenProduct,
   onAddStandaloneItem,
@@ -71,30 +75,51 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           </h2>
         </div>
 
-        {/* Search Input */}
-        <div className="relative w-full sm:w-80">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-secondary)]" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search SKUs, monitors, laptops..."
-            aria-label="Search catalog products"
-            className="h-11 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-9 pr-3 text-sm text-[var(--text-primary)]"
-            style={{ borderRadius: 'var(--radius-button)' }}
-          />
+        {/* Search Input + Active Currency Dropdown */}
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+          <div className="relative w-full sm:w-72">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-secondary)]" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search SKUs, monitors, laptops..."
+              aria-label="Search catalog products"
+              className="h-11 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-9 pr-3 text-sm text-[var(--text-primary)]"
+              style={{ borderRadius: 'var(--radius-button)' }}
+            />
+          </div>
+
+          {currencies.length > 0 && onSelectCurrency && (
+            <select
+              value={currency.code}
+              onChange={(e) => onSelectCurrency(e.target.value as CurrencyCode)}
+              aria-label="Catalog display currency"
+              className="font-mono-num h-11 shrink-0 cursor-pointer border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] outline-none focus:border-[var(--brand-primary)]"
+              style={{ borderRadius: 'var(--radius-button)' }}
+            >
+              {(currencies.some((c) => c.isActive)
+                ? currencies.filter((c) => c.isActive)
+                : currencies
+              ).map((cur) => (
+                <option key={cur.code} value={cur.code}>
+                  {cur.code} ({cur.symbol})
+                </option>
+              ))}
+            </select>
+          )}
         </div>
       </div>
 
-      {/* Category & Deals Filter Bar */}
-      <div className="mt-6 flex flex-wrap items-center gap-2">
+      {/* Category & Deals Filter Bar (Single-row scroll on mobile, wrapped on desktop) */}
+      <div className="-mx-4 mt-5 flex items-center gap-2 overflow-x-auto px-4 pb-2 sm:mx-0 sm:mt-6 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
         <button
           type="button"
           onClick={() => {
             setSelectedCategory('');
             setSelectedSubcategory('');
           }}
-          className={`h-9 border px-3.5 text-xs font-semibold transition-colors ${
+          className={`h-9 shrink-0 whitespace-nowrap border px-3.5 text-xs font-semibold transition-colors ${
             selectedCategory === ''
               ? 'border-transparent'
               : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
@@ -122,7 +147,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                 setSelectedCategory(cat.slug);
                 setSelectedSubcategory('');
               }}
-              className={`h-9 border px-3.5 text-xs font-semibold transition-colors ${
+              className={`h-9 shrink-0 whitespace-nowrap border px-3.5 text-xs font-semibold transition-colors ${
                 active
                   ? 'border-transparent'
                   : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
@@ -145,7 +170,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
         <button
           type="button"
           onClick={() => setDealsOnly((prev) => !prev)}
-          className={`inline-flex h-9 items-center gap-1.5 border px-3.5 text-xs font-semibold transition-colors ${
+          className={`inline-flex h-9 shrink-0 whitespace-nowrap items-center gap-1.5 border px-3.5 text-xs font-semibold transition-colors ${
             dealsOnly
               ? 'border-transparent bg-amber-600 text-white'
               : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-amber-600'
