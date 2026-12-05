@@ -39,8 +39,8 @@
 
 ---
 
-## Active Short-Term Plan (Single Compact Hero Build-Card Slider)
-1. [x] **Update Plan (`progress.md`, `rules.md`):** Document the removal of the upper hero spotlight slider so only the compact 6-build card slider remains in `HeroSection.tsx`.
-2. [x] **Retain Only the Compact Build-Card Slider (`src/components/HeroSection.tsx`):** Remove the top hero spotlight/pagination block and render a single clean header (storefront headline + single currency dropdown + slide controls) paired with one responsive, auto-sliding, touch-swipeable horizontal slider of the 6 primary build cards (`01`–`06`) with collapsible items/tiers drawers.
+## Active Short-Term Plan (Catalog Filter Cleanup & Mobile 2-Column Grid)
+1. [x] **Update Plan (`progress.md`, `rules.md`):** Document removing the redundant currency selector from the catalog product filter header and upgrading the mobile product grid to 2 columns.
+2. [x] **Update `CatalogView.tsx` & `App.tsx`:** Remove the currency dropdown from the product catalog filter bar and update the catalog loading/product grid to `grid-cols-2` on mobile with crisp, overflow-free compact card spacing.
 3. [x] **Verification & Close-Out:** Mark short-term items complete in `progress.md`, run `compile_applet` and `lint_applet`, restart the dev server, and verify live rendering.
 
