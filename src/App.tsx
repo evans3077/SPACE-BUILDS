@@ -16,9 +16,9 @@ import { AdminDashboardView } from './components/AdminDashboardView';
 import { BuildConfiguratorView } from './components/BuildConfiguratorView';
 import { CartDrawer } from './components/CartDrawer';
 import { CatalogView } from './components/CatalogView';
-import { ClientSeoAndAnalytics } from './components/ClientSeoAndAnalytics';
+import { ClientSeoAndAnalytics, trackEcommerceEvent } from './components/ClientSeoAndAnalytics';
 import { ConditionalFooter } from './components/ConditionalFooter';
-import { CustomerPortalView } from './components/CustomerPortalView';
+import { CustomerPortalView, type CustomerAuthMode } from './components/CustomerPortalView';
 import { HeroSection } from './components/HeroSection';
 import { OrderTrackView, PolicyView } from './components/PolicyAndTrackViews';
 import { ProductDetailView } from './components/ProductDetailView';
@@ -34,14 +34,14 @@ interface HomePayload {
   heroProductsBySku: Record<string, Product>;
 }
 
-function getLocationPath(): string {
-  return window.location.pathname || '/';
+function getLocationKey(): string {
+  return `${window.location.pathname || '/'}${window.location.search || ''}`;
 }
 
 export const App: React.FC = () => {
   const [bootstrap, setBootstrap] = React.useState<StorefrontBootstrap | null>(null);
   const [homeData, setHomeData] = React.useState<HomePayload | null>(null);
-  const [currentPath, setCurrentPath] = React.useState<string>(getLocationPath);
+  const [locationKey, setLocationKey] = React.useState<string>(getLocationKey);
   const [selectedCurrency, setSelectedCurrency] = React.useState<CurrencyCode>('USD');
 
   // Memory-held auth tokens (never localStorage)
@@ -58,6 +58,7 @@ export const App: React.FC = () => {
   const [resumeBuild, setResumeBuild] = React.useState<SavedBuild | null>(null);
   const [capturedReferralCode, setCapturedReferralCode] = React.useState<string>('');
   const [trackOrderParam, setTrackOrderParam] = React.useState<string>('SB-2026-1042');
+  const [loadedProduct, setLoadedProduct] = React.useState<Product | null>(null);
 
   const fetchBootstrapAndHome = React.useCallback(async () => {
     const [boot, home] = await Promise.all([
@@ -87,7 +88,7 @@ export const App: React.FC = () => {
     }
 
     const onPopState = () => {
-      setCurrentPath(getLocationPath());
+      setLocationKey(getLocationKey());
       window.scrollTo({ top: 0, behavior: 'auto' });
     };
     window.addEventListener('popstate', onPopState);
@@ -95,12 +96,19 @@ export const App: React.FC = () => {
   }, [fetchBootstrapAndHome]);
 
   const navigate = React.useCallback((path: string) => {
-    if (path !== currentPath) {
+    if (path !== locationKey) {
       window.history.pushState({}, '', path);
-      setCurrentPath(path);
+      setLocationKey(path);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
-  }, [currentPath]);
+  }, [locationKey]);
+
+  React.useEffect(() => {
+    const [pathOnly] = locationKey.split('?');
+    if (pathOnly === '/cart') {
+      setCartOpen(true);
+    }
+  }, [locationKey]);
 
   const handleAddStandaloneItem = (product: Product) => {
     setStandaloneItems((prev) => {
@@ -109,6 +117,12 @@ export const App: React.FC = () => {
         return prev.map((i) => (i.sku === product.sku ? { ...i, qty: i.qty + 1 } : i));
       }
       return [...prev, { sku: product.sku, qty: 1 }];
+    });
+    trackEcommerceEvent('add_to_cart', {
+      type: 'standalone',
+      sku: product.sku,
+      name: product.name,
+      priceUsd: product.salePriceUsd ?? product.priceUsd,
     });
     setCartOpen(true);
   };
@@ -123,6 +137,11 @@ export const App: React.FC = () => {
 
   const handleAddBuildToBag = (group: CartQuoteBuildGroupInput) => {
     setBuildGroups((prev) => [...prev, group]);
+    trackEcommerceEvent('add_to_cart', {
+      type: 'custom_build',
+      buildSlug: group.buildSlug,
+      itemCount: group.items.length + group.extraItems.length,
+    });
     setCartOpen(true);
   };
 
@@ -168,10 +187,24 @@ export const App: React.FC = () => {
     };
 
   // Route matching
+  const [currentPath, currentSearch = ''] = locationKey.split('?');
+  const searchParams = new URLSearchParams(currentSearch);
+  const initialDealsOnly = searchParams.get('deals') === 'true';
   const buildMatch = currentPath.match(/^\/builds\/([^/]+)$/);
   const productMatch = currentPath.match(/^\/products\/([^/]+)$/);
   const categoryMatch = currentPath.match(/^\/categories\/([^/]+)$/);
   const policyMatch = currentPath.match(/^\/policies\/([^/]+)$/);
+  const isAccountOrAuthRoute =
+    currentPath === '/account' ||
+    currentPath === '/auth/login' ||
+    currentPath === '/auth/register' ||
+    currentPath === '/auth/reset';
+  const initialAuthMode: CustomerAuthMode =
+    currentPath === '/auth/register'
+      ? 'register'
+      : currentPath === '/auth/reset'
+        ? 'reset'
+        : 'login';
 
   let pageTitle = `${bootstrap.storeProfile.storeName} — ${bootstrap.storeProfile.tagline}`;
   let pageDescription = bootstrap.storeProfile.aboutText;
@@ -183,8 +216,26 @@ export const App: React.FC = () => {
       pageTitle = b.seo.title;
       pageDescription = b.seo.description;
     }
+  } else if (productMatch && loadedProduct && (loadedProduct.slug === productMatch[1] || loadedProduct.sku === productMatch[1])) {
+    pageTitle = `${loadedProduct.name} | ${bootstrap.storeProfile.storeName}`;
+    pageDescription = loadedProduct.geoSummary || pageDescription;
+  } else if (categoryMatch) {
+    const cat = homeData.categories.find((c) => c.slug === categoryMatch[1]);
+    if (cat) {
+      pageTitle = `${cat.name} | ${bootstrap.storeProfile.storeName}`;
+      pageDescription = `Browse ${cat.name} hardware with live multi-currency pricing and same-category swap support.`;
+    }
   } else if (currentPath === '/shop') {
     pageTitle = `Shop Hardware Catalog | ${bootstrap.storeProfile.storeName}`;
+  } else if (policyMatch) {
+    const doc = bootstrap.legalDocs.find((d) => d.slug === policyMatch[1]);
+    if (doc) {
+      pageTitle = `${doc.title} | ${bootstrap.storeProfile.storeName}`;
+    }
+  } else if (currentPath === '/track') {
+    pageTitle = `Track Order & Delivery Milestones | ${bootstrap.storeProfile.storeName}`;
+  } else if (isAccountOrAuthRoute) {
+    pageTitle = `Member Portal | ${bootstrap.storeProfile.storeName}`;
   } else if (currentPath === '/admin') {
     pageTitle = `Admin Console | ${bootstrap.storeProfile.storeName}`;
   }
@@ -192,21 +243,24 @@ export const App: React.FC = () => {
   return (
     <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <ClientSeoAndAnalytics
+        activeTheme={bootstrap.activeTheme}
         brandColors={bootstrap.brandColors}
         analytics={bootstrap.analytics}
         pageTitle={pageTitle}
         pageDescription={pageDescription}
+        canonicalPath={currentPath}
       />
 
       <StoreHeader
         storeProfile={bootstrap.storeProfile}
         currentPath={currentPath}
         bagCount={totalBagCount}
+        categories={homeData.categories}
         onNavigate={navigate}
         onOpenCart={() => setCartOpen(true)}
       />
 
-      <main key={currentPath} className="sb-view-enter flex-1">
+      <main key={locationKey} className="sb-view-enter flex-1">
         {buildMatch ? (
           <BuildConfiguratorView
             slug={buildMatch[1]}
@@ -227,16 +281,18 @@ export const App: React.FC = () => {
             onOpenProduct={(slug) => navigate(`/products/${slug}`)}
             onAddStandaloneItem={handleAddStandaloneItem}
             onLaunchBuildByName={handleLaunchBuildByName}
+            onProductLoaded={setLoadedProduct}
           />
         ) : policyMatch ? (
           <PolicyView slug={policyMatch[1]} onBackHome={() => navigate('/')} />
         ) : currentPath === '/track' ? (
           <OrderTrackView currencies={bootstrap.currencies} initialOrderNumber={trackOrderParam} />
-        ) : currentPath === '/account' ? (
+        ) : isAccountOrAuthRoute ? (
           <CustomerPortalView
             customerToken={customerToken}
             customer={customer}
             currency={activeCurrency}
+            initialMode={initialAuthMode}
             onAuthSuccess={(token, cust) => {
               setCustomerToken(token);
               setCustomer(cust);
@@ -265,6 +321,8 @@ export const App: React.FC = () => {
           <CatalogView
             currency={activeCurrency}
             initialCategorySlug={categoryMatch ? categoryMatch[1] : ''}
+            initialDealsOnly={initialDealsOnly}
+            isStandalonePage
             onOpenProduct={(slug) => navigate(`/products/${slug}`)}
             onAddStandaloneItem={handleAddStandaloneItem}
           />
@@ -275,12 +333,10 @@ export const App: React.FC = () => {
               heroProductsBySku={homeData.heroProductsBySku || {}}
               currencies={bootstrap.currencies}
               selectedCurrency={selectedCurrency}
-              onSelectCurrency={setSelectedCurrency}
               onLaunchBuild={(slug) => {
                 setResumeBuild(null);
                 navigate(`/builds/${slug}`);
               }}
-              onBrowseShop={() => navigate('/shop')}
             />
 
             <SecondaryEcosystemSection

@@ -1,6 +1,6 @@
 import type { Request } from 'express';
 import { escapeHtml } from './security';
-import { getActiveTheme, type SpaceBuildsDatabase } from './store';
+import { getActiveTheme, getCategorySummaries, type SpaceBuildsDatabase } from './store';
 
 function getBaseUrl(req: Request): string {
   if (process.env.APP_URL) {
@@ -11,13 +11,13 @@ function getBaseUrl(req: Request): string {
   return `${proto}://${host}`;
 }
 
-export function buildSsrHeadTags(req: Request, db: SpaceBuildsDatabase): string {
+function buildRouteHeadModel(req: Request, db: SpaceBuildsDatabase) {
   const baseUrl = getBaseUrl(req);
-  const reqPath = req.path || '/';
+  const reqPath = (req.originalUrl || req.path || '/').split('?')[0] || '/';
   const storeName = db.storeProfile.storeName || 'Space Builds';
   const activeTheme = getActiveTheme(db);
 
-  let title = `${storeName} — Custom PCs, Workstations, Laptops & Electronics`;
+  let title = `${storeName} — ${db.storeProfile.tagline || 'Custom PCs, Workstations, Laptops & Electronics'}`;
   let description = db.storeProfile.aboutText.slice(0, 158);
   let canonical = `${baseUrl}${reqPath === '/' ? '' : reqPath}`;
   const jsonLdBlocks: Record<string, unknown>[] = [
@@ -39,6 +39,8 @@ export function buildSsrHeadTags(req: Request, db: SpaceBuildsDatabase): string 
 
   const buildMatch = reqPath.match(/^\/builds\/([^/]+)$/);
   const prodMatch = reqPath.match(/^\/products\/([^/]+)$/);
+  const catMatch = reqPath.match(/^\/categories\/([^/]+)$/);
+  const policyMatch = reqPath.match(/^\/policies\/([^/]+)$/);
 
   if (buildMatch) {
     const build = db.builds.find((b) => b.slug === buildMatch[1] && b.isActive);
@@ -46,14 +48,24 @@ export function buildSsrHeadTags(req: Request, db: SpaceBuildsDatabase): string 
       title = build.seo.title;
       description = build.seo.description;
       canonical = `${baseUrl}${build.seo.canonicalPath}`;
-      jsonLdBlocks.push({
-        '@context': 'https://schema.org',
-        '@type': 'ItemList',
-        name: build.name,
-        description: build.geoSummary,
-        url: canonical,
-        numberOfItems: build.slots.length,
-      });
+      jsonLdBlocks.push(
+        {
+          '@context': 'https://schema.org',
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: storeName, item: baseUrl },
+            { '@type': 'ListItem', position: 2, name: build.name, item: canonical },
+          ],
+        },
+        {
+          '@context': 'https://schema.org',
+          '@type': 'ItemList',
+          name: build.name,
+          description: build.geoSummary,
+          url: canonical,
+          numberOfItems: build.slots.length,
+        }
+      );
       if (build.aeoFaqs.length > 0) {
         jsonLdBlocks.push({
           '@context': 'https://schema.org',
@@ -74,21 +86,39 @@ export function buildSsrHeadTags(req: Request, db: SpaceBuildsDatabase): string 
       title = prod.seo.title;
       description = prod.seo.description;
       canonical = `${baseUrl}${prod.seo.canonicalPath}`;
-      jsonLdBlocks.push({
-        '@context': 'https://schema.org',
-        '@type': 'Product',
-        name: prod.name,
-        sku: prod.sku,
-        brand: { '@type': 'Brand', name: prod.brand },
-        description: prod.geoSummary,
-        offers: {
-          '@type': 'Offer',
-          priceCurrency: 'USD',
-          price: String(prod.salePriceUsd ?? prod.priceUsd),
-          availability: prod.stockQty > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
-          url: canonical,
+      jsonLdBlocks.push(
+        {
+          '@context': 'https://schema.org',
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: storeName, item: baseUrl },
+            { '@type': 'ListItem', position: 2, name: prod.category, item: `${baseUrl}/categories/${prod.categorySlug}` },
+            { '@type': 'ListItem', position: 3, name: prod.name, item: canonical },
+          ],
         },
-      });
+        {
+          '@context': 'https://schema.org',
+          '@type': 'Product',
+          name: prod.name,
+          sku: prod.sku,
+          ...(prod.imageUrl
+            ? {
+                image: prod.imageUrl.startsWith('http')
+                  ? prod.imageUrl
+                  : `${baseUrl}${prod.imageUrl}`,
+              }
+            : {}),
+          brand: { '@type': 'Brand', name: prod.brand },
+          description: prod.geoSummary,
+          offers: {
+            '@type': 'Offer',
+            priceCurrency: 'USD',
+            price: String(prod.salePriceUsd ?? prod.priceUsd),
+            availability: prod.stockQty > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+            url: canonical,
+          },
+        }
+      );
       if (prod.aeoFaqs.length > 0) {
         jsonLdBlocks.push({
           '@context': 'https://schema.org',
@@ -101,6 +131,32 @@ export function buildSsrHeadTags(req: Request, db: SpaceBuildsDatabase): string 
         });
       }
     }
+  } else if (catMatch) {
+    const categories = getCategorySummaries(db);
+    const cat = categories.find((c) => c.slug === catMatch[1]);
+    if (cat) {
+      title = `${cat.name} | ${storeName}`;
+      description = `Browse ${cat.name} (${cat.subcategories.join(', ')}) at ${storeName}.`;
+      canonical = `${baseUrl}/categories/${cat.slug}`;
+      jsonLdBlocks.push({
+        '@context': 'https://schema.org',
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: storeName, item: baseUrl },
+          { '@type': 'ListItem', position: 2, name: cat.name, item: canonical },
+        ],
+      });
+    }
+  } else if (policyMatch) {
+    const doc = db.legalDocuments.find((d) => d.slug === policyMatch[1]);
+    if (doc) {
+      title = `${doc.title} | ${storeName}`;
+      description = `${doc.title} for ${storeName}.`;
+      canonical = `${baseUrl}/policies/${doc.slug}`;
+    }
+  } else if (reqPath === '/shop') {
+    title = `Hardware Catalog | ${storeName}`;
+    description = `Browse workstations, GPUs, monitors, keyboards, creator audio, and mobile gear at ${storeName}.`;
   }
 
   const tags: string[] = [
@@ -125,20 +181,50 @@ export function buildSsrHeadTags(req: Request, db: SpaceBuildsDatabase): string 
     tags.push(`<script type="application/ld+json">${safeJson}</script>`);
   }
 
-  // Also inject dynamic title/description override comment marker cleanly
-  tags.unshift(
-    `<meta name="spacebuilds:seo-title" content="${escapeHtml(title)}" />`,
-    `<meta name="spacebuilds:seo-description" content="${escapeHtml(description)}" />`
-  );
+  return { title, description, canonical, extraHeadTags: tags.join('\n    ') };
+}
 
-  return tags.join('\n    ');
+export function buildSsrHeadTags(req: Request, db: SpaceBuildsDatabase): string {
+  return buildRouteHeadModel(req, db).extraHeadTags;
+}
+
+export function applySsrHeadToHtml(template: string, req: Request, db: SpaceBuildsDatabase): string {
+  const { title, description, extraHeadTags } = buildRouteHeadModel(req, db);
+  const safeTitle = escapeHtml(title);
+  const safeDesc = escapeHtml(description);
+
+  return template
+    .replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`)
+    .replace(
+      /<meta\s+name="description"[\s\S]*?\/>/i,
+      `<meta name="description" content="${safeDesc}" />`
+    )
+    .replace(
+      /<meta\s+property="og:title"[\s\S]*?\/>/i,
+      `<meta property="og:title" content="${safeTitle}" />`
+    )
+    .replace(
+      /<meta\s+property="og:description"[\s\S]*?\/>/i,
+      `<meta property="og:description" content="${safeDesc}" />`
+    )
+    .replace(
+      /<meta\s+name="twitter:title"[\s\S]*?\/>/i,
+      `<meta name="twitter:title" content="${safeTitle}" />`
+    )
+    .replace(
+      /<meta\s+name="twitter:description"[\s\S]*?\/>/i,
+      `<meta name="twitter:description" content="${safeDesc}" />`
+    )
+    .replace('<!--SSR_HEAD-->', extraHeadTags);
 }
 
 export function buildSitemapXml(req: Request, db: SpaceBuildsDatabase): string {
   const baseUrl = getBaseUrl(req);
+  const categories = getCategorySummaries(db);
   const urls: string[] = [
     `${baseUrl}/`,
     `${baseUrl}/shop`,
+    ...categories.map((c) => `${baseUrl}/categories/${c.slug}`),
     ...db.builds.filter((b) => b.isActive).map((b) => `${baseUrl}/builds/${b.slug}`),
     ...db.products.filter((p) => p.isActive).map((p) => `${baseUrl}/products/${p.slug}`),
     ...db.legalDocuments.map((l) => `${baseUrl}/policies/${l.slug}`),

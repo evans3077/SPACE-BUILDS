@@ -54,15 +54,15 @@ export const ConditionalFooter: React.FC<ConditionalFooterProps> = ({
   onNavigate,
 }) => {
   return (
-    <footer className="mt-16 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]">
-      <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 gap-8 md:grid-cols-12">
+    <footer className="mt-20 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]">
+      <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 gap-10 md:grid-cols-12">
           {/* Store Profile & About */}
           <div className="md:col-span-5">
-            <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
+            <h2 className="font-display text-lg font-bold tracking-tight text-[var(--text-primary)]">
               {storeProfile.storeName}
             </h2>
-            <p className="mt-1 text-sm font-medium text-[var(--brand-primary)]">
+            <p className="mt-1 text-xs font-semibold uppercase tracking-[0.1em] text-[var(--brand-primary)]">
               {storeProfile.tagline}
             </p>
             <p className="mt-3 max-w-md text-sm leading-relaxed">
@@ -80,7 +80,7 @@ export const ConditionalFooter: React.FC<ConditionalFooterProps> = ({
                     rel="noopener noreferrer"
                     title={social.label}
                     aria-label={social.label}
-                    className="inline-flex h-10 items-center gap-2 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)]"
+                    className="inline-flex h-9 items-center gap-2 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)]"
                     style={{ borderRadius: 'var(--radius-button)' }}
                   >
                     {renderSocialIcon(social.platform)}
@@ -96,7 +96,7 @@ export const ConditionalFooter: React.FC<ConditionalFooterProps> = ({
             <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
               Storefront
             </h3>
-            <ul className="mt-3 space-y-2.5 text-sm">
+            <ul className="mt-3.5 space-y-2.5 text-sm">
               <li>
                 <a
                   href="/"
@@ -104,7 +104,7 @@ export const ConditionalFooter: React.FC<ConditionalFooterProps> = ({
                     e.preventDefault();
                     onNavigate('/');
                   }}
-                  className="hover:text-[var(--text-primary)]"
+                  className="transition-colors hover:text-[var(--text-primary)]"
                 >
                   Custom Builds
                 </a>
@@ -116,7 +116,7 @@ export const ConditionalFooter: React.FC<ConditionalFooterProps> = ({
                     e.preventDefault();
                     onNavigate('/shop');
                   }}
-                  className="hover:text-[var(--text-primary)]"
+                  className="transition-colors hover:text-[var(--text-primary)]"
                 >
                   Full Hardware Catalog
                 </a>
@@ -128,7 +128,7 @@ export const ConditionalFooter: React.FC<ConditionalFooterProps> = ({
                     e.preventDefault();
                     onNavigate('/track');
                   }}
-                  className="hover:text-[var(--text-primary)]"
+                  className="transition-colors hover:text-[var(--text-primary)]"
                 >
                   Track an Order
                 </a>
@@ -140,14 +140,14 @@ export const ConditionalFooter: React.FC<ConditionalFooterProps> = ({
                     e.preventDefault();
                     onNavigate('/account');
                   }}
-                  className="hover:text-[var(--text-primary)]"
+                  className="transition-colors hover:text-[var(--text-primary)]"
                 >
                   Customer Portal &amp; Referrals
                 </a>
               </li>
             </ul>
 
-            <h3 className="mt-6 text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
+            <h3 className="mt-7 text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
               Policies
             </h3>
             <ul className="mt-3 space-y-2 text-sm">
@@ -159,7 +159,7 @@ export const ConditionalFooter: React.FC<ConditionalFooterProps> = ({
                       e.preventDefault();
                       onNavigate(`/policies/${doc.slug}`);
                     }}
-                    className="hover:text-[var(--text-primary)]"
+                    className="transition-colors hover:text-[var(--text-primary)]"
                   >
                     {doc.title}
                   </a>
@@ -168,42 +168,42 @@ export const ConditionalFooter: React.FC<ConditionalFooterProps> = ({
             </ul>
           </div>
 
-          {/* Store Location, Contacts & Currency Selector */}
+          {/* Store Location, Contacts & Regional Currency Selector */}
           <div className="md:col-span-4">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
-              Contact &amp; Location
+              Contact &amp; Region
             </h3>
-            <div className="mt-3 space-y-2.5 text-sm">
-              <div className="flex items-start gap-2">
+            <div className="mt-3.5 space-y-2.5 text-sm">
+              <div className="flex items-start gap-2.5">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-primary)]" />
                 <span>
                   {storeProfile.physicalAddress}, {storeProfile.city}, {storeProfile.country}
                 </span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2.5">
                 <Mail className="h-4 w-4 shrink-0 text-[var(--brand-primary)]" />
-                <a href={`mailto:${storeProfile.supportEmail}`} className="hover:text-[var(--text-primary)]">
+                <a href={`mailto:${storeProfile.supportEmail}`} className="transition-colors hover:text-[var(--text-primary)]">
                   {storeProfile.supportEmail}
                 </a>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2.5">
                 <Phone className="h-4 w-4 shrink-0 text-[var(--brand-primary)]" />
                 <span>{storeProfile.supportPhone}</span>
               </div>
             </div>
 
-            <div className="mt-6">
+            <div className="mt-7">
               <label
                 htmlFor="footer-currency-select"
                 className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]"
               >
-                Active Currency
+                Currency
               </label>
               <select
                 id="footer-currency-select"
                 value={selectedCurrency}
                 onChange={(e) => onSelectCurrency(e.target.value as CurrencyCode)}
-                className="font-mono-num mt-2 h-10 w-full max-w-[220px] cursor-pointer border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-xs font-semibold text-[var(--text-primary)] outline-none transition-colors hover:border-[var(--brand-primary)] focus:border-[var(--brand-primary)]"
+                className="font-mono-num mt-2 h-10 w-full max-w-[240px] cursor-pointer border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] outline-none transition-colors hover:border-[var(--brand-primary)] focus:border-[var(--brand-primary)]"
                 style={{ borderRadius: 'var(--radius-button)' }}
               >
                 {(currencies.some((c) => c.isActive)
@@ -219,7 +219,7 @@ export const ConditionalFooter: React.FC<ConditionalFooterProps> = ({
           </div>
         </div>
 
-        <div className="mt-10 flex flex-col items-start justify-between gap-3 border-t border-[var(--border-hairline)] pt-6 text-xs sm:flex-row sm:items-center">
+        <div className="mt-12 flex flex-col items-start justify-between gap-3 border-t border-[var(--border-hairline)] pt-6 text-xs sm:flex-row sm:items-center">
           <p>
             © {new Date().getFullYear()} {storeProfile.storeName}. Hardware specs, build pricing, and tier discounts verified at checkout.
           </p>
@@ -229,7 +229,7 @@ export const ConditionalFooter: React.FC<ConditionalFooterProps> = ({
               e.preventDefault();
               onNavigate('/admin');
             }}
-            className="font-medium text-[var(--text-primary)] hover:text-[var(--brand-primary)]"
+            className="font-medium text-[var(--text-primary)] transition-colors hover:text-[var(--brand-primary)]"
           >
             Store Admin Console
           </a>

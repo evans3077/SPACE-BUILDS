@@ -5,9 +5,11 @@ import {
   Check,
   Copy,
   Gift,
+  KeyRound,
   LogOut,
   Package,
   Share2,
+  Trash2,
   TrendingUp,
   UserCheck,
 } from 'lucide-react';
@@ -23,10 +25,13 @@ import type {
 import { apiRequest } from '../lib/api';
 import { formatMoney } from '../lib/currency';
 
+export type CustomerAuthMode = 'login' | 'register' | 'reset';
+
 interface CustomerPortalViewProps {
   customerToken: string | null;
   customer: PublicCustomer | null;
   currency: CurrencyConfig;
+  initialMode?: CustomerAuthMode;
   onAuthSuccess: (token: string, customer: PublicCustomer) => void;
   onLogout: () => void;
   onResumeSavedBuild: (saved: SavedBuild) => void;
@@ -52,16 +57,25 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
   customerToken,
   customer,
   currency,
+  initialMode = 'login',
   onAuthSuccess,
   onLogout,
   onResumeSavedBuild,
   onTrackOrder,
 }) => {
-  const [mode, setMode] = React.useState<'login' | 'register'>('login');
+  const [mode, setMode] = React.useState<CustomerAuthMode>(initialMode);
   const [email, setEmail] = React.useState('');
   const [password, setPassword] = React.useState('');
   const [fullName, setFullName] = React.useState('');
   const [referralCode, setReferralCode] = React.useState('');
+
+  // Password recovery state
+  const [resetRequested, setResetRequested] = React.useState(false);
+  const [resetTokenInput, setResetTokenInput] = React.useState('');
+  const [issuedResetHint, setIssuedResetHint] = React.useState('');
+  const [newPassword, setNewPassword] = React.useState('');
+  const [authNotice, setAuthNotice] = React.useState('');
+
   const [authError, setAuthError] = React.useState('');
   const [loading, setLoading] = React.useState(false);
 
@@ -70,27 +84,31 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
   const [copiedRef, setCopiedRef] = React.useState(false);
 
   React.useEffect(() => {
+    setMode(initialMode);
+    setAuthError('');
+    setAuthNotice('');
+  }, [initialMode]);
+
+  const loadAccountOverview = React.useCallback(async (token: string) => {
+    const res = await apiRequest<AccountOverviewPayload>('/api/account/me', { token });
+    setOverview(res);
+  }, []);
+
+  React.useEffect(() => {
     if (!customerToken) {
       setOverview(null);
       return;
     }
-    let active = true;
-    apiRequest<AccountOverviewPayload>('/api/account/me', { token: customerToken })
-      .then((res) => {
-        if (active) setOverview(res);
-      })
-      .catch(() => {
-        // ignore
-      });
-    return () => {
-      active = false;
-    };
-  }, [customerToken]);
+    loadAccountOverview(customerToken).catch(() => {
+      // ignore
+    });
+  }, [customerToken, loadAccountOverview]);
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setAuthError('');
+    setAuthNotice('');
     try {
       if (mode === 'login') {
         const res = await apiRequest<{ token: string; customer: PublicCustomer }>('/api/auth/login', {
@@ -98,12 +116,39 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
           body: { email, password },
         });
         onAuthSuccess(res.token, res.customer);
-      } else {
+      } else if (mode === 'register') {
         const res = await apiRequest<{ token: string; customer: PublicCustomer }>('/api/auth/register', {
           method: 'POST',
           body: { email, password, fullName, referralCode: referralCode.trim() || undefined },
         });
         onAuthSuccess(res.token, res.customer);
+      } else if (mode === 'reset') {
+        if (!resetRequested) {
+          const res = await apiRequest<{ ok: true; message: string; resetToken: string }>(
+            '/api/auth/forgot',
+            {
+              method: 'POST',
+              body: { email },
+            }
+          );
+          setResetRequested(true);
+          setIssuedResetHint(res.resetToken);
+          setResetTokenInput(res.resetToken);
+          setAuthNotice(res.message);
+        } else {
+          const res = await apiRequest<{ token: string; customer: PublicCustomer }>(
+            '/api/auth/reset',
+            {
+              method: 'POST',
+              body: {
+                email,
+                resetToken: resetTokenInput.trim(),
+                newPassword,
+              },
+            }
+          );
+          onAuthSuccess(res.token, res.customer);
+        }
       }
     } catch (err) {
       setAuthError((err as Error).message);
@@ -112,8 +157,23 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
     }
   };
 
+  const handleDeleteSavedBuild = async (buildId: string) => {
+    if (!customerToken) return;
+    try {
+      await apiRequest<{ deleted: boolean }>(`/api/account/builds/${encodeURIComponent(buildId)}`, {
+        method: 'DELETE',
+        token: customerToken,
+      });
+      await loadAccountOverview(customerToken);
+    } catch {
+      // ignore
+    }
+  };
+
   const handleFillDemoAccount = () => {
     setMode('login');
+    setAuthError('');
+    setAuthNotice('');
     setEmail('alex.creator@example.com');
     setPassword('SpaceDemo#2026');
   };
@@ -125,58 +185,57 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
           className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 sm:p-8"
           style={{ borderRadius: 'var(--radius-card)' }}
         >
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--brand-primary)]">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--brand-primary)]">
             <UserCheck className="h-4 w-4" />
             <span>Space Builds Member Portal</span>
           </div>
           <h1 className="font-display mt-2 text-2xl font-bold text-[var(--text-primary)]">
-            {mode === 'login' ? 'Sign In to Your Account' : 'Create Your Space Builds Account'}
+            {mode === 'login'
+              ? 'Sign In to Your Account'
+              : mode === 'register'
+                ? 'Create Your Space Builds Account'
+                : 'Reset Account Password'}
           </h1>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Track builds, restore saved rigs, unlock member promos, and earn referral commissions.
+            {mode === 'reset'
+              ? 'Request a timed verification token to recover account access securely.'
+              : 'Track builds, restore saved rigs, unlock member promos, and earn referral commissions.'}
           </p>
 
-          <div className="mt-5 grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setMode('login')}
-              className={`h-9 border text-xs font-semibold ${
-                mode === 'login'
-                  ? 'border-transparent'
-                  : 'border-[var(--border-hairline)] text-[var(--text-primary)]'
-              }`}
-              style={
-                mode === 'login'
-                  ? {
-                      backgroundColor: 'var(--brand-primary)',
-                      color: 'var(--on-primary)',
-                      borderRadius: 'var(--radius-button)',
-                    }
-                  : { borderRadius: 'var(--radius-button)' }
-              }
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('register')}
-              className={`h-9 border text-xs font-semibold ${
-                mode === 'register'
-                  ? 'border-transparent'
-                  : 'border-[var(--border-hairline)] text-[var(--text-primary)]'
-              }`}
-              style={
-                mode === 'register'
-                  ? {
-                      backgroundColor: 'var(--brand-primary)',
-                      color: 'var(--on-primary)',
-                      borderRadius: 'var(--radius-button)',
-                    }
-                  : { borderRadius: 'var(--radius-button)' }
-              }
-            >
-              Create Account
-            </button>
+          <div className="mt-5 grid grid-cols-3 gap-2">
+            {(
+              [
+                { id: 'login', label: 'Sign In' },
+                { id: 'register', label: 'Register' },
+                { id: 'reset', label: 'Reset' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setMode(tab.id);
+                  setAuthError('');
+                  setAuthNotice('');
+                }}
+                className={`h-9 border text-xs font-semibold ${
+                  mode === tab.id
+                    ? 'border-transparent'
+                    : 'border-[var(--border-hairline)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
+                }`}
+                style={
+                  mode === tab.id
+                    ? {
+                        backgroundColor: 'var(--brand-primary)',
+                        color: 'var(--on-primary)',
+                        borderRadius: 'var(--radius-button)',
+                      }
+                    : { borderRadius: 'var(--radius-button)' }
+                }
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
 
           <form onSubmit={handleAuthSubmit} className="mt-5 space-y-3">
@@ -212,20 +271,77 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               />
             </div>
 
-            <div>
-              <label htmlFor="cust-password" className="block text-xs font-semibold text-[var(--text-primary)]">
-                Password
-              </label>
-              <input
-                id="cust-password"
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="mt-1 h-10 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-sm"
-                style={{ borderRadius: 'var(--radius-button)' }}
-              />
-            </div>
+            {mode !== 'reset' && (
+              <div>
+                <div className="flex items-center justify-between">
+                  <label htmlFor="cust-password" className="block text-xs font-semibold text-[var(--text-primary)]">
+                    Password
+                  </label>
+                  {mode === 'login' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('reset');
+                        setAuthError('');
+                        setAuthNotice('');
+                      }}
+                      className="text-[11px] font-semibold text-[var(--brand-primary)] hover:underline"
+                    >
+                      Forgot password?
+                    </button>
+                  )}
+                </div>
+                <input
+                  id="cust-password"
+                  type="password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="mt-1 h-10 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-sm"
+                  style={{ borderRadius: 'var(--radius-button)' }}
+                />
+              </div>
+            )}
+
+            {mode === 'reset' && resetRequested && (
+              <>
+                <div>
+                  <label htmlFor="reset-code" className="block text-xs font-semibold text-[var(--text-primary)]">
+                    Verification Recovery Code
+                  </label>
+                  <input
+                    id="reset-code"
+                    type="text"
+                    required
+                    value={resetTokenInput}
+                    onChange={(e) => setResetTokenInput(e.target.value)}
+                    className="font-mono-num mt-1 h-10 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-xs"
+                    style={{ borderRadius: 'var(--radius-button)' }}
+                  />
+                  {issuedResetHint && (
+                    <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                      Timed 15-minute token prefilled cleanly for verification.
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label htmlFor="reset-new-password" className="block text-xs font-semibold text-[var(--text-primary)]">
+                    New Password (6+ characters)
+                  </label>
+                  <input
+                    id="reset-new-password"
+                    type="password"
+                    required
+                    minLength={6}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className="mt-1 h-10 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-sm"
+                    style={{ borderRadius: 'var(--radius-button)' }}
+                  />
+                </div>
+              </>
+            )}
 
             {mode === 'register' && (
               <div>
@@ -244,19 +360,33 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               </div>
             )}
 
+            {authNotice && (
+              <p className="border border-emerald-500/40 bg-emerald-500/10 p-2.5 text-xs font-medium text-emerald-700" style={{ borderRadius: 'var(--radius-button)' }}>
+                {authNotice}
+              </p>
+            )}
             {authError && <p className="text-xs font-semibold text-red-600">{authError}</p>}
 
             <button
               type="submit"
               disabled={loading}
-              className="mt-2 inline-flex h-11 w-full items-center justify-center text-sm font-semibold"
+              className="mt-2 inline-flex h-11 w-full items-center justify-center gap-2 text-sm font-semibold"
               style={{
                 backgroundColor: 'var(--brand-primary)',
                 color: 'var(--on-primary)',
                 borderRadius: 'var(--radius-button)',
               }}
             >
-              {loading ? 'Please wait...' : mode === 'login' ? 'Sign In' : 'Create Account'}
+              {mode === 'reset' && <KeyRound className="h-4 w-4" />}
+              {loading
+                ? 'Please wait...'
+                : mode === 'login'
+                  ? 'Sign In'
+                  : mode === 'register'
+                    ? 'Create Account'
+                    : resetRequested
+                      ? 'Confirm New Password'
+                      : 'Send Recovery Code'}
             </button>
           </form>
 
@@ -292,7 +422,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-hairline)] pb-5">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--brand-primary)]">
+          <p className="text-xs font-semibold text-[var(--brand-primary)]">
             Member Account · Referral Code: <span className="font-mono-num">{customer.referralCode}</span>
           </p>
           <h1 className="font-display mt-1 text-2xl font-bold text-[var(--text-primary)]">
@@ -435,7 +565,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                     style={{ borderRadius: 'var(--radius-card)' }}
                   >
                     <div>
-                      <p className="text-xs font-semibold uppercase text-[var(--brand-primary)]">
+                      <p className="text-xs font-semibold text-[var(--brand-primary)]">
                         {sb.buildSlug}
                       </p>
                       <h2 className="font-display mt-1 text-base font-bold text-[var(--text-primary)]">
@@ -445,19 +575,30 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                         {sb.items.filter((i) => i.included).length} configured slots · {sb.extraSkus.length} extra items
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => onResumeSavedBuild(sb)}
-                      className="mt-4 inline-flex h-9 items-center justify-center gap-1.5 text-xs font-semibold"
-                      style={{
-                        backgroundColor: 'var(--brand-primary)',
-                        color: 'var(--on-primary)',
-                        borderRadius: 'var(--radius-button)',
-                      }}
-                    >
-                      Resume in Configurator
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </button>
+                    <div className="mt-4 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onResumeSavedBuild(sb)}
+                        className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 text-xs font-semibold"
+                        style={{
+                          backgroundColor: 'var(--brand-primary)',
+                          color: 'var(--on-primary)',
+                          borderRadius: 'var(--radius-button)',
+                        }}
+                      >
+                        Resume in Configurator
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteSavedBuild(sb.id)}
+                        aria-label={`Delete saved build ${sb.customName}`}
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-red-500 hover:text-red-600"
+                        style={{ borderRadius: 'var(--radius-button)' }}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
                 ))
               )}
@@ -495,7 +636,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--brand-primary)]">
+                    <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand-primary)]">
                       <TrendingUp className="h-4 w-4" />
                       Open-Book Referral Commission Rules
                     </p>
@@ -575,7 +716,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                           <span className="font-mono-num font-bold text-emerald-600">
                             +${entry.commissionUsd.toFixed(2)} USD
                           </span>
-                          <span className="uppercase tracking-wide text-[var(--text-secondary)]">
+                          <span className="capitalize text-[var(--text-secondary)]">
                             {entry.status.replace('_', ' ')}
                           </span>
                         </div>

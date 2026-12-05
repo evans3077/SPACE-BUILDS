@@ -78,6 +78,7 @@ export function calculateCartQuote(
   input: CartQuoteRequest
 ): CartQuoteResponse {
   const currency = getCurrencyConfig(db, input.currency);
+  const precedence = db.storeProfile.discountPrecedence || 'stack_both';
   const productBySku = new Map(db.products.filter((p) => p.isActive).map((p) => [p.sku, p]));
 
   const standaloneLines: CartQuoteResponse['standaloneLines'] = [];
@@ -123,7 +124,6 @@ export function calculateCartQuote(
       const slot = build.slots.find((s) => s.id === slotItem.slotId);
       const product = productBySku.get(slotItem.sku);
       if (!slot || !product) continue;
-      // Enforce strict category lock at quote/checkout time too
       if (!slot.allowedSwapGroups.includes(product.swapGroup)) continue;
 
       const maxQty = slot.allowMultiUnit ? slot.maxQty : 1;
@@ -152,12 +152,10 @@ export function calculateCartQuote(
       });
     }
 
-    // Extra items added inside this build (e.g. extra monitor model, extra accessory)
     const allowedGroupSet = new Set(build.slots.flatMap((s) => s.allowedSwapGroups));
     for (const extra of group.extraItems || []) {
       const product = productBySku.get(extra.sku);
       if (!product) continue;
-      // Keep build integrity: extras must be related to build slots or product cross-sells
       const isBuildCompatible =
         allowedGroupSet.has(product.swapGroup) || product.builds.includes(build.name);
       if (!isBuildCompatible) continue;
@@ -206,16 +204,39 @@ export function calculateCartQuote(
         )
       : undefined;
 
-    const appliedTierPercent = matchedTier ? matchedTier.discountPercent : 0;
-    const appliedTierLabel = matchedTier ? matchedTier.label : 'Add items to unlock build savings';
-    const buildTierDiscount = roundMoney(
-      buildAfterSaleTotal * (appliedTierPercent / 100),
+    let appliedTierPercent = matchedTier ? matchedTier.discountPercent : 0;
+    let appliedTierLabel = matchedTier ? matchedTier.label : 'Add items to unlock build savings';
+
+    let effectiveBuildSaleSavings = buildSaleSavings;
+    let buildTierDiscount = 0;
+
+    if (precedence === 'best_discount_wins') {
+      const tierOnBase = roundMoney(buildBaseTotal * (appliedTierPercent / 100), currency.code);
+      if (tierOnBase >= buildSaleSavings) {
+        effectiveBuildSaleSavings = 0;
+        buildTierDiscount = tierOnBase;
+      } else {
+        effectiveBuildSaleSavings = buildSaleSavings;
+        buildTierDiscount = 0;
+        if (buildSaleSavings > 0) {
+          appliedTierLabel = `Best Discount Applied (Storefront Sale Beats ${appliedTierPercent}% Tier)`;
+          appliedTierPercent = 0;
+        }
+      }
+    } else {
+      buildTierDiscount = roundMoney(
+        buildAfterSaleTotal * (appliedTierPercent / 100),
+        currency.code
+      );
+    }
+
+    const buildNetTotal = roundMoney(
+      Math.max(0, buildBaseTotal - effectiveBuildSaleSavings - buildTierDiscount),
       currency.code
     );
-    const buildNetTotal = roundMoney(Math.max(0, buildAfterSaleTotal - buildTierDiscount), currency.code);
 
     totalSubtotal = roundMoney(totalSubtotal + buildBaseTotal, currency.code);
-    totalStorefrontSavings = roundMoney(totalStorefrontSavings + buildSaleSavings, currency.code);
+    totalStorefrontSavings = roundMoney(totalStorefrontSavings + effectiveBuildSaleSavings, currency.code);
     totalBuildTierDiscount = roundMoney(totalBuildTierDiscount + buildTierDiscount, currency.code);
 
     buildResults.push({
@@ -231,7 +252,7 @@ export function calculateCartQuote(
       nextTierPercent: nextTier?.discountPercent,
       nextTierRemainingItems,
       subtotalDisplay: buildBaseTotal,
-      storefrontSavingsDisplay: buildSaleSavings,
+      storefrontSavingsDisplay: effectiveBuildSaleSavings,
       buildTierDiscountDisplay: buildTierDiscount,
       netTotalDisplay: buildNetTotal,
       lines,
@@ -245,10 +266,15 @@ export function calculateCartQuote(
 
   let promoDiscountDisplay = 0;
   let appliedPromoCode: string | undefined;
+  let promoError: string | undefined;
   const cleanPromo = (input.promoCode || '').trim().toUpperCase();
   if (cleanPromo) {
     const promo = db.promotions.find((p) => p.code.toUpperCase() === cleanPromo);
-    if (promo) {
+    if (!promo) {
+      promoError = `Promo code "${cleanPromo}" was not recognized.`;
+    } else if (promo.expiresAt && new Date(promo.expiresAt).getTime() < Date.now()) {
+      promoError = `Promo code "${promo.code}" has expired.`;
+    } else {
       const minSpendDisplay = roundMoney(
         promo.minSpendUsd * currency.exchangeRateFromUsd,
         currency.code
@@ -259,6 +285,8 @@ export function calculateCartQuote(
           currency.code
         );
         appliedPromoCode = promo.code;
+      } else {
+        promoError = `Promo "${promo.code}" requires a minimum spend of ${currency.symbol}${minSpendDisplay.toLocaleString()}.`;
       }
     }
   }
@@ -281,6 +309,8 @@ export function calculateCartQuote(
     buildTierDiscountDisplay: totalBuildTierDiscount,
     promoDiscountDisplay,
     appliedPromoCode,
+    promoError,
+    discountPrecedence: precedence,
     grandTotalDisplay,
     totalSavingsDisplay,
   };

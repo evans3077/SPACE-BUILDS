@@ -1,8 +1,19 @@
 import React from 'react';
-import { ArrowLeft, CheckCircle2, ChevronDown, ChevronUp, Plus, Sparkles } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Layers,
+  Plus,
+  SlidersHorizontal,
+} from 'lucide-react';
 import type { CurrencyConfig, Product } from '../types';
 import { apiRequest } from '../lib/api';
 import { formatMoney, getDisplayProductPrices } from '../lib/currency';
+import { buildTechnicalSpecBreakdown } from '../lib/productSpecs';
+import { trackEcommerceEvent } from './ClientSeoAndAnalytics';
 import { HardwareVisual } from './HardwareVisual';
 
 interface ProductDetailViewProps {
@@ -12,6 +23,7 @@ interface ProductDetailViewProps {
   onOpenProduct: (slug: string) => void;
   onAddStandaloneItem: (product: Product) => void;
   onLaunchBuildByName: (buildName: string) => void;
+  onProductLoaded?: (product: Product) => void;
 }
 
 export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
@@ -21,15 +33,20 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   onOpenProduct,
   onAddStandaloneItem,
   onLaunchBuildByName,
+  onProductLoaded,
 }) => {
   const [product, setProduct] = React.useState<Product | null>(null);
   const [relatedProducts, setRelatedProducts] = React.useState<Product[]>([]);
+  const [openSpecGroups, setOpenSpecGroups] = React.useState<Record<string, boolean>>({});
+  const [copiedSpecs, setCopiedSpecs] = React.useState(false);
   const [openFaqIdx, setOpenFaqIdx] = React.useState<number | null>(0);
   const [error, setError] = React.useState('');
+  const specsSectionRef = React.useRef<HTMLElement | null>(null);
 
   React.useEffect(() => {
     let active = true;
     setError('');
+    setCopiedSpecs(false);
     apiRequest<{ product: Product; relatedProducts: Product[] }>(
       `/api/catalog/products/${encodeURIComponent(slug)}`
     )
@@ -37,6 +54,17 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
         if (!active) return;
         setProduct(res.product);
         setRelatedProducts(res.relatedProducts);
+        const initialBreakdown = buildTechnicalSpecBreakdown(res.product);
+        const firstGroupId = initialBreakdown.groups[0]?.id;
+        setOpenSpecGroups(firstGroupId ? { [firstGroupId]: true } : {});
+        setOpenFaqIdx(0);
+        onProductLoaded?.(res.product);
+        trackEcommerceEvent('view_item', {
+          sku: res.product.sku,
+          name: res.product.name,
+          category: res.product.category,
+          priceUsd: res.product.salePriceUsd ?? res.product.priceUsd,
+        });
       })
       .catch((err) => {
         if (active) setError((err as Error).message);
@@ -44,11 +72,11 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
     return () => {
       active = false;
     };
-  }, [slug]);
+  }, [slug, onProductLoaded]);
 
   if (error) {
     return (
-      <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8">
         <button
           type="button"
           onClick={onBackToShop}
@@ -64,52 +92,106 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
   if (!product) {
     return (
-      <div className="mx-auto max-w-6xl px-4 py-12 text-sm text-[var(--text-secondary)]">
+      <div className="mx-auto max-w-6xl px-4 py-16 text-sm text-[var(--text-secondary)]">
         Loading product specifications...
       </div>
     );
   }
 
   const prices = getDisplayProductPrices(product, currency);
+  const breakdown = buildTechnicalSpecBreakdown(product);
+  const allSpecGroupsExpanded =
+    breakdown.groups.length > 0 && breakdown.groups.every((group) => Boolean(openSpecGroups[group.id]));
+  const expandedCount = breakdown.groups.filter((group) => Boolean(openSpecGroups[group.id])).length;
+
+  const toggleSpecGroup = (groupId: string) => {
+    setOpenSpecGroups((prev) => ({
+      ...prev,
+      [groupId]: !prev[groupId],
+    }));
+  };
+
+  const setAllSpecGroups = (open: boolean) => {
+    const next: Record<string, boolean> = {};
+    for (const group of breakdown.groups) {
+      next[group.id] = open;
+    }
+    setOpenSpecGroups(next);
+  };
+
+  const handleOpenFullSpecsAndScroll = () => {
+    setAllSpecGroups(true);
+    specsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const handleCopySpecSheet = () => {
+    const lines: string[] = [
+      `${product.name} (${product.sku})`,
+      `Brand: ${product.brand} | Category: ${product.category} — ${product.subcategory}`,
+      '',
+    ];
+    for (const group of breakdown.groups) {
+      lines.push(`[${group.title}]`);
+      for (const row of group.rows) {
+        lines.push(`- ${row.label}: ${row.value}`);
+      }
+      lines.push('');
+    }
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(lines.join('\n')).then(
+        () => {
+          setCopiedSpecs(true);
+          window.setTimeout(() => setCopiedSpecs(false), 2000);
+        },
+        () => {}
+      );
+    }
+  };
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
       <button
         type="button"
         onClick={onBackToShop}
-        className="mb-6 inline-flex items-center gap-2 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+        className="mb-8 inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
       >
-        <ArrowLeft className="h-4 w-4" />
-        Back to Hardware Catalog
+        <ArrowLeft className="h-3.5 w-3.5" />
+        Back to Catalog
       </button>
 
-      {/* Main Product Card */}
-      <div
-        className="grid grid-cols-1 gap-8 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 sm:p-8 lg:grid-cols-12"
-        style={{ borderRadius: 'var(--radius-card)' }}
-      >
-        <div className="lg:sticky lg:top-20 lg:col-span-5 lg:self-start">
+      {/* Contiguous Two-Column Gallery Purchase Module */}
+      <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:gap-14">
+        <div className="lg:sticky lg:top-24 lg:col-span-6 lg:self-start">
           <HardwareVisual
             swapGroup={product.swapGroup}
             category={product.category}
-            className="h-72 w-full sm:h-80"
+            subcategory={product.subcategory}
+            name={product.name}
+            imageUrl={product.imageUrl}
+            priority
+            className="aspect-[4/3] w-full"
           />
-          <p className="mt-3 text-xs text-[var(--text-secondary)]">
-            SKU: <span className="font-mono-num font-semibold text-[var(--text-primary)]">{product.sku}</span> · Stock: {product.stockQty} units ready · Category Swap Group: {product.swapGroup}
-          </p>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
+            <span>
+              SKU <span className="font-mono-num font-medium text-[var(--text-primary)]">{product.sku}</span>
+            </span>
+            <span>
+              {product.stockQty > 0 ? `${product.stockQty} in stock` : 'Backorder'} · {product.swapGroup}
+            </span>
+          </div>
         </div>
 
-        <div className="lg:col-span-7">
-          <p className="text-xs font-semibold text-[var(--brand-primary)]">
-            {product.category} · {product.subcategory} · {product.brand}
+        <div className="lg:col-span-6">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-primary)]">
+            {product.brand} · {product.subcategory}
           </p>
 
-          <h1 className="font-display mt-2 text-2xl font-bold text-[var(--text-primary)] sm:text-3xl">
+          <h1 className="font-display mt-2 text-2xl font-bold leading-tight tracking-tight text-[var(--text-primary)] sm:text-3xl">
             {product.name}
           </h1>
 
-          <div className="mt-4 flex flex-wrap items-baseline gap-3">
-            <span className="font-mono-num text-3xl font-bold text-[var(--text-primary)]">
+          <div className="mt-4 flex flex-wrap items-baseline gap-3 border-b border-[var(--border-hairline)] pb-5">
+            <span className="font-mono-num text-2xl font-bold text-[var(--text-primary)] sm:text-3xl">
               {formatMoney(prices.effective, currency)}
             </span>
             {prices.onSale && (
@@ -118,88 +200,237 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   {formatMoney(prices.base, currency)}
                 </span>
                 <span className="text-xs font-semibold text-amber-600">
-                  Storefront Sale · {product.saleBadgeText || 'Active Promotion'}
+                  {product.saleBadgeText || 'Storefront Sale'}
                 </span>
               </>
             )}
           </div>
 
-          <p className="mt-4 text-sm leading-relaxed text-[var(--text-secondary)]">
+          <p className="mt-5 text-sm leading-relaxed text-[var(--text-secondary)]">
             {product.geoSummary}
           </p>
 
-          {/* Key Hardware Specs */}
-          <div className="mt-5">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
-              Verified Specifications
-            </h2>
-            <ul className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {product.keySpecs.map((spec) => (
-                <li key={spec} className="flex items-center gap-2 text-sm text-[var(--text-primary)]">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--brand-primary)]" />
-                  <span>{spec}</span>
-                </li>
+          {/* Concise At-a-Glance Hardware Highlights */}
+          <div className="mt-6 border-t border-[var(--border-hairline)] pt-5">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
+                Key Specifications
+              </h2>
+              <button
+                type="button"
+                onClick={handleOpenFullSpecsAndScroll}
+                className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-[var(--brand-primary)] transition-colors hover:opacity-80"
+              >
+                <span>Full Component Breakdown</span>
+                <ChevronDown className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <dl className="mt-3 divide-y divide-[var(--border-hairline)] text-sm">
+              {breakdown.highlights.map((row) => (
+                <div key={row.label} className="grid grid-cols-1 gap-1 py-2.5 sm:grid-cols-12 sm:gap-4">
+                  <dt className="text-xs font-medium text-[var(--text-secondary)] sm:col-span-5 sm:text-[13px]">
+                    {row.label}
+                  </dt>
+                  <dd
+                    className={`font-medium text-[var(--text-primary)] sm:col-span-7 ${
+                      row.mono ? 'font-mono-num text-[13px]' : ''
+                    }`}
+                  >
+                    {row.value}
+                  </dd>
+                </div>
               ))}
-            </ul>
+            </dl>
           </div>
 
-          {/* Primary Action */}
-          <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
+          {/* Primary Contiguous Actions */}
+          <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
             <button
               type="button"
               onClick={() => onAddStandaloneItem(product)}
-              className="inline-flex h-12 items-center justify-center gap-2 px-6 text-sm font-semibold transition-transform active:scale-[0.98]"
+              className="inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap px-6 text-sm font-semibold transition-transform active:scale-[0.98]"
               style={{
                 backgroundColor: 'var(--brand-primary)',
                 color: 'var(--on-primary)',
                 borderRadius: 'var(--radius-button)',
               }}
             >
-              <Plus className="h-4 w-4" />
-              Add {product.name} to Bag
+              <Plus className="h-4 w-4 shrink-0" />
+              <span>Add to Bag</span>
             </button>
 
             {product.builds.length > 0 && (
               <button
                 type="button"
                 onClick={() => onLaunchBuildByName(product.builds[0])}
-                className="inline-flex h-12 items-center justify-center gap-2 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-5 text-sm font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
+                className="inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-5 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)]"
                 style={{ borderRadius: 'var(--radius-button)' }}
               >
-                <Sparkles className="h-4 w-4 text-[var(--brand-primary)]" />
-                Configure inside {product.builds[0]} (Tier Savings)
+                <SlidersHorizontal className="h-4 w-4 shrink-0 text-[var(--brand-primary)]" />
+                <span>Configure in {product.builds[0]}</span>
               </button>
             )}
           </div>
         </div>
       </div>
 
-      {/* Mandatory Related Add-Ons & Accessories Section */}
-      <section className="mt-10" aria-labelledby="related-addons-heading">
+      {/* Interactive Technical Specifications & Component Breakdown */}
+      <section
+        id="technical-specifications"
+        ref={specsSectionRef}
+        className="mt-16 border-t border-[var(--border-hairline)] pt-12 scroll-mt-24"
+        aria-labelledby="tech-specs-heading"
+      >
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-primary)]">
+              Hardware Architecture &amp; Subsystem Matrix
+            </p>
+            <h2
+              id="tech-specs-heading"
+              className="font-display mt-1 text-xl font-bold text-[var(--text-primary)] sm:text-2xl"
+            >
+              Technical Specifications &amp; Component Breakdown
+            </h2>
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">
+              <span className="font-mono-num">{breakdown.groups.length}</span> subsystem sections ·{' '}
+              <span className="font-mono-num">{breakdown.totalSpecCount}</span> verified specifications ·{' '}
+              <span className="font-mono-num">{expandedCount}/{breakdown.groups.length}</span> expanded
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleCopySpecSheet}
+              className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)]"
+              style={{ borderRadius: 'var(--radius-button)' }}
+            >
+              {copiedSpecs ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                  <span>Specs Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                  <span>Copy Spec Sheet</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAllSpecGroups(!allSpecGroupsExpanded)}
+              aria-expanded={allSpecGroupsExpanded}
+              className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)]"
+              style={{ borderRadius: 'var(--radius-button)' }}
+            >
+              <Layers className="h-3.5 w-3.5 text-[var(--brand-primary)]" />
+              <span>{allSpecGroupsExpanded ? 'Collapse All Subsystems' : 'Expand All Subsystems'}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-6 border-y border-[var(--border-hairline)] divide-y divide-[var(--border-hairline)]">
+          {breakdown.groups.map((group, index) => {
+            const isOpen = Boolean(openSpecGroups[group.id]);
+            const panelId = `spec-panel-${group.id}`;
+            const headerId = `spec-header-${group.id}`;
+
+            return (
+              <div key={group.id} className="bg-[var(--bg-surface)]">
+                <button
+                  id={headerId}
+                  type="button"
+                  onClick={() => toggleSpecGroup(group.id)}
+                  aria-expanded={isOpen}
+                  aria-controls={panelId}
+                  className="flex w-full items-center justify-between gap-4 px-1 py-4 text-left transition-colors hover:bg-[var(--bg-surface-muted)]/60 sm:px-3"
+                >
+                  <div className="min-w-0 flex items-baseline gap-3">
+                    <span className="font-mono-num shrink-0 text-[11px] font-semibold text-[var(--text-secondary)]">
+                      {String(index + 1).padStart(2, '0')}
+                    </span>
+                    <span className="font-display text-sm font-semibold text-[var(--text-primary)] sm:text-[15px]">
+                      {group.title}
+                    </span>
+                  </div>
+
+                  <div className="flex min-w-0 items-center gap-3">
+                    {!isOpen && (
+                      <span className="hidden max-w-md truncate text-xs text-[var(--text-secondary)] md:block">
+                        {group.summary}
+                      </span>
+                    )}
+                    <span className="font-mono-num shrink-0 text-[11px] text-[var(--text-secondary)]">
+                      {group.rows.length} {group.rows.length === 1 ? 'spec' : 'specs'}
+                    </span>
+                    {isOpen ? (
+                      <ChevronUp className="h-4 w-4 shrink-0 text-[var(--brand-primary)]" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
+                    )}
+                  </div>
+                </button>
+
+                <div
+                  id={panelId}
+                  role="region"
+                  aria-labelledby={headerId}
+                  className="sb-accordion-grid"
+                  data-open={isOpen ? 'true' : 'false'}
+                >
+                  <div className="sb-accordion-inner">
+                    <dl className="border-t border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]/35 divide-y divide-[var(--border-hairline)] px-1 sm:px-3">
+                      {group.rows.map((row) => (
+                        <div
+                          key={`${group.id}-${row.label}`}
+                          className="grid grid-cols-1 gap-1 py-3 sm:grid-cols-12 sm:items-baseline sm:gap-6"
+                        >
+                          <dt className="text-xs font-medium text-[var(--text-secondary)] sm:col-span-4 sm:text-[13px]">
+                            {row.label}
+                          </dt>
+                          <dd
+                            className={`text-sm font-medium text-[var(--text-primary)] sm:col-span-8 ${
+                              row.mono ? 'font-mono-num text-[13px]' : ''
+                            }`}
+                          >
+                            {row.value}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Essential Companions / Related Add-Ons Strip */}
+      <section className="mt-16 border-t border-[var(--border-hairline)] pt-12" aria-labelledby="related-addons-heading">
         <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--brand-primary)]">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-primary)]">
               Essential Companions
             </p>
             <h2 id="related-addons-heading" className="font-display mt-1 text-xl font-bold text-[var(--text-primary)]">
-              Recommended Add-Ons &amp; Compatible Accessories
+              Recommended Add-Ons
             </h2>
           </div>
           <p className="text-xs text-[var(--text-secondary)]">
-            Pair with extenders, input tools, sleeves, or power protection in one tap.
+            Compatible extenders, input tools, sleeves, and power protection.
           </p>
         </div>
 
-        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-6 grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-2 sm:gap-x-6 lg:grid-cols-4">
           {relatedProducts.map((addon) => {
             const addonPrices = getDisplayProductPrices(addon, currency);
             return (
-              <div
-                key={addon.sku}
-                className="flex flex-col justify-between border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4"
-                style={{ borderRadius: 'var(--radius-card)' }}
-              >
-                <div>
+              <article key={addon.sku} className="sb-gallery-card group flex flex-col">
+                <div className="relative">
                   <button
                     type="button"
                     onClick={() => onOpenProduct(addon.slug)}
@@ -208,40 +439,46 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                     <HardwareVisual
                       swapGroup={addon.swapGroup}
                       category={addon.category}
-                      className="h-28 w-full"
+                      subcategory={addon.subcategory}
+                      name={addon.name}
+                      imageUrl={addon.imageUrl}
+                      hoverZoom
+                      className="aspect-[4/3] w-full"
                     />
                   </button>
-                  <p className="mt-2.5 text-xs text-[var(--text-secondary)]">{addon.subcategory}</p>
-                  <button
-                    type="button"
-                    onClick={() => onOpenProduct(addon.slug)}
-                    className="mt-1 block text-left"
-                  >
-                    <h3 className="font-display line-clamp-2 text-sm font-bold text-[var(--text-primary)] hover:text-[var(--brand-primary)]">
-                      {addon.name}
-                    </h3>
-                  </button>
-                </div>
 
-                <div className="mt-4 flex items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3">
-                  <span className="font-mono-num text-sm font-bold text-[var(--text-primary)]">
-                    {formatMoney(addonPrices.effective, currency)}
-                  </span>
                   <button
                     type="button"
                     onClick={() => onAddStandaloneItem(addon)}
-                    className="inline-flex h-8 items-center gap-1 px-3 text-xs font-semibold"
+                    className="absolute bottom-2.5 right-2.5 inline-flex h-9 items-center gap-1 px-3 text-xs font-semibold shadow-sm transition-all duration-200 md:translate-y-1 md:opacity-0 md:group-hover:translate-y-0 md:group-hover:opacity-100 md:focus-visible:translate-y-0 md:focus-visible:opacity-100"
                     style={{
                       backgroundColor: 'var(--brand-primary)',
                       color: 'var(--on-primary)',
                       borderRadius: 'var(--radius-button)',
                     }}
+                    aria-label={`Add ${addon.name} to bag`}
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    Add
+                    <span>Add</span>
                   </button>
                 </div>
-              </div>
+
+                <button
+                  type="button"
+                  onClick={() => onOpenProduct(addon.slug)}
+                  className="mt-3 text-left"
+                >
+                  <p className="text-[11px] font-medium uppercase tracking-[0.1em] text-[var(--text-secondary)]">
+                    {addon.brand}
+                  </p>
+                  <h3 className="font-display mt-0.5 line-clamp-2 text-sm font-semibold text-[var(--text-primary)] group-hover:text-[var(--brand-primary)]">
+                    {addon.name}
+                  </h3>
+                  <p className="font-mono-num mt-1 text-sm font-bold text-[var(--text-primary)]">
+                    {formatMoney(addonPrices.effective, currency)}
+                  </p>
+                </button>
+              </article>
             );
           })}
         </div>
@@ -249,15 +486,15 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
       {/* AEO FAQ Section */}
       {product.aeoFaqs.length > 0 && (
-        <section className="mt-10 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6" style={{ borderRadius: 'var(--radius-card)' }}>
+        <section className="mt-14 border-t border-[var(--border-hairline)] pt-10">
           <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
-            Product Questions &amp; Compatibility Answers
+            Product Questions &amp; Compatibility
           </h2>
           <div className="mt-4 divide-y divide-[var(--border-hairline)]">
             {product.aeoFaqs.map((faq, idx) => {
               const isOpen = openFaqIdx === idx;
               return (
-                <div key={faq.question} className="py-3">
+                <div key={faq.question} className="py-3.5">
                   <button
                     type="button"
                     onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
@@ -268,7 +505,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                     {isOpen ? <ChevronUp className="h-4 w-4 shrink-0" /> : <ChevronDown className="h-4 w-4 shrink-0" />}
                   </button>
                   {isOpen && (
-                    <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
+                    <p className="sb-panel-reveal mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
                       {faq.answer}
                     </p>
                   )}

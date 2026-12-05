@@ -35,12 +35,52 @@
 - [x] Build Admin Dashboard: First-run Admin Claim / Sign-In, Catalog & Related-Items Manager, Custom Builds & Strict Swap-Pool / Tiered Discount Editor, 6-Theme Switcher & Hex Color Picker, Store Profile & Multi-Currency & Conditional Socials, SEO/GEO/AEO Editor, Open-Book Referral Rules, Legal Policy Editor, Analytics/Pixel IDs, and Built-In Searchable Admin Guide
 
 ### Stage 6: Verification, Performance & Launch Readiness *(Completed)*
-- [x] Re-verify compilation, linting, and live command-center hero + configurator flows on port 3000
+- [x] Re-verify compilation, linting, and command-center / single-hero / shop-dropdown / on-demand-filter UX on port 3000
+- [x] Complete remaining spec parity verification across Admin Themes/CRUD/Help, Faceted Filters, Discount Precedence, Password Reset, Draft Persistence, Accessibility, and SSR SEO
 
 ---
 
-## Active Short-Term Plan (Catalog Filter Cleanup & Mobile 2-Column Grid)
-1. [x] **Update Plan (`progress.md`, `rules.md`):** Document removing the redundant currency selector from the catalog product filter header and upgrading the mobile product grid to 2 columns.
-2. [x] **Update `CatalogView.tsx` & `App.tsx`:** Remove the currency dropdown from the product catalog filter bar and update the catalog loading/product grid to `grid-cols-2` on mobile with crisp, overflow-free compact card spacing.
-3. [x] **Verification & Close-Out:** Mark short-term items complete in `progress.md`, run `compile_applet` and `lint_applet`, restart the dev server, and verify live rendering.
+## Active Short-Term Plan (Intentional Spec-Completion Pass)
+1. [x] **Full Markdown & Codebase Audit (`progress.md`):** Audited all 10 `.md` files against `server/*` and `src/*`; logged exact gaps in `progress.md`.
+2. [x] **Backend Engines, Validation & SSR SEO (`src/types.ts`, `server/store.ts`, `server/pricing.ts`, `server/security.ts`, `server/seo.ts`, `server.ts`):**
+   - Added configurable storefront-vs-tier `discountPrecedence` (`stack_both` | `best_discount_wins`) with safe DB migration for existing `data/space-builds-db.json`.
+   - Added customer password reset endpoints (`POST /api/auth/forgot`, `POST /api/auth/reset`), saved build deletion (`DELETE /api/account/builds/:id`), server-side catalog faceted filtering (`brand`, `minPriceUsd`, `maxPriceUsd`, `spec`, `inStock` + facet summaries), strict `#RRGGBB` rejection (`400`), and full Admin CRUD endpoints (builds create/edit, categories rename, promos CRUD, orders/tracking updates, referral ledger status).
+   - Upgraded `server/seo.ts` & `server.ts` SSR head replacement so `<title>`, `<meta name="description">`, `og:*`, `twitter:*`, `BreadcrumbList`, `ItemList`, `Product`, `Offer`, and `FAQPage` JSON-LD render accurately per route.
+3. [x] **Storefront Discovery, Accessibility & Analytics (`HeroSection.tsx`, `CatalogView.tsx`, `ProductDetailView.tsx`, `ClientSeoAndAnalytics.tsx`):**
+   - Expanded `CatalogView`'s on-demand `Filters` drawer with Brand, Price Range, and Hardware Spec filters without cluttering the default catalog view.
+   - Enforced single `<h1>` per route in `HeroSection.tsx`, synced canonical/OG/Twitter tags, and wired deferred e-commerce pixel events (`view_item`, `customize_build`, `add_to_cart`, `begin_checkout`, `purchase`).
+4. [x] **Configurator Ownership, Draft Persistence & Drawers (`BuildConfiguratorView.tsx`, `CartDrawer.tsx`):**
+   - Persisted working build drafts locally across refreshes (`Reset` included), added `Escape` key closing on drawers, added `aria-live="polite"` announcements for swaps & tier unlocks, and added clear promo validation & discount precedence feedback in `CartDrawer`.
+5. [x] **Customer Auth Reset & Route Parity (`CustomerPortalView.tsx`, `App.tsx`):**
+   - Added `/auth/login`, `/auth/register`, `/auth/reset`, and `/cart` route handling in `App.tsx` plus the 2-step Password Reset UI flow and Saved Build deletion in `CustomerPortalView.tsx`.
+6. [x] **Admin Workspace Completeness & Theme Distinction (`AdminDashboardView.tsx`, `src/index.css`):**
+   - Implemented the **6-Theme Switcher** UI alongside validated Hex Color editing (with clean server error surfacing), refined `[data-theme="..."]` visual patterns in `src/index.css`, added Admin Discount Precedence toggle, full Build/Slot/Tier & Product/Category editors, Orders/Tracking & Promos/Referral Ledger management, and inline `?` contextual `AdminHelpTip` popovers.
+7. [x] **Verification & Close-Out:** Marked all items complete in `progress.md`, verified `compile_applet` and `lint_applet`, restarted the dev server, and passed live endpoint + SSR HTML checks on port `3000`.
+
+---
+
+## Active Short-Term Plan (Studio Visual Overhaul)
+1. [x] **Studio Hardware Photography (`generate_image` + `src/assets/images/`):** Generate cohesive `4:3` commercial studio photos across workstations, PC components, laptops, monitors, keyboards, mice, pen displays, creator AV, power/docks, and mobile ecosystems.
+2. [x] **Theme Tokens, Surface Polish & Motion (`src/index.css`):** Elevate default dark-hero-to-crisp-white-gallery canvas tokens (`Orbital Command`), sharpen the 5 switchable theme personalities, and refine gallery-hover / backdrop motion.
+3. [x] **Header & Hero Spotlight Cleanup (`StoreHeader.tsx`, `HeroSection.tsx`):** Refine the 3-zone top bar & `Shop` flyout menu, strip boxy currency & playback button chrome from the hero bar, reduce hero copy/CTA crowding, and keep currency switching cleanly in the footer and configurator rail.
+4. [x] **Gallery Product Cards & Studio Media Resolver (`HardwareVisual.tsx`, `CatalogView.tsx`, `SecondaryEcosystemSection.tsx`):** Replace SVG wireframe placeholders with real studio hardware photographs, adopt gallery-clean `4:3` product cards (Brand · Name · Tabular Price + subtle hover quick-add), and polish the secondary ecosystem banner and on-demand `Filters` drawer.
+5. [x] **Product Detail, Configurator, Cart & Footer Polish (`ProductDetailView.tsx`, `BuildConfiguratorView.tsx`, `CartDrawer.tsx`, `ConditionalFooter.tsx`):** Convert dense nested card borders into calm hairline dividers, refine the sticky PDP gallery, streamline the 5-zone topology strip and slot rows, and polish drawer/footer proportions.
+6. [x] **Verification & Close-Out:** Mark all items complete in `progress.md`, run `compile_applet` and `lint_applet` together, restart dev server, and verify live rendering on port `3000`.
+
+---
+
+## Active Short-Term Plan (Authentic Multi-Brand Catalog & Real Product Photography)
+1. [x] **Verified Real Product Photo Cache (`public/assets/products/`):** Sourced and verified 42 distinct manufacturer and catalog hardware product photos across HP, Acer, Dell, Lenovo, Apple, ASUS, NVIDIA, Samsung, Corsair, LG, BenQ, Ergotron, Keychron, Wooting, Logitech, Wacom, Shure, Elgato, CalDigit, Anker, Tomtoc, and APC.
+2. [x] **Canonical Seed Replacement (`space_builds_test_catalogs_space_builds_test_catalog_981b43a5.json`):** Replaced all fictional products with 42 real retail SKUs with authentic hardware specs, pricing, build mappings, and `image_url` paths.
+3. [x] **Schema, Auto-Migration & SEO (`src/types.ts`, `server/store.ts`, `server/seo.ts`, `server.ts`):** Added `imageUrl` support, Product JSON-LD `image` tags, explicit multi-brand indexing, and `catalogSeedVersion: 2` automatic migration to upgrade legacy fictional databases while preserving owner theme, colors, currencies, and accounts.
+4. [x] **Storefront, Configurator & Admin UI (`HardwareVisual.tsx`, `CatalogView.tsx`, `ProductDetailView.tsx`, `BuildConfiguratorView.tsx`, `AdminDashboardView.tsx`):** Wired per-product real photography with crisp `object-contain` studio padding, automatic studio/SVG fallback, and Admin image URL editing.
+5. [x] **Verification & Close-Out:** Compile, lint, restart server, and verify live APIs and product image assets on port `3000`.
+
+---
+
+## Active Enhancement (Interactive Technical Specifications Breakdown)
+1. [x] **Structured Hardware Breakdown Engine (`src/lib/productSpecs.ts` + `server/store.ts`):** Added domain-aware subsystem spec parser across all 42 hardware SKUs with numeric comma preservation, subset deduplication, and SKU compatibility metadata.
+2. [x] **Interactive Expandable Retail Spec Sheet (`src/components/ProductDetailView.tsx`):** Added concise key-highlight jump link in the purchase module and an expandable multi-subsystem Technical Specifications & Component Breakdown section with Expand All / Collapse All and Copy Spec Sheet controls.
+3. [x] **Verification:** Compiled, linted (`tsc --noEmit`), restarted dev server, and verified live product specs rendering on port `3000`.
+
 

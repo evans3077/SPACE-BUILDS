@@ -40,6 +40,7 @@ export interface Product {
   stockQty: number;
   relatedAddOnSkus: string[];
   keySpecs: string[];
+  imageUrl?: string;
   isActive: boolean;
   seo: SeoMeta;
   geoSummary: string;
@@ -113,6 +114,8 @@ export interface BrandColorScheme {
   onAccentHex: string;
 }
 
+export type DiscountPrecedenceRule = 'stack_both' | 'best_discount_wins';
+
 export interface StoreProfile {
   storeName: string;
   tagline: string;
@@ -123,6 +126,7 @@ export interface StoreProfile {
   supportEmail: string;
   supportPhone: string;
   baseCurrency: CurrencyCode;
+  discountPrecedence?: DiscountPrecedenceRule;
 }
 
 export interface CurrencyConfig {
@@ -218,7 +222,7 @@ export interface Order {
   buildTierDiscountDisplay: number;
   promoDiscountDisplay: number;
   grandTotalDisplay: number;
-  status: 'Confirmed' | 'Processing' | 'Shipped' | 'Delivered';
+  status: 'Confirmed' | 'Processing' | 'Shipped' | 'Delivered' | 'Cancelled';
   referralCodeUsed?: string;
   itemsSummary: Array<{ sku: string; name: string; qty: number; buildName?: string; unitDisplay: number }>;
   trackingEvents: OrderTrackingEvent[];
@@ -231,7 +235,7 @@ export interface ReferralLedgerEntry {
   orderNumber: string;
   orderTotalUsd: number;
   commissionUsd: number;
-  status: 'pending_hold' | 'approved' | 'paid';
+  status: 'pending_hold' | 'approved' | 'paid' | 'voided';
   createdAt: string;
 }
 
@@ -315,6 +319,8 @@ export interface CartQuoteResponse {
   buildTierDiscountDisplay: number;
   promoDiscountDisplay: number;
   appliedPromoCode?: string;
+  promoError?: string;
+  discountPrecedence?: DiscountPrecedenceRule;
   grandTotalDisplay: number;
   totalSavingsDisplay: number;
 }

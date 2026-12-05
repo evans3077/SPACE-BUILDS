@@ -34,6 +34,7 @@ export interface CustomerRecord {
 }
 
 export interface SpaceBuildsDatabase {
+  catalogSeedVersion?: number;
   adminCredentialHash: string | null;
   storeProfile: StoreProfile;
   themes: ThemeConfig[];
@@ -53,8 +54,11 @@ export interface SpaceBuildsDatabase {
   referralLedger: ReferralLedgerEntry[];
 }
 
+const CURRENT_CATALOG_SEED_VERSION = 2;
+
 interface RawSeedProduct {
   sku: string;
+  brand?: string;
   name: string;
   category: string;
   subcategory: string;
@@ -68,6 +72,7 @@ interface RawSeedProduct {
   related_add_ons: string;
   key_specs: string;
   seo_keywords: string;
+  image_url?: string;
 }
 
 interface RawSeedCatalog {
@@ -93,7 +98,8 @@ function slugify(value: string): string {
 }
 
 function inferBrand(name: string): string {
-  return name.split(' ')[0] || 'Space';
+  const raw = name.split(' ')[0] || 'Space';
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
 }
 
 function defaultTiers(): BuildDiscountTier[] {
@@ -110,17 +116,17 @@ function createInitialSeedDatabase(): SpaceBuildsDatabase {
   const seed = JSON.parse(rawJson) as RawSeedCatalog;
 
   const saleOverrides: Record<string, { saleUsd: number; badge: string }> = {
-    'SB-SYS-003': { saleUsd: 899, badge: 'Storefront Deal -$50' },
-    'SB-MON-002': { saleUsd: 549, badge: 'Storefront Deal -$30' },
-    'SB-PER-001': { saleUsd: 125, badge: 'Storefront Deal -$14' },
-    'SB-AUD-001': { saleUsd: 159, badge: 'Storefront Deal -$20' },
+    'SB-SYS-003': { saleUsd: 999, badge: 'Storefront Deal -$150' },
+    'SB-MON-002': { saleUsd: 799, badge: 'Storefront Deal -$100' },
+    'SB-PER-001': { saleUsd: 179, badge: 'Storefront Deal -$20' },
+    'SB-AUD-001': { saleUsd: 149, badge: 'Storefront Deal -$20' },
   };
 
   const products: Product[] = seed.products.map((item) => {
     const slug = `${item.sku.toLowerCase()}-${slugify(item.name).slice(0, 48)}`;
     const sale = saleOverrides[item.sku];
     const specsList = item.key_specs
-      .split(',')
+      .split(/,(?!\d{3}\b)/)
       .map((s) => s.trim())
       .filter(Boolean);
     const related = item.related_add_ons
@@ -137,7 +143,7 @@ function createInitialSeedDatabase(): SpaceBuildsDatabase {
       sku: item.sku,
       slug,
       name: item.name,
-      brand: inferBrand(item.name),
+      brand: item.brand?.trim() || inferBrand(item.name),
       category: item.category,
       categorySlug: slugify(item.category),
       subcategory: item.subcategory,
@@ -152,6 +158,7 @@ function createInitialSeedDatabase(): SpaceBuildsDatabase {
       stockQty: item.stock_qty,
       relatedAddOnSkus: related,
       keySpecs: specsList,
+      imageUrl: item.image_url?.trim() || undefined,
       isActive: true,
       seo: {
         title: `${item.name} | Space Builds`,
@@ -409,12 +416,12 @@ function createInitialSeedDatabase(): SpaceBuildsDatabase {
         {
           question: "Can I swap the 34-inch curved monitor in Developer's Dream for 27-inch monitors?",
           answer:
-            'Yes. Click Swap on the Monitor slot to switch inline to a 27-inch 4K monitor, a 24-inch office screen, or the TriScreen Pro 14-inch triple-screen laptop extender, and increase quantity to 2 or 3.',
+            'Yes. Click Swap on the Monitor slot to switch inline to the Dell UltraSharp 27-inch 4K monitor, the HP Series 5 24-inch office screen, or the Acer PM161Q portable USB-C extender, and increase quantity to 2 or 3.',
         },
         {
-          question: 'Does the Thunderbolt 4 dock charge high-power developer laptops?',
+          question: 'Does the CalDigit TS4 dock charge high-power developer laptops?',
           answer:
-            'Yes, the TB4-Dock delivers up to 100W Power Delivery alongside dual 4K display output and 2.5GbE wired networking over one cable.',
+            'Yes, the CalDigit TS4 delivers up to 98W Power Delivery alongside dual display output and 2.5GbE wired networking over a single Thunderbolt 4 cable.',
         },
       ],
     },
@@ -612,7 +619,7 @@ function createInitialSeedDatabase(): SpaceBuildsDatabase {
         {
           question: 'Can I switch the Gamer Setup from a desktop rig to a gaming laptop?',
           answer:
-            'Yes. Use the inline Swap control on the Gaming System slot to switch between the Vanguard X Desktop Rig and the Apex Blade 16 Gaming Laptop.',
+            'Yes. Use the inline Swap control on the Gaming System slot to switch between the Acer Predator Orion 5000 Desktop, Acer Predator Helios 16, and HP OMEN 16 Transcend Gaming Laptop.',
         },
       ],
     },
@@ -995,6 +1002,7 @@ function createInitialSeedDatabase(): SpaceBuildsDatabase {
     supportEmail: 'support@spacebuilds.shop',
     supportPhone: '+1 (512) 555-0194',
     baseCurrency: 'USD',
+    discountPrecedence: 'stack_both',
   };
 
   const currencies: CurrencyConfig[] = [
@@ -1258,8 +1266,8 @@ Referral commissions follow the store's active open-book commission rules and cl
       grandTotalDisplay: 2608.15,
       status: 'Shipped',
       itemsSummary: [
-        { sku: 'SB-SYS-002', name: 'DevCore Pro 16 Mobile Workstation', qty: 1, buildName: "Developer's Dream", unitDisplay: 2499 },
-        { sku: 'SB-CON-001', name: 'TB4-Dock 12-in-1 Thunderbolt 4 Dock', qty: 1, buildName: "Developer's Dream", unitDisplay: 249 },
+        { sku: 'SB-SYS-002', name: 'Lenovo ThinkPad P16 Gen 2 Mobile Workstation (Core i9-14900HX, 64GB DDR5, 1TB NVMe)', qty: 1, buildName: "Developer's Dream", unitDisplay: 2499 },
+        { sku: 'SB-CON-001', name: 'CalDigit TS4 Thunderbolt 4 Dock (18 Ports, 98W Host Charging, 2.5GbE)', qty: 1, buildName: "Developer's Dream", unitDisplay: 379 },
       ],
       trackingEvents: [
         {
@@ -1298,6 +1306,7 @@ Referral commissions follow the store's active open-book commission rules and cl
   ];
 
   return {
+    catalogSeedVersion: CURRENT_CATALOG_SEED_VERSION,
     adminCredentialHash: null,
     storeProfile,
     themes,
@@ -1325,7 +1334,88 @@ export function getDb(): SpaceBuildsDatabase {
   try {
     if (fs.existsSync(DB_PATH)) {
       const raw = fs.readFileSync(DB_PATH, 'utf-8');
-      cachedDb = JSON.parse(raw) as SpaceBuildsDatabase;
+      const parsed = JSON.parse(raw) as SpaceBuildsDatabase;
+      if (!parsed.storeProfile.discountPrecedence) {
+        parsed.storeProfile.discountPrecedence = 'stack_both';
+      }
+      if (!Array.isArray(parsed.referralLedger)) {
+        parsed.referralLedger = [];
+      }
+      if (!Array.isArray(parsed.promotions)) {
+        parsed.promotions = [];
+      }
+
+      const hasLegacyFictionalCatalog =
+        (parsed.catalogSeedVersion ?? 1) < CURRENT_CATALOG_SEED_VERSION ||
+        (parsed.products || []).some(
+          (p) =>
+            p.name.startsWith('Aether AI Pro') ||
+            p.name.startsWith('DevCore Pro') ||
+            p.name.startsWith('DeskLine 14')
+        );
+
+      if (hasLegacyFictionalCatalog) {
+        const fresh = createInitialSeedDatabase();
+        const seedSkus = new Set(fresh.products.map((p) => p.sku));
+        const customOwnerProducts = (parsed.products || []).filter((p) => !seedSkus.has(p.sku));
+
+        const existingBuildMap = new Map((parsed.builds || []).map((b) => [b.slug, b]));
+        const upgradedBuilds = fresh.builds.map((fb) => {
+          const prev = existingBuildMap.get(fb.slug);
+          return prev
+            ? {
+                ...fb,
+                isActive: prev.isActive,
+                placementTier: prev.placementTier,
+                discountTiers: prev.discountTiers,
+              }
+            : fb;
+        });
+        const freshBuildSlugs = new Set(fresh.builds.map((b) => b.slug));
+        const customOwnerBuilds = (parsed.builds || []).filter((b) => !freshBuildSlugs.has(b.slug));
+
+        const freshProductBySku = new Map(fresh.products.map((p) => [p.sku, p]));
+        const upgradedOrders = (parsed.orders || []).map((order) => ({
+          ...order,
+          itemsSummary: order.itemsSummary.map((line) => {
+            const matched = freshProductBySku.get(line.sku);
+            return matched ? { ...line, name: matched.name } : line;
+          }),
+        }));
+
+        parsed.catalogSeedVersion = CURRENT_CATALOG_SEED_VERSION;
+        parsed.products = [...fresh.products, ...customOwnerProducts];
+        parsed.builds = [...upgradedBuilds, ...customOwnerBuilds];
+        parsed.orders = upgradedOrders;
+        saveDb(parsed);
+        return parsed;
+      }
+
+      let repairedNumericSpecs = false;
+      for (const prod of parsed.products || []) {
+        if (prod.brand && prod.brand[0] !== prod.brand[0].toUpperCase()) {
+          prod.brand = prod.brand.charAt(0).toUpperCase() + prod.brand.slice(1);
+        }
+        if (Array.isArray(prod.keySpecs) && prod.keySpecs.length > 1) {
+          const stitched: string[] = [];
+          for (let i = 0; i < prod.keySpecs.length; i += 1) {
+            const cur = prod.keySpecs[i];
+            const next = prod.keySpecs[i + 1];
+            if (next && /(?:^|[\s(])\d{1,3}$/.test(cur) && /^\d{3}(\b|[^0-9])/.test(next)) {
+              stitched.push(`${cur},${next}`);
+              i += 1;
+              repairedNumericSpecs = true;
+            } else {
+              stitched.push(cur);
+            }
+          }
+          prod.keySpecs = stitched;
+        }
+      }
+      if (repairedNumericSpecs) {
+        saveDb(parsed);
+      }
+      cachedDb = parsed;
       return cachedDb;
     }
   } catch (err) {

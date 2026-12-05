@@ -9,6 +9,7 @@ import type {
 } from '../types';
 import { apiRequest } from '../lib/api';
 import { formatMoney } from '../lib/currency';
+import { trackEcommerceEvent } from './ClientSeoAndAnalytics';
 
 interface CartDrawerProps {
   isOpen: boolean;
@@ -62,6 +63,15 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       onClose();
     }, 210);
   }, [onClose]);
+
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') handleAnimatedClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, handleAnimatedClose]);
 
   React.useEffect(() => {
     if (customerName && !buyerName) setBuyerName(customerName);
@@ -126,6 +136,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       );
       setConfirmedOrder(res.order);
       setCheckoutMode(false);
+      trackEcommerceEvent('purchase', {
+        orderNumber: res.order.orderNumber,
+        currency: currency.code,
+        value: res.order.grandTotalDisplay,
+      });
       onClearCartAfterOrder();
     } catch (err) {
       setError((err as Error).message);
@@ -221,7 +236,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               {quote?.buildResults.map((bGroup, index) => (
                 <div
                   key={`${bGroup.buildSlug}-${index}`}
-                  className="border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] p-4"
+                  className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4"
                   style={{ borderRadius: 'var(--radius-card)' }}
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -282,7 +297,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               {/* Standalone Products */}
               {quote && quote.standaloneLines.length > 0 && (
                 <div className="space-y-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                  <h3 className="text-xs font-semibold text-[var(--text-secondary)]">
                     Standalone Hardware &amp; Add-Ons
                   </h3>
                   {quote.standaloneLines.map((line) => (
@@ -347,6 +362,19 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     className="h-9 flex-1 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs"
                     style={{ borderRadius: 'var(--radius-button)' }}
                   />
+                  {appliedPromoInput ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPromoCode('');
+                        setAppliedPromoInput('');
+                      }}
+                      className="h-9 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-secondary)] hover:border-red-500 hover:text-red-600"
+                      style={{ borderRadius: 'var(--radius-button)' }}
+                    >
+                      Clear
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => setAppliedPromoInput(promoCode.trim())}
@@ -356,6 +384,16 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     Apply
                   </button>
                 </div>
+                {quote?.promoError && (
+                  <p className="mt-2 text-xs font-medium text-red-600" role="alert">
+                    {quote.promoError}
+                  </p>
+                )}
+                {quote?.appliedPromoCode && !quote?.promoError && (
+                  <p className="mt-2 text-xs font-semibold text-emerald-600">
+                    Code {quote.appliedPromoCode} applied.
+                  </p>
+                )}
               </div>
 
               {/* Checkout Form when toggled */}
@@ -433,7 +471,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
         {/* Footer Totals */}
         {quote && hasItems && !confirmedOrder && (
-          <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-5 py-4">
+          <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-5 py-5">
             <dl className="space-y-1.5 text-xs">
               <div className="flex justify-between">
                 <dt className="text-[var(--text-secondary)]">Hardware Subtotal</dt>
@@ -467,12 +505,23 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 <dt>Total</dt>
                 <dd className="font-mono-num">{formatMoney(quote.grandTotalDisplay, currency)}</dd>
               </div>
+              {quote.discountPrecedence === 'best_discount_wins' && (
+                <p className="pt-1 text-[11px] text-[var(--text-secondary)]">
+                  Best Discount Rule active: highest eligible tier or promo savings applied.
+                </p>
+              )}
             </dl>
 
             {!checkoutMode && (
               <button
                 type="button"
-                onClick={() => setCheckoutMode(true)}
+                onClick={() => {
+                  setCheckoutMode(true);
+                  trackEcommerceEvent('begin_checkout', {
+                    currency: currency.code,
+                    value: quote.grandTotalDisplay,
+                  });
+                }}
                 className="mt-4 inline-flex h-11 w-full items-center justify-center text-sm font-semibold"
                 style={{
                   backgroundColor: 'var(--brand-primary)',

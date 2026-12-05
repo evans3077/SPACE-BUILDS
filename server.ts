@@ -20,12 +20,15 @@ import {
   buildValidatedColorScheme,
   hashPassword,
   sanitizeExternalUrl,
+  signPasswordResetToken,
   signSessionToken,
+  validateBrandColorInputs,
   verifyPassword,
+  verifyPasswordResetToken,
   verifySessionToken,
   type SessionTokenPayload,
 } from './server/security';
-import { buildRobotsTxt, buildSitemapXml, buildSsrHeadTags } from './server/seo';
+import { applySsrHeadToHtml, buildRobotsTxt, buildSitemapXml } from './server/seo';
 import {
   activateTheme,
   getActiveTheme,
@@ -165,9 +168,25 @@ async function startServer(): Promise<void> {
     const search = String(req.query.search || '').trim().toLowerCase();
     const swapGroup = String(req.query.swapGroup || '').trim().toLowerCase();
     const buildName = String(req.query.build || '').trim().toLowerCase();
+    const brand = String(req.query.brand || '').trim().toLowerCase();
+    const spec = String(req.query.spec || '').trim().toLowerCase();
     const dealsOnly = req.query.deals === 'true';
+    const inStockOnly = req.query.inStock === 'true';
+    const minPriceUsd = req.query.minPriceUsd ? Number(req.query.minPriceUsd) : undefined;
+    const maxPriceUsd = req.query.maxPriceUsd ? Number(req.query.maxPriceUsd) : undefined;
 
-    let items = db.products.filter((p) => p.isActive);
+    const activeProducts = db.products.filter((p) => p.isActive);
+    const brands = Array.from(new Set(activeProducts.map((p) => p.brand).filter(Boolean))).sort();
+    const specKeywords = ['24GB', '64GB', '32GB', '16GB', '4K', '240Hz', 'OLED', 'Thunderbolt 4', 'NVMe'];
+    const specFacets = specKeywords.filter((kw) =>
+      activeProducts.some(
+        (p) =>
+          p.keySpecs.some((s) => s.toLowerCase().includes(kw.toLowerCase())) ||
+          p.name.toLowerCase().includes(kw.toLowerCase())
+      )
+    );
+
+    let items = activeProducts;
     if (category) {
       items = items.filter((p) => p.categorySlug === category || p.category.toLowerCase() === category);
     }
@@ -180,13 +199,33 @@ async function startServer(): Promise<void> {
     if (buildName) {
       items = items.filter((p) => p.builds.some((b) => b.toLowerCase() === buildName));
     }
+    if (brand) {
+      items = items.filter((p) => p.brand.toLowerCase() === brand);
+    }
+    if (spec) {
+      items = items.filter(
+        (p) =>
+          p.keySpecs.some((s) => s.toLowerCase().includes(spec)) ||
+          p.name.toLowerCase().includes(spec)
+      );
+    }
     if (dealsOnly) {
       items = items.filter((p) => typeof p.salePriceUsd === 'number' && p.salePriceUsd < p.priceUsd);
+    }
+    if (inStockOnly) {
+      items = items.filter((p) => p.stockQty > 0);
+    }
+    if (typeof minPriceUsd === 'number' && !Number.isNaN(minPriceUsd) && minPriceUsd > 0) {
+      items = items.filter((p) => (p.salePriceUsd ?? p.priceUsd) >= minPriceUsd);
+    }
+    if (typeof maxPriceUsd === 'number' && !Number.isNaN(maxPriceUsd) && maxPriceUsd > 0) {
+      items = items.filter((p) => (p.salePriceUsd ?? p.priceUsd) <= maxPriceUsd);
     }
     if (search) {
       items = items.filter(
         (p) =>
           p.name.toLowerCase().includes(search) ||
+          p.brand.toLowerCase().includes(search) ||
           p.sku.toLowerCase().includes(search) ||
           p.category.toLowerCase().includes(search) ||
           p.subcategory.toLowerCase().includes(search) ||
@@ -197,6 +236,8 @@ async function startServer(): Promise<void> {
     res.json({
       products: items,
       categories: getCategorySummaries(db),
+      brands,
+      specFacets,
     });
   });
 
@@ -541,6 +582,63 @@ async function startServer(): Promise<void> {
     });
   });
 
+  app.post('/api/auth/forgot', (req, res) => {
+    const db = getDb();
+    const { email } = req.body as { email?: string };
+    if (!email?.trim()) {
+      res.status(400).json({ error: 'Account email is required.' });
+      return;
+    }
+    const cleanEmail = email.trim().toLowerCase();
+    const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
+    if (!customer) {
+      res.status(404).json({ error: 'No customer account was found for that email address.' });
+      return;
+    }
+    const resetToken = signPasswordResetToken(cleanEmail);
+    res.json({
+      ok: true,
+      message: 'Verification code generated. Enter a new password to complete recovery.',
+      resetToken,
+    });
+  });
+
+  app.post('/api/auth/reset', (req, res) => {
+    const db = getDb();
+    const { email, resetToken, newPassword } = req.body as {
+      email?: string;
+      resetToken?: string;
+      newPassword?: string;
+    };
+    if (!email?.trim() || !resetToken?.trim() || !newPassword || newPassword.length < 6) {
+      res.status(400).json({ error: 'Email, recovery code, and a new password (6+ chars) are required.' });
+      return;
+    }
+    const cleanEmail = email.trim().toLowerCase();
+    if (!verifyPasswordResetToken(resetToken.trim(), cleanEmail)) {
+      res.status(401).json({ error: 'Invalid or expired password recovery code.' });
+      return;
+    }
+    const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
+    if (!customer) {
+      res.status(404).json({ error: 'Customer account not found.' });
+      return;
+    }
+    customer.passwordHash = hashPassword(newPassword);
+    saveDb(db);
+    const token = signSessionToken({ sub: customer.id, role: 'customer', email: customer.email });
+    res.json({
+      token,
+      customer: {
+        id: customer.id,
+        email: customer.email,
+        fullName: customer.fullName,
+        referralCode: customer.referralCode,
+        createdAt: customer.createdAt,
+      },
+    });
+  });
+
   app.get('/api/account/me', requireCustomer, (req: AuthenticatedRequest, res) => {
     const db = getDb();
     const customer = db.customers.find((c) => c.id === req.auth!.sub);
@@ -581,6 +679,20 @@ async function startServer(): Promise<void> {
       referralRules: db.referralRules,
       insights,
     });
+  });
+
+  app.delete('/api/account/builds/:id', requireCustomer, (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const idx = db.savedBuilds.findIndex(
+      (b) => b.id === req.params.id && b.customerId === req.auth!.sub
+    );
+    if (idx === -1) {
+      res.status(404).json({ error: 'Saved build not found.' });
+      return;
+    }
+    db.savedBuilds.splice(idx, 1);
+    saveDb(db);
+    res.json({ deleted: true });
   });
 
   // ---------------------------------------------------------------------------
@@ -644,6 +756,7 @@ async function startServer(): Promise<void> {
       legalDocuments: db.legalDocuments,
       analytics: db.analytics,
       referralRules: db.referralRules,
+      referralLedger: db.referralLedger,
       adminGuide: db.adminGuide,
       products: db.products,
       builds: db.builds,
@@ -674,6 +787,11 @@ async function startServer(): Promise<void> {
       accentHex?: string;
       surfaceTintHex?: string;
     };
+    const check = validateBrandColorInputs({ primaryHex, accentHex, surfaceTintHex });
+    if (!check.valid) {
+      res.status(400).json({ error: check.error });
+      return;
+    }
     db.brandColors = buildValidatedColorScheme({
       primaryHex: primaryHex || db.brandColors.primaryHex,
       accentHex: accentHex || db.brandColors.accentHex,
@@ -831,6 +949,7 @@ async function startServer(): Promise<void> {
       stockQty: Number(body.stockQty ?? 10),
       relatedAddOnSkus: Array.isArray(body.relatedAddOnSkus) ? body.relatedAddOnSkus : [],
       keySpecs: Array.isArray(body.keySpecs) ? body.keySpecs : [],
+      imageUrl: body.imageUrl?.trim() || undefined,
       isActive: body.isActive ?? true,
       seo: body.seo || {
         title: `${body.name.trim()} | Space Builds`,
@@ -863,6 +982,181 @@ async function startServer(): Promise<void> {
     res.json({ build });
   });
 
+  app.post('/api/admin/builds', requireAdmin, (req, res) => {
+    const db = getDb();
+    const body = req.body as Partial<CustomBuild>;
+    if (!body.name?.trim() || !body.heroHeadline?.trim()) {
+      res.status(400).json({ error: 'Build name and heroHeadline are required.' });
+      return;
+    }
+    const rawSlug = (body.slug || body.name)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    if (!rawSlug || db.builds.some((b) => b.slug === rawSlug)) {
+      res.status(409).json({ error: 'A custom build with that slug already exists.' });
+      return;
+    }
+    const defaultSlotProd = db.products.find((p) => p.isActive);
+    const created: CustomBuild = {
+      id: `build-${rawSlug}`,
+      slug: rawSlug,
+      name: body.name.trim(),
+      personaTag: body.personaTag?.trim() || 'Custom Workstation Bundle',
+      placementTier: body.placementTier === 'secondary' ? 'secondary' : 'primary_hero',
+      displayOrder: typeof body.displayOrder === 'number' ? body.displayOrder : db.builds.length + 1,
+      heroHeadline: body.heroHeadline.trim(),
+      heroSubcopy: body.heroSubcopy?.trim() || 'Curated modular setup with category-locked swaps and tiered savings.',
+      highlightSpecs: Array.isArray(body.highlightSpecs) ? body.highlightSpecs : ['Modular Build', 'Tier Savings'],
+      heroImageKey: body.heroImageKey || 'ai-workforce',
+      isActive: body.isActive ?? true,
+      slots: Array.isArray(body.slots) && body.slots.length > 0
+        ? body.slots
+        : defaultSlotProd
+          ? [
+              {
+                id: `${rawSlug}-slot-core`,
+                roleLabel: 'Core System',
+                topologyZone: 'compute',
+                swapGroup: defaultSlotProd.swapGroup,
+                allowedSwapGroups: [defaultSlotProd.swapGroup],
+                defaultSku: defaultSlotProd.sku,
+                allowMultiUnit: false,
+                maxQty: 1,
+                isRequired: true,
+                displayOrder: 1,
+              },
+            ]
+          : [],
+      discountTiers: [
+        { id: 'tier-50', minCompletionPercent: 50, discountPercent: 3, label: 'Starter Stack (50%+)', isActive: true },
+        { id: 'tier-60', minCompletionPercent: 60, discountPercent: 5, label: 'Pro Momentum (60%+)', isActive: true },
+        { id: 'tier-80', minCompletionPercent: 80, discountPercent: 7, label: 'Studio Ready (80%+)', isActive: true },
+        { id: 'tier-100', minCompletionPercent: 100, discountPercent: 10, label: 'Full Build Mastery (100%)', isActive: true },
+      ],
+      seo: {
+        title: `${body.name.trim()} | ${db.storeProfile.storeName}`,
+        description: body.heroSubcopy?.trim() || body.heroHeadline.trim(),
+        keywords: body.name.trim(),
+        canonicalPath: `/builds/${rawSlug}`,
+      },
+      geoSummary: `${body.name.trim()}: ${body.heroHeadline.trim()}`,
+      aeoFaqs: [],
+    };
+    db.builds.push(created);
+    saveDb(db);
+    res.status(201).json({ build: created });
+  });
+
+  app.post('/api/admin/categories/rename', requireAdmin, (req, res) => {
+    const db = getDb();
+    const { oldSlug, newName } = req.body as { oldSlug?: string; newName?: string };
+    if (!oldSlug?.trim() || !newName?.trim()) {
+      res.status(400).json({ error: 'oldSlug and newName are required.' });
+      return;
+    }
+    const newSlug = newName
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    let updatedCount = 0;
+    for (const prod of db.products) {
+      if (prod.categorySlug === oldSlug.trim()) {
+        prod.category = newName.trim();
+        prod.categorySlug = newSlug;
+        updatedCount += 1;
+      }
+    }
+    saveDb(db);
+    res.json({ updatedCount, categories: getCategorySummaries(db) });
+  });
+
+  app.put('/api/admin/orders/:orderNumber', requireAdmin, (req, res) => {
+    const db = getDb();
+    const orderParam = String(req.params.orderNumber || '').toLowerCase();
+    const order = db.orders.find((o) => o.orderNumber.toLowerCase() === orderParam);
+    if (!order) {
+      res.status(404).json({ error: 'Order not found.' });
+      return;
+    }
+    const { status, statusLabel, location, note } = req.body as {
+      status?: Order['status'];
+      statusLabel?: string;
+      location?: string;
+      note?: string;
+    };
+    if (status) {
+      order.status = status;
+    }
+    if (statusLabel?.trim()) {
+      order.trackingEvents.push({
+        statusLabel: statusLabel.trim(),
+        location: location?.trim() || `${db.storeProfile.city} Hub`,
+        note: note?.trim() || `Status updated to ${status || order.status}`,
+        timestamp: new Date().toISOString(),
+      });
+    }
+    saveDb(db);
+    res.json({ order });
+  });
+
+  app.post('/api/admin/promotions', requireAdmin, (req, res) => {
+    const db = getDb();
+    const { code, title, discountPercent, minSpendUsd, expiresAt } = req.body as {
+      code?: string;
+      title?: string;
+      discountPercent?: number;
+      minSpendUsd?: number;
+      expiresAt?: string;
+    };
+    if (!code?.trim() || !title?.trim() || typeof discountPercent !== 'number') {
+      res.status(400).json({ error: 'code, title, and discountPercent are required.' });
+      return;
+    }
+    const cleanCode = code.trim().toUpperCase();
+    const existingIdx = db.promotions.findIndex((p) => p.code.toUpperCase() === cleanCode);
+    const entry = {
+      code: cleanCode,
+      title: title.trim(),
+      discountPercent: Math.max(1, Math.min(75, discountPercent)),
+      minSpendUsd: Math.max(0, Number(minSpendUsd || 0)),
+      expiresAt: expiresAt?.trim() || '2027-12-31',
+    };
+    if (existingIdx >= 0) {
+      db.promotions[existingIdx] = entry;
+    } else {
+      db.promotions.unshift(entry);
+    }
+    saveDb(db);
+    res.status(201).json({ promotions: db.promotions });
+  });
+
+  app.delete('/api/admin/promotions/:code', requireAdmin, (req, res) => {
+    const db = getDb();
+    const cleanCode = String(req.params.code || '').trim().toUpperCase();
+    db.promotions = db.promotions.filter((p) => p.code.toUpperCase() !== cleanCode);
+    saveDb(db);
+    res.json({ promotions: db.promotions });
+  });
+
+  app.put('/api/admin/referrals/ledger/:id', requireAdmin, (req, res) => {
+    const db = getDb();
+    const entry = db.referralLedger.find((r) => r.id === req.params.id);
+    if (!entry) {
+      res.status(404).json({ error: 'Referral ledger entry not found.' });
+      return;
+    }
+    const { status } = req.body as { status?: 'pending_hold' | 'approved' | 'paid' | 'voided' };
+    if (!status) {
+      res.status(400).json({ error: 'status is required.' });
+      return;
+    }
+    entry.status = status;
+    saveDb(db);
+    res.json({ entry });
+  });
+
   // ---------------------------------------------------------------------------
   // Vite Middleware (Dev) or Static Assets (Prod) + Server-Driven SEO Head Injection
   // ---------------------------------------------------------------------------
@@ -884,8 +1178,7 @@ async function startServer(): Promise<void> {
         const db = getDb();
         let template = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8');
         template = await vite.transformIndexHtml(req.originalUrl, template);
-        const ssrTags = buildSsrHeadTags(req, db);
-        const html = template.replace('<!--SSR_HEAD-->', ssrTags);
+        const html = applySsrHeadToHtml(template, req, db);
         res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(html);
       } catch (err) {
         vite.ssrFixStacktrace(err as Error);
@@ -902,8 +1195,7 @@ async function startServer(): Promise<void> {
       }
       const db = getDb();
       const template = fs.readFileSync(path.join(distDir, 'index.html'), 'utf-8');
-      const ssrTags = buildSsrHeadTags(req, db);
-      res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(template.replace('<!--SSR_HEAD-->', ssrTags));
+      res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(applySsrHeadToHtml(template, req, db));
     });
   }
 

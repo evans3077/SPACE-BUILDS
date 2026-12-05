@@ -51,7 +51,7 @@ export const PolicyView: React.FC<PolicyViewProps> = ({ slug, onBackHome }) => {
           style={{ borderRadius: 'var(--radius-card)' }}
         >
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
-            <span className="inline-flex items-center gap-1.5 font-semibold uppercase tracking-wider text-[var(--brand-primary)]">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--brand-primary)]">
               <FileText className="h-4 w-4" />
               Store Legal Document
             </span>
@@ -125,7 +125,7 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
         className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 sm:p-8"
         style={{ borderRadius: 'var(--radius-card)' }}
       >
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--brand-primary)]">
+        <div className="flex items-center gap-2 text-xs font-semibold text-[var(--brand-primary)]">
           <PackageCheck className="h-4 w-4" />
           <span>Real-Time Order &amp; Build Fulfillment Tracker</span>
         </div>
@@ -193,7 +193,7 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
           <div className="mt-8 border-t border-[var(--border-hairline)] pt-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                <p className="text-xs font-semibold text-[var(--text-secondary)]">
                   Order #{order.orderNumber} · Status: {order.status}
                 </p>
                 <h2 className="font-display mt-1 text-xl font-bold text-[var(--text-primary)]">
@@ -236,7 +236,7 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
 
             {/* Items */}
             <div className="mt-6">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
+              <h3 className="text-xs font-semibold text-[var(--text-primary)]">
                 Items in Order
               </h3>
               <ul className="mt-2 divide-y divide-[var(--border-hairline)] border border-[var(--border-hairline)]" style={{ borderRadius: 'var(--radius-card)' }}>

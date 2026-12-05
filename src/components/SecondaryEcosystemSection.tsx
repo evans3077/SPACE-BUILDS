@@ -1,6 +1,7 @@
 import React from 'react';
-import { ArrowRight, Smartphone, Tablet, Watch } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import type { CustomBuild } from '../types';
+import { STUDIO_MEDIA_IMAGES } from '../lib/studioMedia';
 
 interface SecondaryEcosystemSectionProps {
   builds: CustomBuild[];
@@ -14,51 +15,48 @@ export const SecondaryEcosystemSection: React.FC<SecondaryEcosystemSectionProps>
   if (builds.length === 0) return null;
 
   return (
-    <section className="mx-auto max-w-7xl px-4 py-7 sm:px-6 sm:py-10 lg:px-8">
+    <section className="mx-auto max-w-7xl px-4 pt-10 sm:px-6 sm:pt-12 lg:px-8">
       {builds.map((build) => (
         <div
           key={build.id}
-          className="sb-card-hover flex flex-col justify-between gap-5 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-7 lg:flex-row lg:items-center"
+          className="sb-card-hover flex flex-col justify-between gap-6 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:flex-row sm:items-center sm:p-7"
           style={{ borderRadius: 'var(--radius-card)' }}
         >
-          <div className="max-w-2xl">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--brand-primary)]">
-              <Smartphone className="h-4 w-4 shrink-0" />
-              <span>Companion Mobile Bundle</span>
-            </div>
-            <h2 className="font-display mt-1.5 text-xl font-bold text-[var(--text-primary)] sm:text-2xl">
-              {build.name}
-            </h2>
-            <p className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-[var(--text-secondary)]">
-              {build.heroSubcopy}
-            </p>
-            <p className="mt-2.5 text-xs font-medium text-[var(--text-secondary)]">
-              {build.highlightSpecs.join(' · ')}
-            </p>
-          </div>
-
-          <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
-            <div className="flex items-center justify-center gap-3 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-4 py-2.5 text-xs text-[var(--text-secondary)] sm:justify-start sm:py-3" style={{ borderRadius: 'var(--radius-card)' }}>
-              <Smartphone className="h-4 w-4 text-[var(--brand-primary)] sm:h-5 sm:w-5" />
-              <Tablet className="h-4 w-4 text-[var(--brand-primary)] sm:h-5 sm:w-5" />
-              <Watch className="h-4 w-4 text-[var(--brand-primary)] sm:h-5 sm:w-5" />
-              <span className="font-semibold text-[var(--text-primary)]">{build.slots.length} Ecosystem Slots</span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => onLaunchBuild(build.slug)}
-              className="inline-flex h-11 w-full shrink-0 items-center justify-center gap-2 whitespace-nowrap px-5 text-sm font-semibold transition-transform active:scale-[0.98] sm:w-auto"
-              style={{
-                backgroundColor: 'var(--brand-primary)',
-                color: 'var(--on-primary)',
-                borderRadius: 'var(--radius-button)',
-              }}
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+            <div
+              className="aspect-[4/3] w-28 shrink-0 overflow-hidden bg-[var(--bg-studio-pad)] sm:w-36"
+              style={{ borderRadius: 'var(--radius-button)' }}
             >
-              Build Mobile Bundle
-              <ArrowRight className="h-4 w-4" />
-            </button>
+              <img
+                src={STUDIO_MEDIA_IMAGES.mobile}
+                alt={build.name}
+                loading="lazy"
+                className="h-full w-full object-cover object-center"
+              />
+            </div>
+
+            <div className="max-w-xl">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-primary)]">
+                Companion Bundle · {build.slots.length} Slots
+              </p>
+              <h2 className="font-display mt-1 text-lg font-bold tracking-tight text-[var(--text-primary)] sm:text-xl">
+                {build.name}
+              </h2>
+              <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--text-secondary)] sm:text-sm">
+                {build.heroSubcopy}
+              </p>
+            </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => onLaunchBuild(build.slug)}
+            className="inline-flex h-10 w-full shrink-0 items-center justify-center gap-2 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)] sm:w-auto sm:text-sm"
+            style={{ borderRadius: 'var(--radius-button)' }}
+          >
+            <span>Build Mobile Bundle</span>
+            <ArrowRight className="h-4 w-4" />
+          </button>
         </div>
       ))}
     </section>

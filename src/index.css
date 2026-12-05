@@ -6,24 +6,116 @@
   --font-body: 'Manrope', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-  /* Default design tokens + dynamically updated validated admin hex brand colors */
-  --bg-canvas: #f8fafc;
+  /* Theme 1: Orbital Command (Default) — Dark Hero into Crisp Gallery White */
+  --bg-canvas: #ffffff;
   --bg-surface: #ffffff;
-  --bg-surface-muted: #f1f5f9;
-  --bg-hero: #0b1120;
+  --bg-surface-muted: #f1f3f5;
+  --bg-studio-pad: #eceef1;
+  --bg-hero: #080c14;
+  --bg-hero-card: #101622;
   --text-primary: #0f172a;
-  --text-secondary: #475569;
+  --text-secondary: #64748b;
+  --text-hero: #f8fafc;
+  --text-hero-muted: #94a3b8;
+  --border-hairline: #e5e7eb;
+  --border-hero: #1e293b;
+  --radius-card: 0.5rem;
+  --radius-button: 0.375rem;
+  --brand-primary: #0284c7;
+  --on-primary: #ffffff;
+  --brand-accent: #38bdf8;
+  --on-accent: #0f172a;
+  --surface-tint: #f0f9ff;
+}
+
+/* Theme 2: Studio Minimalist — crisp architectural gallery white & razor hairline */
+:root[data-theme="studio-minimalist"] {
+  --bg-canvas: #fcfcfb;
+  --bg-surface: #ffffff;
+  --bg-surface-muted: #f4f4f5;
+  --bg-studio-pad: #efefee;
+  --bg-hero: #111113;
+  --bg-hero-card: #1b1b1f;
+  --text-primary: #111113;
+  --text-secondary: #6b7280;
+  --text-hero: #fafafa;
+  --text-hero-muted: #a1a1aa;
+  --border-hairline: #e4e4e7;
+  --border-hero: #27272a;
+  --radius-card: 0.25rem;
+  --radius-button: 0.2rem;
+}
+
+/* Theme 3: Esports & Rig Lab — sleek obsidian hardware flagship */
+:root[data-theme="esports-rig-lab"] {
+  --bg-canvas: #090d16;
+  --bg-surface: #0f1624;
+  --bg-surface-muted: #172133;
+  --bg-studio-pad: #1a2232;
+  --bg-hero: #05080f;
+  --bg-hero-card: #0d1422;
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --text-hero: #f8fafc;
+  --text-hero-muted: #94a3b8;
+  --border-hairline: #232f45;
+  --border-hero: #1e293b;
+  --radius-card: 0.375rem;
+  --radius-button: 0.25rem;
+}
+
+/* Theme 4: Modular Grid / Blueprint — technical schematic paper */
+:root[data-theme="modular-blueprint"] {
+  --bg-canvas: #f8fbff;
+  --bg-surface: #ffffff;
+  --bg-surface-muted: #edf2f8;
+  --bg-studio-pad: #e6edf6;
+  --bg-hero: #081529;
+  --bg-hero-card: #0f2340;
+  --text-primary: #0b192c;
+  --text-secondary: #475d78;
+  --text-hero: #f8fafc;
+  --text-hero-muted: #93b0d1;
+  --border-hairline: #cedbe9;
+  --border-hero: #1d3a63;
+  --radius-card: 0.2rem;
+  --radius-button: 0.2rem;
+}
+
+/* Theme 5: Warm Creator & Workspace — sandstone & editorial studio */
+:root[data-theme="warm-creator"] {
+  --bg-canvas: #faf7f2;
+  --bg-surface: #ffffff;
+  --bg-surface-muted: #f2ece3;
+  --bg-studio-pad: #ece5db;
+  --bg-hero: #191512;
+  --bg-hero-card: #26201c;
+  --text-primary: #1c1917;
+  --text-secondary: #625b55;
+  --text-hero: #fafaf9;
+  --text-hero-muted: #b8aea3;
+  --border-hairline: #e5ddd1;
+  --border-hero: #383029;
+  --radius-card: 0.875rem;
+  --radius-button: 0.5rem;
+}
+
+/* Theme 6: Compact Mobile-First Express — crisp high-scan utility */
+:root[data-theme="mobile-express"] {
+  --bg-canvas: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-surface-muted: #f3f4f6;
+  --bg-studio-pad: #eceef1;
+  --bg-hero: #0c1220;
+  --bg-hero-card: #172133;
+  --text-primary: #0f172a;
+  --text-secondary: #526075;
   --text-hero: #f8fafc;
   --text-hero-muted: #cbd5e1;
   --border-hairline: #e2e8f0;
-  --border-hero: #1e293b;
-  --radius-card: 0.75rem;
+  --border-hero: #273449;
+  --radius-card: 0.625rem;
   --radius-button: 0.5rem;
-  --brand-primary: #0284c7;
-  --on-primary: #ffffff;
-  --brand-accent: #0ea5e9;
-  --on-accent: #0f172a;
-  --surface-tint: #f0f9ff;
 }
 
 html {
@@ -31,6 +123,15 @@ html {
   background-color: var(--bg-canvas);
   color: var(--text-primary);
   scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html[data-theme="modular-blueprint"] body {
+  background-image:
+    linear-gradient(to right, rgba(30, 58, 138, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(30, 58, 138, 0.035) 1px, transparent 1px);
+  background-size: 32px 32px;
 }
 
 h1, h2, h3, h4, .font-display {
@@ -47,22 +148,38 @@ h1, h2, h3, h4, .font-display {
   font-variant-numeric: tabular-nums;
 }
 
+:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 2px;
+}
+
 /* Performance-safe GPU compositor transitions only */
 .sb-card-hover {
   transition:
-    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 200ms ease,
-    background-color 200ms ease;
+    transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms ease,
+    box-shadow 200ms ease;
 }
 
 .sb-card-hover:hover {
   transform: translate3d(0, -2px, 0);
 }
 
+/* Gallery product imagery hover zoom */
+.sb-gallery-card .sb-gallery-img {
+  transition: transform 360ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform;
+}
+
+.sb-gallery-card:hover .sb-gallery-img,
+.sb-gallery-card:focus-within .sb-gallery-img {
+  transform: scale3d(1.03, 1.03, 1);
+}
+
 /* Horizontal build carousel track */
 .sb-slide-track {
   display: flex;
-  transition: transform 460ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 460ms cubic-bezier(0.16, 1, 0.3, 1);
   will-change: transform;
 }
 
@@ -72,8 +189,8 @@ h1, h2, h3, h4, .font-display {
   grid-template-rows: 0fr;
   opacity: 0;
   transition:
-    grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 220ms ease;
+    grid-template-rows 260ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 200ms ease;
 }
 
 .sb-accordion-grid[data-open="true"] {
@@ -86,12 +203,12 @@ h1, h2, h3, h4, .font-display {
   min-height: 0;
 }
 
-/* Subtle tech grid backdrop for hardware command center */
+/* Subtle tech grid backdrop for dark showcase & schematic states */
 .sb-tech-grid {
   background-image:
-    linear-gradient(to right, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(148, 163, 184, 0.08) 1px, transparent 1px);
-  background-size: 28px 28px;
+    linear-gradient(to right, rgba(148, 163, 184, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+  background-size: 32px 32px;
 }
 
 @keyframes sb-slide-in-right {
@@ -119,7 +236,7 @@ h1, h2, h3, h4, .font-display {
 @keyframes sb-view-enter {
   from {
     opacity: 0;
-    transform: translate3d(0, 12px, 0);
+    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
@@ -213,57 +330,57 @@ h1, h2, h3, h4, .font-display {
 }
 
 .sb-slide-in-right {
-  animation: sb-slide-in-right 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: sb-slide-in-right 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .sb-slide-in-left {
-  animation: sb-slide-in-left 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: sb-slide-in-left 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .sb-view-enter {
-  animation: sb-view-enter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: sb-view-enter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .sb-drawer-in {
-  animation: sb-drawer-slide-in-right 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: sb-drawer-slide-in-right 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .sb-drawer-out {
-  animation: sb-drawer-slide-out-right 220ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: sb-drawer-slide-out-right 200ms cubic-bezier(0.4, 0, 1, 1) both;
 }
 
 .sb-sheet-in {
-  animation: sb-sheet-slide-in-up 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: sb-sheet-slide-in-up 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .sb-sheet-out {
-  animation: sb-sheet-slide-out-down 220ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: sb-sheet-slide-out-down 200ms cubic-bezier(0.4, 0, 1, 1) both;
 }
 
 @media (min-width: 640px) {
   .sb-sheet-in {
-    animation: sb-drawer-slide-in-right 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: sb-drawer-slide-in-right 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
   .sb-sheet-out {
-    animation: sb-drawer-slide-out-right 220ms cubic-bezier(0.4, 0, 1, 1) both;
+    animation: sb-drawer-slide-out-right 200ms cubic-bezier(0.4, 0, 1, 1) both;
   }
 }
 
 .sb-backdrop-in {
-  animation: sb-backdrop-fade-in 220ms ease-out both;
+  animation: sb-backdrop-fade-in 200ms ease-out both;
 }
 
 .sb-backdrop-out {
-  animation: sb-backdrop-fade-out 200ms ease-in both;
+  animation: sb-backdrop-fade-out 180ms ease-in both;
 }
 
 .sb-panel-reveal {
-  animation: sb-panel-reveal 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: sb-panel-reveal 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .sb-qty-pop {
   display: inline-block;
-  animation: sb-qty-pop 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: sb-qty-pop 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -272,6 +389,8 @@ h1, h2, h3, h4, .font-display {
   }
   .sb-card-hover,
   .sb-card-hover:hover,
+  .sb-gallery-card .sb-gallery-img,
+  .sb-gallery-card:hover .sb-gallery-img,
   .sb-slide-track,
   .sb-slide-in-right,
   .sb-slide-in-left,

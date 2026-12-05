@@ -11,8 +11,8 @@ import {
   Layers,
   Minus,
   Plus,
+  RotateCcw,
   ShoppingBag,
-  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -30,6 +30,7 @@ import type {
 import { apiRequest } from '../lib/api';
 import { formatMoney, getDisplayProductPrices } from '../lib/currency';
 import { HERO_BUILD_IMAGES } from '../lib/heroMedia';
+import { trackEcommerceEvent } from './ClientSeoAndAnalytics';
 import { HardwareVisual } from './HardwareVisual';
 
 export interface WorkingBuildSlotState {
@@ -105,12 +106,18 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
   const [saveMessage, setSaveMessage] = React.useState('');
   const [shareUrl, setShareUrl] = React.useState('');
   const [copiedShare, setCopiedShare] = React.useState(false);
+  const [slotDefaultsMap, setSlotDefaultsMap] = React.useState<Record<string, Product | undefined>>({});
+  const [liveAnnouncement, setLiveAnnouncement] = React.useState('');
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState('');
+  const prevAppliedTierRef = React.useRef<number | null>(null);
+  const draftHydratedRef = React.useRef(false);
 
-  // Fetch build details from server
+  // Fetch build details from server & restore draft if present
   React.useEffect(() => {
     let active = true;
+    draftHydratedRef.current = false;
+    prevAppliedTierRef.current = null;
     setLoading(true);
     setLoadError('');
     setSaveMessage('');
@@ -125,28 +132,62 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
       .then((res) => {
         if (!active) return;
         setBuild(res.build);
+        setSlotDefaultsMap(res.slotDefaults);
         setSwapPools(res.swapPools);
         setExtraCandidates(res.extraCandidates);
+
+        const defaultStates: WorkingBuildSlotState[] = res.build.slots
+          .slice()
+          .sort((a, b) => a.displayOrder - b.displayOrder)
+          .map((slot) => ({
+            slotId: slot.id,
+            sku: res.slotDefaults[slot.id]?.sku || slot.defaultSku,
+            qty: 1,
+            included: true,
+          }));
 
         if (initialResumeBuild && initialResumeBuild.buildSlug === res.build.slug) {
           setCustomName(initialResumeBuild.customName);
           setSlotStates(initialResumeBuild.items);
           setExtraItems(initialResumeBuild.extraSkus);
         } else {
-          setCustomName(`My ${res.build.name}`);
-          setSlotStates(
-            res.build.slots
-              .slice()
-              .sort((a, b) => a.displayOrder - b.displayOrder)
-              .map((slot) => ({
-                slotId: slot.id,
-                sku: res.slotDefaults[slot.id]?.sku || slot.defaultSku,
-                qty: 1,
-                included: true,
-              }))
-          );
-          setExtraItems([]);
+          let restoredFromDraft = false;
+          try {
+            const rawDraft = window.localStorage.getItem(`sb_draft_${res.build.slug}`);
+            if (rawDraft) {
+              const parsed = JSON.parse(rawDraft) as {
+                customName?: string;
+                slotStates?: WorkingBuildSlotState[];
+                extraItems?: Array<{ sku: string; qty: number }>;
+              };
+              const validSlotIds = new Set(res.build.slots.map((s) => s.id));
+              if (
+                Array.isArray(parsed.slotStates) &&
+                parsed.slotStates.length > 0 &&
+                parsed.slotStates.every((st) => validSlotIds.has(st.slotId) && typeof st.sku === 'string')
+              ) {
+                setCustomName(parsed.customName || `My ${res.build.name}`);
+                setSlotStates(parsed.slotStates);
+                setExtraItems(Array.isArray(parsed.extraItems) ? parsed.extraItems : []);
+                restoredFromDraft = true;
+              }
+            }
+          } catch {
+            // Ignore malformed local draft
+          }
+
+          if (!restoredFromDraft) {
+            setCustomName(`My ${res.build.name}`);
+            setSlotStates(defaultStates);
+            setExtraItems([]);
+          }
         }
+
+        draftHydratedRef.current = true;
+        trackEcommerceEvent('customize_build', {
+          buildSlug: res.build.slug,
+          buildName: res.build.name,
+        });
       })
       .catch((err) => {
         if (active) setLoadError((err as Error).message);
@@ -159,6 +200,19 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
       active = false;
     };
   }, [slug, initialResumeBuild]);
+
+  // Persist working configurator draft to localStorage
+  React.useEffect(() => {
+    if (!build || !draftHydratedRef.current || slotStates.length === 0) return;
+    try {
+      window.localStorage.setItem(
+        `sb_draft_${build.slug}`,
+        JSON.stringify({ customName, slotStates, extraItems })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [build, customName, slotStates, extraItems]);
 
   // Product lookup map across pools & extras
   const productBySku = React.useMemo(() => {
@@ -194,7 +248,13 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
       },
     })
       .then((res) => {
-        if (active) setLiveQuote(res);
+        if (!active) return;
+        setLiveQuote(res);
+        const tierPct = res.buildResults[0]?.appliedTierPercent ?? 0;
+        if (prevAppliedTierRef.current !== null && tierPct > prevAppliedTierRef.current) {
+          setLiveAnnouncement(`Build tier updated: ${tierPct}% bundle discount unlocked.`);
+        }
+        prevAppliedTierRef.current = tierPct;
       })
       .catch(() => {
         // Ignore transient quote failure
@@ -212,6 +272,15 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
       setSwapDrawerClosing(false);
     }, 210);
   }, []);
+
+  React.useEffect(() => {
+    if (!swapDrawerSlot) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeSwapDrawer();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [swapDrawerSlot, closeSwapDrawer]);
 
   const handleConfirmSwap = async (slot: BuildSlot, targetProduct: Product) => {
     if (!build) return;
@@ -231,10 +300,41 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
             : item
         )
       );
+      setLiveAnnouncement(`Swapped ${slot.roleLabel} to ${targetProduct.name}.`);
+      trackEcommerceEvent('customize_build', {
+        buildSlug: build.slug,
+        slotId: slot.id,
+        sku: targetProduct.sku,
+      });
       closeSwapDrawer();
     } catch (err) {
       setSwapError((err as Error).message);
     }
+  };
+
+  const handleResetDefaults = () => {
+    if (!build) return;
+    try {
+      window.localStorage.removeItem(`sb_draft_${build.slug}`);
+    } catch {
+      // ignore
+    }
+    setCustomName(`My ${build.name}`);
+    setSlotStates(
+      build.slots
+        .slice()
+        .sort((a, b) => a.displayOrder - b.displayOrder)
+        .map((slot) => ({
+          slotId: slot.id,
+          sku: slotDefaultsMap[slot.id]?.sku || slot.defaultSku,
+          qty: 1,
+          included: true,
+        }))
+    );
+    setExtraItems([]);
+    setSaveMessage('');
+    setShareUrl('');
+    setLiveAnnouncement(`${build.name} configurator reset to default stack.`);
   };
 
   const handleSlotQtyChange = (slot: BuildSlot, delta: number) => {
@@ -355,6 +455,10 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
 
   return (
     <div className="mx-auto max-w-7xl px-4 pb-28 pt-6 sm:px-6 lg:px-8 lg:pb-12">
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {liveAnnouncement}
+      </div>
+
       {/* Top Breadcrumb & Ownership Name Input */}
       <div className="flex flex-col justify-between gap-4 border-b border-[var(--border-hairline)] pb-5 sm:flex-row sm:items-center">
         <div>
@@ -374,7 +478,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
           </p>
         </div>
 
-        {/* Custom Build Naming + Save */}
+        {/* Custom Build Naming + Reset + Save */}
         <div className="flex flex-wrap items-center gap-2">
           <input
             type="text"
@@ -382,13 +486,23 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
             onChange={(e) => setCustomName(e.target.value)}
             aria-label="Name your custom build"
             placeholder="Name your build..."
-            className="h-10 w-52 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-sm font-medium text-[var(--text-primary)]"
+            className="h-10 w-48 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-sm font-medium text-[var(--text-primary)] sm:w-52"
             style={{ borderRadius: 'var(--radius-button)' }}
           />
           <button
             type="button"
+            onClick={handleResetDefaults}
+            className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]"
+            style={{ borderRadius: 'var(--radius-button)' }}
+            title="Restore recommended stack defaults"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Reset
+          </button>
+          <button
+            type="button"
             onClick={handleSaveBuild}
-            className="inline-flex h-10 items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
+            className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
             style={{ borderRadius: 'var(--radius-button)' }}
           >
             <Bookmark className="h-3.5 w-3.5 text-[var(--brand-primary)]" />
@@ -428,7 +542,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-[var(--brand-primary)]">
+                <p className="text-xs font-semibold text-[var(--brand-primary)]">
                   Live Setup Topology
                 </p>
                 <h2 className="font-display text-base font-bold text-[var(--text-primary)]">
@@ -471,13 +585,13 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                     key={zone}
                     className={`border p-3 transition-colors ${
                       zoneUnits > 0
-                        ? 'border-[var(--brand-primary)]/40 bg-[var(--bg-surface-muted)]'
+                        ? 'border-[var(--brand-primary)]/45 bg-[var(--bg-surface)]'
                         : 'border-dashed border-[var(--border-hairline)] bg-transparent opacity-65'
                     }`}
-                    style={{ borderRadius: 'var(--radius-card)' }}
+                    style={{ borderRadius: 'var(--radius-button)' }}
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="text-[11px] font-semibold tracking-wide text-[var(--text-secondary)]">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                         {ZONE_LABELS[zone]}
                       </span>
                       {zoneUnits > 0 && (
@@ -575,13 +689,17 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                           <HardwareVisual
                             swapGroup={product.swapGroup}
                             category={product.category}
-                            className="hidden h-16 w-16 shrink-0 sm:flex"
+                            subcategory={product.subcategory}
+                            name={product.name}
+                            imageUrl={product.imageUrl}
+                            compact
+                            className="hidden aspect-[4/3] w-20 shrink-0 sm:block"
                           />
                         )}
 
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
-                            <span className="font-semibold uppercase tracking-wide text-[var(--brand-primary)]">
+                            <span className="font-semibold text-[var(--brand-primary)]">
                               {slot.roleLabel}
                             </span>
                             <span>· Category Lock: {slot.allowedSwapGroups.join(', ')}</span>
@@ -799,7 +917,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
             className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5"
             style={{ borderRadius: 'var(--radius-card)' }}
           >
-            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--brand-primary)]">
+            <p className="text-xs font-semibold text-[var(--brand-primary)]">
               System Architecture &amp; Buyer Guidance
             </p>
             <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
@@ -842,7 +960,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand-primary)]">
-                <Sparkles className="h-4 w-4" />
+                <Layers className="h-4 w-4" />
                 Tiered Bundle Meter
               </span>
               <div className="flex items-center gap-2">
@@ -1065,24 +1183,32 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                 return (
                   <div
                     key={candidate.sku}
-                    className={`flex items-center justify-between gap-3 border p-3.5 ${
+                    className={`flex items-center justify-between gap-3.5 border p-3.5 transition-colors ${
                       isSelected
                         ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)]'
-                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--brand-primary)]/50'
                     }`}
                     style={{ borderRadius: 'var(--radius-card)' }}
                   >
+                    <HardwareVisual
+                      swapGroup={candidate.swapGroup}
+                      category={candidate.category}
+                      subcategory={candidate.subcategory}
+                      name={candidate.name}
+                      imageUrl={candidate.imageUrl}
+                      compact
+                      className="hidden aspect-[4/3] w-16 shrink-0 sm:block"
+                    />
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                      <div className="flex items-center gap-2 text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
                         <span className="font-semibold text-[var(--text-primary)]">{candidate.brand}</span>
                         <span>· {candidate.subcategory}</span>
-                        <span className="font-mono-num">· {candidate.sku}</span>
                       </div>
                       <h3 className="font-display mt-0.5 text-sm font-bold text-[var(--text-primary)]">
                         {candidate.name}
                       </h3>
                       <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                        {candidate.keySpecs.join(' · ')}
+                        {candidate.keySpecs.slice(0, 3).join(' · ')}
                       </p>
                     </div>
 

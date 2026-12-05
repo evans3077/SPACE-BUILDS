@@ -107,6 +107,69 @@ export function buildValidatedColorScheme(input: {
   };
 }
 
+export function validateBrandColorInputs(input: {
+  primaryHex?: string;
+  accentHex?: string;
+  surfaceTintHex?: string;
+}): { valid: true } | { valid: false; error: string } {
+  const checks: Array<[string, string | undefined]> = [
+    ['Primary CTA hex', input.primaryHex],
+    ['Accent hex', input.accentHex],
+    ['Surface tint hex', input.surfaceTintHex],
+  ];
+  for (const [label, value] of checks) {
+    if (value !== undefined && !isValidHex(value)) {
+      return {
+        valid: false,
+        error: `${label} must be a valid 6-digit hex code (for example #0284C7).`,
+      };
+    }
+  }
+  return { valid: true };
+}
+
+export function signPasswordResetToken(email: string, ttlSeconds = 900): string {
+  const payload = {
+    purpose: 'password_reset',
+    email: email.trim().toLowerCase(),
+    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(encoded)
+    .digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+export function verifyPasswordResetToken(token: string | undefined, expectedEmail: string): boolean {
+  if (!token) return false;
+  const parts = token.split('.');
+  if (parts.length !== 2) return false;
+  const [encoded, sig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(encoded)
+    .digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return false;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as {
+      purpose?: string;
+      email?: string;
+      exp?: number;
+    };
+    if (parsed.purpose !== 'password_reset') return false;
+    if (!parsed.exp || parsed.exp < Math.floor(Date.now() / 1000)) return false;
+    return parsed.email === expectedEmail.trim().toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
 export function sanitizeExternalUrl(rawUrl: string, platform: string): string {
   const trimmed = rawUrl.trim();
   if (!trimmed) return '';

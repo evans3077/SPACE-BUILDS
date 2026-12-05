@@ -7,7 +7,7 @@ import {
   Cpu,
   Pause,
   Play,
-  SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import type {
   CurrencyCode,
@@ -23,9 +23,7 @@ interface HeroSectionProps {
   heroProductsBySku: Record<string, Product>;
   currencies: CurrencyConfig[];
   selectedCurrency: CurrencyCode;
-  onSelectCurrency: (code: CurrencyCode) => void;
   onLaunchBuild: (slug: string) => void;
-  onBrowseShop: () => void;
 }
 
 interface ComputedBuildSummary {
@@ -84,29 +82,18 @@ function computeBuildSnapshot(
   };
 }
 
-function getResponsiveVisibleCount(): number {
-  if (typeof window === 'undefined') return 1;
-  if (window.innerWidth >= 1024) return 3;
-  if (window.innerWidth >= 768) return 2;
-  return 1;
-}
-
 export const HeroSection: React.FC<HeroSectionProps> = ({
   builds,
   heroProductsBySku,
   currencies,
   selectedCurrency,
-  onSelectCurrency,
   onLaunchBuild,
-  onBrowseShop,
 }) => {
   const [selectedSlug, setSelectedSlug] = React.useState<string>(builds[0]?.slug || '');
   const [failedImgs, setFailedImgs] = React.useState<Record<string, boolean>>({});
-  const [expandedBuildSlug, setExpandedBuildSlug] = React.useState<string | null>(null);
+  const [detailsOpenSlug, setDetailsOpenSlug] = React.useState<string | null>(null);
   const [dragOffsetPx, setDragOffsetPx] = React.useState(0);
-  const [visibleCount, setVisibleCount] = React.useState<number>(getResponsiveVisibleCount);
 
-  // Hover, focus, active touch/click interaction, tab visibility, and reduced-motion pause logic
   const [isHovered, setIsHovered] = React.useState(false);
   const [isFocusedWithin, setIsFocusedWithin] = React.useState(false);
   const [isInteracting, setIsInteracting] = React.useState(false);
@@ -143,13 +130,6 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   }, []);
 
   React.useEffect(() => {
-    const onResize = () => setVisibleCount(getResponsiveVisibleCount());
-    onResize();
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
-
-  React.useEffect(() => {
     if (builds.length > 0 && !builds.some((b) => b.slug === selectedSlug)) {
       setSelectedSlug(builds[0].slug);
     }
@@ -180,16 +160,15 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
     isHovered ||
     isFocusedWithin ||
     isInteracting ||
-    Boolean(expandedBuildSlug) ||
+    Boolean(detailsOpenSlug) ||
     isTabHidden ||
     userPaused ||
     reducedMotion ||
     builds.length <= 1;
 
-  // Smooth auto-sliding across primary builds every 6 seconds (within 5–7s), holding steady on hover or active interaction
   React.useEffect(() => {
     if (isAutoPaused || builds.length <= 1) return;
-    const AUTO_SLIDE_INTERVAL_MS = 6000;
+    const AUTO_SLIDE_INTERVAL_MS = 6500;
     const timer = window.setInterval(() => {
       setSelectedSlug((prev) => {
         const idx = builds.findIndex((b) => b.slug === prev);
@@ -202,15 +181,12 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
 
   if (!activeBuild) return null;
 
-  const maxOffset = Math.max(0, builds.length - visibleCount);
-  const trackOffsetIndex = Math.min(activeBuildIndex, maxOffset);
-
   const selectBuildByIndex = (rawIndex: number) => {
     if (builds.length === 0) return;
     markActiveInteraction();
     const targetIdx = ((rawIndex % builds.length) + builds.length) % builds.length;
     if (targetIdx === activeBuildIndex) return;
-    setExpandedBuildSlug(null);
+    setDetailsOpenSlug(null);
     setSelectedSlug(builds[targetIdx].slug);
   };
 
@@ -282,35 +258,21 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
       isActive: true,
     };
 
-  const renderHardwareImage = (key: string, src: string, alt: string, isVisible: boolean) => {
-    if (failedImgs[key] || !src) {
-      return (
-        <div
-          className="flex aspect-[16/9] w-full flex-col items-center justify-center bg-[var(--bg-surface-muted)] p-6 text-center"
-          aria-label={alt}
-        >
-          <Cpu className="h-9 w-9 text-[var(--brand-primary)]" strokeWidth={1.6} />
-          <p className="mt-2 font-display text-sm font-semibold text-[var(--text-primary)]">
-            {alt}
-          </p>
-        </div>
-      );
-    }
-    return (
-      <img
-        src={src}
-        alt={alt}
-        referrerPolicy="no-referrer"
-        loading={isVisible ? 'eager' : 'lazy'}
-        onError={() => setFailedImgs((prev) => ({ ...prev, [key]: true }))}
-        className="aspect-[16/9] w-full object-cover"
-      />
-    );
-  };
+  const inspectedBuild = detailsOpenSlug
+    ? builds.find((b) => b.slug === detailsOpenSlug) || null
+    : null;
+  const inspectedSnapshot = inspectedBuild
+    ? computeBuildSnapshot(inspectedBuild, heroProductsBySku, activeCurrency)
+    : null;
+  const inspectedTiers = inspectedBuild
+    ? inspectedBuild.discountTiers
+        .filter((t) => t.isActive)
+        .sort((a, b) => a.minCompletionPercent - b.minCompletionPercent)
+    : [];
 
   return (
     <section
-      className="relative overflow-hidden border-b border-[var(--border-hero)] bg-[var(--bg-hero)] text-[var(--text-hero)]"
+      className="relative w-full overflow-hidden bg-[var(--bg-hero)] text-[var(--text-hero)]"
       aria-label="Custom Workstation Builds"
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => {
@@ -332,66 +294,169 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
         }
       }}
     >
-      <div className="sb-tech-grid pointer-events-none absolute inset-0" />
+      {/* Full-Bleed Edge-to-Edge Dark Hardware Showcase */}
+      <div
+        className="w-full touch-pan-y overflow-hidden"
+        role="region"
+        aria-roledescription="carousel"
+        aria-label="Featured custom PC builds"
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={resetTouchState}
+      >
+        <div
+          className="sb-slide-track"
+          style={{
+            transform: `translate3d(calc(-${activeBuildIndex * 100}% + ${dragOffsetPx}px), 0, 0)`,
+            transition: dragOffsetPx !== 0 ? 'none' : undefined,
+          }}
+        >
+          {builds.map((build, idx) => {
+            const isCardVisible = idx === activeBuildIndex;
+            const imgSrc =
+              HERO_BUILD_IMAGES[build.heroImageKey] || HERO_BUILD_IMAGES['ai-workforce'];
+            const snap = computeBuildSnapshot(build, heroProductsBySku, activeCurrency);
+            const isDetailsOpen = detailsOpenSlug === build.slug;
 
-      <div className="relative mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-7 lg:px-8">
-        {/* Clean Single-Row Header: Concise Storefront Title + Currency Dropdown + Slider Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs">
-              <span className="font-mono-num font-bold text-[var(--brand-accent)]">
-                0{activeBuildIndex + 1} / 0{builds.length}
-              </span>
-              <span aria-hidden="true" className="text-white/30">
-                ·
-              </span>
-              <span className="truncate font-medium text-[var(--text-hero-muted)]">
-                {activeBuild.name}
-              </span>
-              <span className="hidden text-[11px] text-white/45 sm:inline">
-                · {isAutoPaused ? 'Paused on focus' : 'Auto-sliding'}
-              </span>
-            </div>
-            <h1 className="font-display mt-1 text-lg font-bold tracking-tight text-white sm:text-2xl">
-              Custom PC &amp; Workstation Builds
-            </h1>
+            return (
+              <article
+                key={build.id}
+                aria-hidden={!isCardVisible}
+                className="relative flex min-h-[430px] w-full shrink-0 items-end overflow-hidden bg-[var(--bg-hero)] sm:min-h-[500px] lg:min-h-[560px]"
+              >
+                {failedImgs[build.slug] || !imgSrc ? (
+                  <div
+                    className="absolute inset-0 flex items-center justify-center bg-[var(--bg-hero-card)]"
+                    aria-hidden="true"
+                  >
+                    <Cpu className="h-14 w-14 text-[var(--brand-accent)]/40" strokeWidth={1.4} />
+                  </div>
+                ) : (
+                  <img
+                    src={imgSrc}
+                    alt={`${build.name} custom workstation hardware`}
+                    referrerPolicy="no-referrer"
+                    loading={isCardVisible ? 'eager' : 'lazy'}
+                    onError={() => setFailedImgs((prev) => ({ ...prev, [build.slug]: true }))}
+                    className="absolute inset-0 h-full w-full object-cover object-center"
+                  />
+                )}
+
+                {/* Atmospheric Contrast Scrim */}
+                <div
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#080c14]/95 via-[#080c14]/55 to-[#080c14]/15 sm:bg-gradient-to-r sm:from-[#080c14]/92 sm:via-[#080c14]/55 sm:to-transparent"
+                  aria-hidden="true"
+                />
+
+                {/* Minimal Uncluttered Above-the-Fold Editorial Block */}
+                <div className="relative z-10 mx-auto w-full max-w-7xl px-4 pb-10 pt-20 sm:px-6 sm:pb-14 lg:px-8">
+                  <div className="max-w-xl">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--brand-accent)]">
+                      {build.name} <span aria-hidden="true" className="mx-1.5 text-white/30">·</span>{' '}
+                      <span className="text-slate-300">{build.personaTag}</span>
+                    </p>
+
+                    {isCardVisible ? (
+                      <h1 className="font-display mt-2.5 text-3xl font-bold leading-[1.12] tracking-tight text-white sm:text-4xl lg:text-[2.85rem]">
+                        {build.heroHeadline}
+                      </h1>
+                    ) : (
+                      <p className="font-display mt-2.5 text-3xl font-bold leading-[1.12] tracking-tight text-white sm:text-4xl lg:text-[2.85rem]">
+                        {build.heroHeadline}
+                      </p>
+                    )}
+
+                    <p className="mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                      <span className="font-mono-num text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                        {formatMoney(snap.netBuildTotal, activeCurrency)}
+                      </span>
+                      <span className="text-xs font-medium text-emerald-400 sm:text-sm">
+                        Includes {snap.fullTierPercent}% full-stack savings
+                      </span>
+                    </p>
+
+                    <div className="mt-7 flex flex-wrap items-center gap-5">
+                      <button
+                        type="button"
+                        tabIndex={isCardVisible ? 0 : -1}
+                        onClick={() => onLaunchBuild(build.slug)}
+                        className="inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap px-6 text-sm font-semibold transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98]"
+                        style={{
+                          backgroundColor: 'var(--brand-primary)',
+                          color: 'var(--on-primary)',
+                          borderRadius: 'var(--radius-button)',
+                        }}
+                      >
+                        <span>Configure Build</span>
+                        <ArrowRight className="h-4 w-4 shrink-0" />
+                      </button>
+
+                      <button
+                        type="button"
+                        tabIndex={isCardVisible ? 0 : -1}
+                        onClick={() => {
+                          markActiveInteraction();
+                          setDetailsOpenSlug((prev) => (prev === build.slug ? null : build.slug));
+                        }}
+                        aria-expanded={isDetailsOpen}
+                        aria-controls="hero-build-details"
+                        className="inline-flex h-11 items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-slate-300 transition-colors hover:text-white sm:text-sm"
+                      >
+                        <span>{isDetailsOpen ? 'Hide specs' : 'Specs & parts'}</span>
+                        <ChevronDown
+                          className={`h-4 w-4 shrink-0 text-slate-400 transition-transform duration-200 ${
+                            isDetailsOpen ? 'rotate-180 text-[var(--brand-accent)]' : ''
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Ultra-Clean Borderless Switcher Rail (Zero Boxed Buttons or Currency Clutter) */}
+      <div className="border-t border-white/10 bg-[#080c14]">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-6 px-4 sm:px-6 lg:px-8">
+          <div
+            className="-mx-4 flex flex-1 items-center gap-6 overflow-x-auto px-4 sm:mx-0 sm:px-0"
+            role="tablist"
+            aria-label="Select featured custom build"
+          >
+            {builds.map((build, idx) => {
+              const isSelected = build.slug === activeBuild.slug;
+              return (
+                <button
+                  key={build.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => selectBuildByIndex(idx)}
+                  className={`relative shrink-0 whitespace-nowrap border-b-2 py-3.5 text-xs font-medium transition-colors sm:text-sm ${
+                    isSelected
+                      ? 'border-[var(--brand-primary)] font-semibold text-white'
+                      : 'border-transparent text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {build.name}
+                </button>
+              );
+            })}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onBrowseShop}
-              className="mr-1.5 hidden text-xs font-semibold text-[var(--text-hero-muted)] underline-offset-4 transition-colors hover:text-white hover:underline sm:inline-block"
-            >
-              Standalone Parts
-            </button>
-
-            <label htmlFor="hero-currency-select" className="sr-only">
-              Select display currency
-            </label>
-            <select
-              id="hero-currency-select"
-              value={activeCurrency.code}
-              onChange={(e) => {
-                markActiveInteraction();
-                onSelectCurrency(e.target.value as CurrencyCode);
-              }}
-              className="font-mono-num h-8 cursor-pointer border border-white/15 bg-slate-950/90 px-2 text-xs font-semibold text-white outline-none transition-colors hover:border-[var(--brand-accent)] focus:border-[var(--brand-primary)]"
-              style={{ borderRadius: 'var(--radius-button)' }}
-              aria-label="Active currency"
-            >
-              {currencyOptions.map((cur) => (
-                <option key={cur.code} value={cur.code} className="bg-slate-900 text-white">
-                  {cur.code} ({cur.symbol.trim()})
-                </option>
-              ))}
-            </select>
+          <div className="flex shrink-0 items-center gap-1 py-2">
+            <span className="font-mono-num mr-2 hidden text-[11px] tracking-wider text-slate-500 sm:inline">
+              0{activeBuildIndex + 1} / 0{builds.length}
+            </span>
 
             <button
               type="button"
               onClick={() => setUserPaused((p) => !p)}
-              className="inline-flex h-8 w-8 items-center justify-center border border-white/15 bg-white/5 text-[var(--text-hero)] transition-colors hover:border-white/35 hover:bg-white/10 active:scale-95"
-              style={{ borderRadius: 'var(--radius-button)' }}
+              className="inline-flex h-8 w-8 items-center justify-center text-slate-400 transition-colors hover:text-white active:scale-95"
               aria-label={userPaused ? 'Resume auto-sliding builds' : 'Pause auto-sliding builds'}
               aria-pressed={userPaused}
             >
@@ -400,8 +465,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             <button
               type="button"
               onClick={() => selectBuildByIndex(activeBuildIndex - 1)}
-              className="inline-flex h-8 w-8 items-center justify-center border border-white/15 bg-white/5 text-[var(--text-hero)] transition-colors hover:border-white/35 hover:bg-white/10 active:scale-95"
-              style={{ borderRadius: 'var(--radius-button)' }}
+              className="inline-flex h-8 w-8 items-center justify-center text-slate-400 transition-colors hover:text-white active:scale-95"
               aria-label="Previous workstation build"
             >
               <ChevronLeft className="h-4 w-4" />
@@ -409,238 +473,133 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             <button
               type="button"
               onClick={() => selectBuildByIndex(activeBuildIndex + 1)}
-              className="inline-flex h-8 w-8 items-center justify-center border border-white/15 bg-white/5 text-[var(--text-hero)] transition-colors hover:border-white/35 hover:bg-white/10 active:scale-95"
-              style={{ borderRadius: 'var(--radius-button)' }}
+              className="inline-flex h-8 w-8 items-center justify-center text-slate-400 transition-colors hover:text-white active:scale-95"
               aria-label="Next workstation build"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
         </div>
+      </div>
 
-        {/* Single Horizontal Build Card Slider (1-col Mobile Swipe, 2-col Tablet, 3-col Desktop) */}
+      {/* On-Demand Build Overview, Specs & Parts Inspector */}
+      {inspectedBuild && inspectedSnapshot && (
         <div
-          className="touch-pan-y overflow-hidden"
-          role="region"
-          aria-roledescription="carousel"
-          aria-label="Featured custom PC builds"
-          onTouchStart={handleTouchStart}
-          onTouchMove={handleTouchMove}
-          onTouchEnd={handleTouchEnd}
-          onTouchCancel={resetTouchState}
+          id="hero-build-details"
+          className="sb-panel-reveal border-t border-white/10 bg-[#0b101b]"
         >
-          <div className="-mx-2">
-            <div
-              className="sb-slide-track items-start"
-              style={{
-                transform: `translate3d(calc(-${(trackOffsetIndex * 100) / visibleCount}% + ${dragOffsetPx}px), 0, 0)`,
-                transition: dragOffsetPx !== 0 ? 'none' : undefined,
-              }}
-            >
-              {builds.map((build, idx) => {
-                const isSelected = build.slug === activeBuild.slug;
-                const isCardVisible =
-                  idx >= trackOffsetIndex && idx < trackOffsetIndex + visibleCount;
-                const stepNum = `0${idx + 1}`;
-                const imgSrc =
-                  HERO_BUILD_IMAGES[build.heroImageKey] || HERO_BUILD_IMAGES['ai-workforce'];
-                const snap = computeBuildSnapshot(build, heroProductsBySku, activeCurrency);
-                const activeTiers = build.discountTiers
-                  .filter((t) => t.isActive)
-                  .sort((a, b) => a.minCompletionPercent - b.minCompletionPercent);
-                const isDrawerOpen = expandedBuildSlug === build.slug;
-                const drawerId = `hero-items-drawer-${build.slug}`;
+          <div className="mx-auto max-w-7xl px-4 py-7 sm:px-6 lg:px-8">
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/10 pb-5">
+              <div className="max-w-2xl">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-accent)]">
+                  {inspectedBuild.name} · Included Hardware Stack
+                </p>
+                <p className="mt-1.5 text-sm leading-relaxed text-slate-200">
+                  {inspectedBuild.heroSubcopy}
+                </p>
+                <p className="mt-2 text-xs text-slate-400">
+                  {inspectedBuild.highlightSpecs.join(' · ')}
+                </p>
+              </div>
 
-                return (
-                  <div
-                    key={build.id}
-                    aria-hidden={!isCardVisible}
-                    className="w-full shrink-0 px-2 md:w-1/2 lg:w-1/3"
+              <div className="flex shrink-0 items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => onLaunchBuild(inspectedBuild.slug)}
+                  className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap px-4 text-xs font-semibold"
+                  style={{
+                    backgroundColor: 'var(--brand-primary)',
+                    color: 'var(--on-primary)',
+                    borderRadius: 'var(--radius-button)',
+                  }}
+                >
+                  Open in Configurator
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDetailsOpenSlug(null)}
+                  className="inline-flex h-9 w-9 items-center justify-center text-slate-400 transition-colors hover:text-white"
+                  aria-label="Close specs and parts"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-12">
+              <ul className="divide-y divide-white/10 lg:col-span-8">
+                {inspectedSnapshot.slotRows.map(({ slot, product, prices }) => (
+                  <li
+                    key={slot.id}
+                    className="flex items-center justify-between gap-4 py-2.5 text-xs"
                   >
-                    <article
-                      onClick={() => {
-                        markActiveInteraction();
-                        setSelectedSlug(build.slug);
-                      }}
-                      className={`sb-card-hover flex h-full flex-col overflow-hidden border bg-slate-900/90 text-white ${
-                        isSelected
-                          ? 'border-[var(--brand-primary)] ring-1 ring-[var(--brand-primary)]/40'
-                          : 'border-[var(--border-hero)] hover:border-white/25'
-                      }`}
-                      style={{ borderRadius: 'var(--radius-card)' }}
-                    >
-                      {/* Hardware Visual */}
-                      <div className="relative overflow-hidden bg-slate-950">
-                        {renderHardwareImage(
-                          build.slug,
-                          imgSrc,
-                          `${build.name} workstation hardware`,
-                          isCardVisible
-                        )}
-                        <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-transparent px-3.5 pb-2 pt-7">
-                          <p className="font-mono-num text-[11px] font-semibold tracking-wide text-[var(--brand-accent)]">
-                            {stepNum} · {build.personaTag} · {build.slots.length} slots
-                          </p>
-                        </div>
+                    <div className="min-w-0">
+                      <span className="text-[11px] font-medium text-slate-400">
+                        {slot.roleLabel}
+                        {slot.allowMultiUnit ? ' · Multi-unit ready' : ''}
+                      </span>
+                      <p className="truncate font-semibold text-white">
+                        {product ? product.name : slot.defaultSku}
+                      </p>
+                    </div>
+                    <span className="font-mono-num shrink-0 font-semibold text-slate-200">
+                      {prices ? formatMoney(prices.effective, activeCurrency) : '—'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+
+              <div className="flex flex-col justify-between gap-4 border-t border-white/10 pt-5 lg:col-span-4 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Bundle Tier Milestones
+                  </p>
+                  <div className="mt-3 grid grid-cols-2 gap-2.5 text-xs">
+                    {inspectedTiers.map((tier) => (
+                      <div
+                        key={tier.id}
+                        className="border border-white/10 bg-white/[0.02] px-3 py-2"
+                        style={{ borderRadius: 'var(--radius-button)' }}
+                      >
+                        <span className="block font-mono-num text-[11px] text-slate-400">
+                          {tier.minCompletionPercent}%+ stack
+                        </span>
+                        <span className="font-mono-num font-bold text-emerald-400">
+                          -{tier.discountPercent}% off
+                        </span>
                       </div>
-
-                      {/* Compact High-Legibility Build Summary & CTA */}
-                      <div className="flex flex-1 flex-col justify-between p-4">
-                        <div>
-                          <div className="flex items-start justify-between gap-2.5">
-                            <div className="min-w-0">
-                              <h2 className="font-display truncate text-base font-bold tracking-tight text-white sm:text-lg">
-                                {build.name}
-                              </h2>
-                              <p className="mt-0.5 line-clamp-1 text-xs text-[var(--text-hero-muted)]">
-                                {build.highlightSpecs.slice(0, 2).join(' · ')}
-                              </p>
-                            </div>
-
-                            <div className="shrink-0 text-right">
-                              <span className="block text-[10px] text-[var(--text-hero-muted)]">
-                                Total ({activeCurrency.code})
-                              </span>
-                              <span className="font-mono-num text-lg font-bold text-white">
-                                {formatMoney(snap.netBuildTotal, activeCurrency)}
-                              </span>
-                            </div>
-                          </div>
-
-                          <p className="mt-2 truncate text-xs leading-snug">
-                            <span className="font-semibold text-emerald-400">
-                              {snap.fullTierPercent}% tier savings (-
-                              {formatMoney(snap.buildTierDiscount, activeCurrency)})
-                            </span>
-                            {snap.storefrontSaleSavings > 0 && (
-                              <span className="font-medium text-amber-400">
-                                {' '}
-                                · Sale -{formatMoney(snap.storefrontSaleSavings, activeCurrency)}
-                              </span>
-                            )}
-                          </p>
-                        </div>
-
-                        <div className="mt-3.5">
-                          <button
-                            type="button"
-                            tabIndex={isCardVisible ? 0 : -1}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onLaunchBuild(build.slug);
-                            }}
-                            className="inline-flex h-10 min-h-[42px] w-full items-center justify-center gap-2 whitespace-nowrap px-4 text-sm font-semibold shadow-sm transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98]"
-                            style={{
-                              backgroundColor: 'var(--brand-primary)',
-                              color: 'var(--on-primary)',
-                              borderRadius: 'var(--radius-button)',
-                            }}
-                          >
-                            <SlidersHorizontal className="h-4 w-4 shrink-0" />
-                            <span>Configure {build.name}</span>
-                            <ArrowRight className="h-4 w-4 shrink-0" />
-                          </button>
-
-                          <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-white/10 pt-2 text-xs">
-                            <button
-                              type="button"
-                              tabIndex={isCardVisible ? 0 : -1}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                markActiveInteraction();
-                                setSelectedSlug(build.slug);
-                                setExpandedBuildSlug((prev) =>
-                                  prev === build.slug ? null : build.slug
-                                );
-                              }}
-                              aria-expanded={isDrawerOpen}
-                              aria-controls={drawerId}
-                              className="inline-flex min-h-[30px] items-center gap-1.5 font-semibold text-[var(--text-hero)] transition-colors hover:text-[var(--brand-accent)]"
-                            >
-                              <span>
-                                {isDrawerOpen
-                                  ? 'Hide items & tiers'
-                                  : `View ${snap.slotRows.length} items & tiers`}
-                              </span>
-                              <ChevronDown
-                                className={`h-3.5 w-3.5 shrink-0 text-[var(--brand-accent)] transition-transform duration-200 ${
-                                  isDrawerOpen ? 'rotate-180' : ''
-                                }`}
-                              />
-                            </button>
-
-                            <button
-                              type="button"
-                              tabIndex={isCardVisible ? 0 : -1}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onBrowseShop();
-                              }}
-                              className="min-h-[30px] shrink-0 font-semibold text-[var(--text-hero-muted)] underline-offset-4 transition-colors hover:text-white hover:underline sm:hidden"
-                            >
-                              Parts
-                            </button>
-                          </div>
-
-                          {/* Collapsible Build Items & Tier Breakdown Drawer */}
-                          <div
-                            id={drawerId}
-                            className="sb-accordion-grid"
-                            data-open={isDrawerOpen ? 'true' : 'false'}
-                          >
-                            <div className="sb-accordion-inner">
-                              <div className="mt-2 space-y-2 border-t border-white/10 pt-2 text-xs">
-                                <ul className="max-h-44 divide-y divide-white/10 overflow-y-auto pr-1">
-                                  {snap.slotRows.map(({ slot, product, prices }) => (
-                                    <li
-                                      key={slot.id}
-                                      className="flex items-center justify-between gap-3 py-1.5"
-                                    >
-                                      <div className="min-w-0 flex-1">
-                                        <p className="truncate text-[11px] text-[var(--text-hero-muted)]">
-                                          {slot.roleLabel}
-                                          {slot.allowMultiUnit ? ' · ×2/×3 ready' : ''}
-                                        </p>
-                                        <p className="truncate font-medium text-white">
-                                          {product ? product.name : slot.defaultSku}
-                                        </p>
-                                      </div>
-                                      <span className="font-mono-num shrink-0 font-semibold">
-                                        {prices ? formatMoney(prices.effective, activeCurrency) : '—'}
-                                      </span>
-                                    </li>
-                                  ))}
-                                </ul>
-
-                                <div className="grid grid-cols-4 gap-1.5 border-t border-white/10 pt-2 text-center text-[11px]">
-                                  {activeTiers.map((tier) => (
-                                    <div
-                                      key={tier.id}
-                                      className="bg-white/5 px-1 py-1"
-                                      style={{ borderRadius: 'var(--radius-button)' }}
-                                    >
-                                      <span className="block font-mono-num text-[var(--text-hero-muted)]">
-                                        {tier.minCompletionPercent}%
-                                      </span>
-                                      <span className="font-mono-num font-bold text-emerald-400">
-                                        -{tier.discountPercent}%
-                                      </span>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </article>
+                    ))}
                   </div>
-                );
-              })}
+                </div>
+
+                <div className="space-y-1.5 border-t border-white/10 pt-4 text-xs">
+                  {inspectedSnapshot.storefrontSaleSavings > 0 && (
+                    <div className="flex items-center justify-between text-amber-300">
+                      <span>Storefront sale savings</span>
+                      <span className="font-mono-num font-semibold">
+                        -{formatMoney(inspectedSnapshot.storefrontSaleSavings, activeCurrency)}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between text-emerald-400">
+                    <span>Full-stack tier discount ({inspectedSnapshot.fullTierPercent}%)</span>
+                    <span className="font-mono-num font-semibold">
+                      -{formatMoney(inspectedSnapshot.buildTierDiscount, activeCurrency)}
+                    </span>
+                  </div>
+                  <div className="flex items-baseline justify-between pt-1.5 text-white">
+                    <span className="text-slate-400">Net full-stack total</span>
+                    <span className="font-mono-num text-base font-bold">
+                      {formatMoney(inspectedSnapshot.netBuildTotal, activeCurrency)}
+                    </span>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      )}
     </section>
   );
 };
