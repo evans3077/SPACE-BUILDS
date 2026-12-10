@@ -2,19 +2,27 @@ import React from 'react';
 import {
   ArrowRight,
   Bookmark,
+  Briefcase,
   Check,
   Copy,
+  Cpu,
+  Gamepad2,
   Gift,
   KeyRound,
   LogOut,
   Package,
+  Palette,
   Share2,
+  Smartphone,
+  Terminal,
   Trash2,
   TrendingUp,
   UserCheck,
+  Video,
 } from 'lucide-react';
 import type {
   CurrencyConfig,
+  CustomBuild,
   CustomerPromotion,
   Order,
   PublicCustomer,
@@ -24,6 +32,32 @@ import type {
 } from '../types';
 import { apiRequest } from '../lib/api';
 import { formatMoney } from '../lib/currency';
+import {
+  getPersonaProfile,
+  getPersonaSurfaceStyle,
+  type PersonaIconKey,
+} from '../lib/personaProfiles';
+
+function renderAccountPersonaIcon(iconKey: PersonaIconKey, className = 'h-3.5 w-3.5') {
+  switch (iconKey) {
+    case 'brain-circuit':
+      return <Cpu className={className} />;
+    case 'terminal':
+      return <Terminal className={className} />;
+    case 'briefcase':
+      return <Briefcase className={className} />;
+    case 'gamepad':
+      return <Gamepad2 className={className} />;
+    case 'palette':
+      return <Palette className={className} />;
+    case 'video':
+      return <Video className={className} />;
+    case 'smartphone':
+      return <Smartphone className={className} />;
+    default:
+      return <Cpu className={className} />;
+  }
+}
 
 export type CustomerAuthMode = 'login' | 'register' | 'reset';
 
@@ -31,11 +65,13 @@ interface CustomerPortalViewProps {
   customerToken: string | null;
   customer: PublicCustomer | null;
   currency: CurrencyConfig;
+  allBuilds?: CustomBuild[];
   initialMode?: CustomerAuthMode;
   onAuthSuccess: (token: string, customer: PublicCustomer) => void;
   onLogout: () => void;
   onResumeSavedBuild: (saved: SavedBuild) => void;
   onTrackOrder: (orderNumber: string) => void;
+  onBrowseBuilds?: () => void;
 }
 
 interface AccountOverviewPayload {
@@ -57,11 +93,13 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
   customerToken,
   customer,
   currency,
+  allBuilds = [],
   initialMode = 'login',
   onAuthSuccess,
   onLogout,
   onResumeSavedBuild,
   onTrackOrder,
+  onBrowseBuilds,
 }) => {
   const [mode, setMode] = React.useState<CustomerAuthMode>(initialMode);
   const [email, setEmail] = React.useState('');
@@ -82,6 +120,8 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
   const [overview, setOverview] = React.useState<AccountOverviewPayload | null>(null);
   const [activeTab, setActiveTab] = React.useState<'orders' | 'builds' | 'promos' | 'referrals'>('orders');
   const [copiedRef, setCopiedRef] = React.useState(false);
+  const [copiedBuildId, setCopiedBuildId] = React.useState<string | null>(null);
+  const [copiedPromoCode, setCopiedPromoCode] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     setMode(initialMode);
@@ -515,38 +555,84 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
           {activeTab === 'orders' && (
             <div className="space-y-3">
               {overview.orders.length === 0 ? (
-                <p className="text-sm text-[var(--text-secondary)]">No orders placed yet.</p>
+                <div
+                  className="border border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 text-center"
+                  style={{ borderRadius: 'var(--radius-card)' }}
+                >
+                  <p className="text-sm font-medium text-[var(--text-primary)]">No orders placed yet.</p>
+                  {onBrowseBuilds && (
+                    <button
+                      type="button"
+                      onClick={onBrowseBuilds}
+                      className="mt-3 inline-flex h-9 items-center gap-1.5 px-4 text-xs font-semibold"
+                      style={{
+                        backgroundColor: 'var(--brand-primary)',
+                        color: 'var(--on-primary)',
+                        borderRadius: 'var(--radius-button)',
+                      }}
+                    >
+                      Explore 6 Curated Builds
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
               ) : (
-                overview.orders.map((order) => (
-                  <div
-                    key={order.orderNumber}
-                    className="flex flex-wrap items-center justify-between gap-4 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4"
-                    style={{ borderRadius: 'var(--radius-card)' }}
-                  >
-                    <div>
-                      <p className="font-mono-num text-sm font-bold text-[var(--text-primary)]">
-                        {order.orderNumber} · {order.status}
-                      </p>
-                      <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                        {order.itemsSummary.length} line items · Placed {new Date(order.createdAt).toLocaleDateString()}
-                      </p>
+                overview.orders.map((order) => {
+                  const totalSavings =
+                    (order.buildTierDiscountDisplay || 0) + (order.storefrontSaleSavingsDisplay || 0);
+                  const previewItems = order.itemsSummary.slice(0, 3);
+                  const extraCount = Math.max(0, order.itemsSummary.length - previewItems.length);
+                  return (
+                    <div
+                      key={order.orderNumber}
+                      className="flex flex-col justify-between gap-4 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:flex-row sm:items-center"
+                      style={{ borderRadius: 'var(--radius-card)' }}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-mono-num text-sm font-bold text-[var(--text-primary)]">
+                            {order.orderNumber}
+                          </p>
+                          <span
+                            className="border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-primary)]"
+                            style={{ borderRadius: 'var(--radius-button)' }}
+                          >
+                            {order.status}
+                          </span>
+                          {totalSavings > 0 && (
+                            <span className="text-[11px] font-semibold text-emerald-600">
+                              Saved {order.currencyCode} {totalSavings.toLocaleString()}
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                          {order.itemsSummary.length} line items · Placed{' '}
+                          {new Date(order.createdAt).toLocaleDateString()}
+                        </p>
+                        {previewItems.length > 0 && (
+                          <p className="mt-1.5 truncate text-xs text-[var(--text-primary)]">
+                            {previewItems.map((item) => `${item.qty}× ${item.name}`).join(' · ')}
+                            {extraCount > 0 ? ` · +${extraCount} more` : ''}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center justify-between gap-4 sm:justify-end">
+                        <span className="font-mono-num text-base font-bold text-[var(--text-primary)]">
+                          {order.currencyCode} {order.grandTotalDisplay.toLocaleString()}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onTrackOrder(order.orderNumber)}
+                          className="inline-flex h-9 items-center gap-1 border border-[var(--border-hairline)] px-3 text-xs font-semibold hover:border-[var(--brand-primary)]"
+                          style={{ borderRadius: 'var(--radius-button)' }}
+                        >
+                          Track Milestones
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-4">
-                      <span className="font-mono-num text-base font-bold text-[var(--text-primary)]">
-                        {order.currencyCode} {order.grandTotalDisplay.toLocaleString()}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onTrackOrder(order.orderNumber)}
-                        className="inline-flex h-9 items-center gap-1 border border-[var(--border-hairline)] px-3 text-xs font-semibold hover:border-[var(--brand-primary)]"
-                        style={{ borderRadius: 'var(--radius-button)' }}
-                      >
-                        Track Milestones
-                        <ArrowRight className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           )}
@@ -554,53 +640,132 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
           {activeTab === 'builds' && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {overview.savedBuilds.length === 0 ? (
-                <p className="text-sm text-[var(--text-secondary)]">
-                  No saved builds yet. Open any build configurator and click Save Build.
-                </p>
+                <div
+                  className="col-span-full border border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 text-center"
+                  style={{ borderRadius: 'var(--radius-card)' }}
+                >
+                  <p className="text-sm font-medium text-[var(--text-primary)]">
+                    No saved builds yet. Open any configurator and click Save Build to keep custom hardware stacks here.
+                  </p>
+                  {onBrowseBuilds && (
+                    <button
+                      type="button"
+                      onClick={onBrowseBuilds}
+                      className="mt-3 inline-flex h-9 items-center gap-1.5 px-4 text-xs font-semibold"
+                      style={{
+                        backgroundColor: 'var(--brand-primary)',
+                        color: 'var(--on-primary)',
+                        borderRadius: 'var(--radius-button)',
+                      }}
+                    >
+                      Explore 6 Curated Builds
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
               ) : (
-                overview.savedBuilds.map((sb) => (
-                  <div
-                    key={sb.id}
-                    className="flex flex-col justify-between border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4"
-                    style={{ borderRadius: 'var(--radius-card)' }}
-                  >
-                    <div>
-                      <p className="text-xs font-semibold text-[var(--brand-primary)]">
-                        {sb.buildSlug}
-                      </p>
-                      <h2 className="font-display mt-1 text-base font-bold text-[var(--text-primary)]">
-                        {sb.customName}
-                      </h2>
-                      <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                        {sb.items.filter((i) => i.included).length} configured slots · {sb.extraSkus.length} extra items
-                      </p>
+                overview.savedBuilds.map((sb) => {
+                  const matchedBuild = allBuilds.find((b) => b.slug === sb.buildSlug);
+                  const persona = getPersonaProfile(sb.buildSlug, matchedBuild?.name);
+                  const surface = getPersonaSurfaceStyle(sb.buildSlug, matchedBuild?.name);
+                  const includedItems = sb.items.filter((i) => i.included);
+                  const shareBuildUrl = `${window.location.origin}/builds/${encodeURIComponent(
+                    sb.buildSlug
+                  )}?saved=${encodeURIComponent(sb.shareToken)}`;
+                  const slotPreview = includedItems
+                    .slice(0, 3)
+                    .map((item) => {
+                      const slotMeta = matchedBuild?.slots.find((s) => s.id === item.slotId);
+                      return `${slotMeta ? slotMeta.roleLabel : item.sku}${item.qty > 1 ? ` ×${item.qty}` : ''}`;
+                    });
+
+                  return (
+                    <div
+                      key={sb.id}
+                      className="flex flex-col justify-between border border-[var(--border-hairline)] border-t-4 bg-[var(--bg-surface)] p-4"
+                      style={{
+                        borderRadius: 'var(--radius-card)',
+                        borderTopColor: surface.accentColor,
+                      }}
+                    >
+                      <div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span
+                            className="inline-flex items-center gap-1.5 border px-2 py-0.5 text-[11px] font-semibold"
+                            style={{
+                              backgroundColor: surface.tintBg,
+                              borderColor: surface.borderTint,
+                              color: surface.inkColor,
+                              borderRadius: 'var(--radius-button)',
+                            }}
+                          >
+                            {renderAccountPersonaIcon(persona.iconKey, 'h-3 w-3 shrink-0')}
+                            <span>{matchedBuild?.name || sb.buildSlug}</span>
+                          </span>
+                          <span className="text-[11px] text-[var(--text-secondary)]">
+                            Saved {new Date(sb.updatedAt).toLocaleDateString()}
+                          </span>
+                        </div>
+
+                        <h2 className="font-display mt-2 text-base font-bold text-[var(--text-primary)]">
+                          {sb.customName}
+                        </h2>
+                        <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                          {includedItems.length} configured slots · {sb.extraSkus.length} extra items
+                        </p>
+                        {slotPreview.length > 0 && (
+                          <p className="mt-1.5 truncate text-[11px] text-[var(--text-secondary)]">
+                            Includes: {slotPreview.join(' · ')}
+                            {includedItems.length > 3 ? ` · +${includedItems.length - 3} slots` : ''}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="mt-4 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onResumeSavedBuild(sb)}
+                          className="inline-flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap px-3 text-xs font-semibold sm:w-auto sm:flex-1"
+                          style={{
+                            backgroundColor: 'var(--brand-primary)',
+                            color: 'var(--on-primary)',
+                            borderRadius: 'var(--radius-button)',
+                          }}
+                        >
+                          Resume in Configurator
+                          <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(shareBuildUrl).catch(() => {});
+                            setCopiedBuildId(sb.id);
+                            window.setTimeout(() => setCopiedBuildId(null), 2000);
+                          }}
+                          className="inline-flex h-9 flex-1 items-center justify-center gap-1 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)] sm:flex-none"
+                          style={{ borderRadius: 'var(--radius-button)' }}
+                          aria-label={`Copy share link for ${sb.customName}`}
+                        >
+                          {copiedBuildId === sb.id ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-600" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                          <span>{copiedBuildId === sb.id ? 'Copied' : 'Share Link'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteSavedBuild(sb.id)}
+                          aria-label={`Delete saved build ${sb.customName}`}
+                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-red-500 hover:text-red-600"
+                          style={{ borderRadius: 'var(--radius-button)' }}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
-                    <div className="mt-4 flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => onResumeSavedBuild(sb)}
-                        className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 text-xs font-semibold"
-                        style={{
-                          backgroundColor: 'var(--brand-primary)',
-                          color: 'var(--on-primary)',
-                          borderRadius: 'var(--radius-button)',
-                        }}
-                      >
-                        Resume in Configurator
-                        <ArrowRight className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteSavedBuild(sb.id)}
-                        aria-label={`Delete saved build ${sb.customName}`}
-                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-red-500 hover:text-red-600"
-                        style={{ borderRadius: 'var(--radius-button)' }}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           )}
@@ -610,17 +775,41 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               {overview.promotions.map((promo) => (
                 <div
                   key={promo.code}
-                  className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5"
+                  className="flex flex-col justify-between border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5"
                   style={{ borderRadius: 'var(--radius-card)' }}
                 >
-                  <p className="font-mono-num text-sm font-bold text-[var(--brand-primary)]">
-                    CODE: {promo.code}
-                  </p>
-                  <h2 className="font-display mt-1 text-base font-bold text-[var(--text-primary)]">
-                    {promo.title} ({promo.discountPercent}% Off)
-                  </h2>
-                  <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                    Min spend: ${promo.minSpendUsd} USD · Valid through {promo.expiresAt}
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-mono-num text-sm font-bold text-[var(--brand-primary)]">
+                        CODE: {promo.code}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(promo.code).catch(() => {});
+                          setCopiedPromoCode(promo.code);
+                          window.setTimeout(() => setCopiedPromoCode(null), 2000);
+                        }}
+                        className="inline-flex h-7 items-center gap-1 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2.5 text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
+                        style={{ borderRadius: 'var(--radius-button)' }}
+                      >
+                        {copiedPromoCode === promo.code ? (
+                          <Check className="h-3 w-3 text-emerald-600" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                        <span>{copiedPromoCode === promo.code ? 'Copied' : 'Copy Code'}</span>
+                      </button>
+                    </div>
+                    <h2 className="font-display mt-1.5 text-base font-bold text-[var(--text-primary)]">
+                      {promo.title} ({promo.discountPercent}% Off)
+                    </h2>
+                    <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                      Min spend: ${promo.minSpendUsd} USD · Valid through {promo.expiresAt}
+                    </p>
+                  </div>
+                  <p className="mt-3 border-t border-[var(--border-hairline)] pt-2.5 text-[11px] text-[var(--text-secondary)]">
+                    Enter this code inside your Shopping Bag drawer at checkout.
                   </p>
                 </div>
               ))}

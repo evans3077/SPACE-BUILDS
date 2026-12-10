@@ -36,9 +36,14 @@ export const SecondaryEcosystemSection: React.FC<SecondaryEcosystemSectionProps>
             </div>
 
             <div className="max-w-xl">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-primary)]">
-                Companion Bundle · {build.slots.length} Slots
-              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-primary)]">
+                  Companion Bundle · {build.slots.length} Slots
+                </p>
+                <span className="text-[11px] font-semibold text-emerald-600">
+                  · Save up to 10% · 3-Year Warranty
+                </span>
+              </div>
               <h2 className="font-display mt-1 text-lg font-bold tracking-tight text-[var(--text-primary)] sm:text-xl">
                 {build.name}
               </h2>

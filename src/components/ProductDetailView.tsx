@@ -1,44 +1,57 @@
 import React from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   Check,
   ChevronDown,
   ChevronUp,
   Copy,
   Layers,
   Plus,
+  RotateCcw,
+  ShieldCheck,
   SlidersHorizontal,
+  Truck,
 } from 'lucide-react';
-import type { CurrencyConfig, Product } from '../types';
+import type { CurrencyConfig, CustomBuild, Product } from '../types';
 import { apiRequest } from '../lib/api';
+import { resolveProductBuilds } from '../lib/buildBridge';
 import { formatMoney, getDisplayProductPrices } from '../lib/currency';
+import { getPersonaProfile, STOREFRONT_TRUST_STANDARD } from '../lib/personaProfiles';
 import { buildTechnicalSpecBreakdown } from '../lib/productSpecs';
 import { trackEcommerceEvent } from './ClientSeoAndAnalytics';
 import { HardwareVisual } from './HardwareVisual';
 
 interface ProductDetailViewProps {
   slug: string;
+  allBuilds?: CustomBuild[];
   currency: CurrencyConfig;
   onBackToShop: () => void;
   onOpenProduct: (slug: string) => void;
   onAddStandaloneItem: (product: Product) => void;
   onLaunchBuildByName: (buildName: string) => void;
+  onLoadProductIntoBuild?: (buildSlug: string, productSku: string) => void;
+  onOpenPolicy?: (slug: string) => void;
   onProductLoaded?: (product: Product) => void;
 }
 
 export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   slug,
+  allBuilds = [],
   currency,
   onBackToShop,
   onOpenProduct,
   onAddStandaloneItem,
   onLaunchBuildByName,
+  onLoadProductIntoBuild,
+  onOpenPolicy,
   onProductLoaded,
 }) => {
   const [product, setProduct] = React.useState<Product | null>(null);
   const [relatedProducts, setRelatedProducts] = React.useState<Product[]>([]);
   const [openSpecGroups, setOpenSpecGroups] = React.useState<Record<string, boolean>>({});
   const [copiedSpecs, setCopiedSpecs] = React.useState(false);
+  const [selectedBuildSlug, setSelectedBuildSlug] = React.useState('');
   const [openFaqIdx, setOpenFaqIdx] = React.useState<number | null>(0);
   const [error, setError] = React.useState('');
   const specsSectionRef = React.useRef<HTMLElement | null>(null);
@@ -74,6 +87,17 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
     };
   }, [slug, onProductLoaded]);
 
+  const buildMatches = React.useMemo(
+    () => (product ? resolveProductBuilds(product, allBuilds) : []),
+    [product, allBuilds]
+  );
+
+  React.useEffect(() => {
+    if (buildMatches.length > 0 && !buildMatches.some((m) => m.build.slug === selectedBuildSlug)) {
+      setSelectedBuildSlug(buildMatches[0].build.slug);
+    }
+  }, [buildMatches, selectedBuildSlug]);
+
   if (error) {
     return (
       <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8">
@@ -103,6 +127,8 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   const allSpecGroupsExpanded =
     breakdown.groups.length > 0 && breakdown.groups.every((group) => Boolean(openSpecGroups[group.id]));
   const expandedCount = breakdown.groups.filter((group) => Boolean(openSpecGroups[group.id])).length;
+  const targetBuildSlug = selectedBuildSlug || buildMatches[0]?.build.slug || '';
+  const targetBuildMatch = buildMatches.find((m) => m.build.slug === targetBuildSlug) || buildMatches[0];
 
   const toggleSpecGroup = (groupId: string) => {
     setOpenSpecGroups((prev) => ({
@@ -243,36 +269,200 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             </dl>
           </div>
 
-          {/* Primary Contiguous Actions */}
-          <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
-            <button
-              type="button"
-              onClick={() => onAddStandaloneItem(product)}
-              className="inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap px-6 text-sm font-semibold transition-transform active:scale-[0.98]"
-              style={{
-                backgroundColor: 'var(--brand-primary)',
-                color: 'var(--on-primary)',
-                borderRadius: 'var(--radius-button)',
-              }}
-            >
-              <Plus className="h-4 w-4 shrink-0" />
-              <span>Add to Bag</span>
-            </button>
-
-            {product.builds.length > 0 && (
+          {/* Primary Contiguous Actions + Build Bridge Selector */}
+          <div className="mt-7 space-y-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
               <button
                 type="button"
-                onClick={() => onLaunchBuildByName(product.builds[0])}
-                className="inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-5 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)]"
-                style={{ borderRadius: 'var(--radius-button)' }}
+                onClick={() => onAddStandaloneItem(product)}
+                className="inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap px-6 text-sm font-semibold transition-transform active:scale-[0.98]"
+                style={{
+                  backgroundColor: 'var(--brand-primary)',
+                  color: 'var(--on-primary)',
+                  borderRadius: 'var(--radius-button)',
+                }}
               >
-                <SlidersHorizontal className="h-4 w-4 shrink-0 text-[var(--brand-primary)]" />
-                <span>Configure in {product.builds[0]}</span>
+                <Plus className="h-4 w-4 shrink-0" />
+                <span>Add to Bag</span>
               </button>
+
+              {targetBuildMatch ? (
+                onLoadProductIntoBuild ? (
+                  <button
+                    type="button"
+                    onClick={() => onLoadProductIntoBuild(targetBuildMatch.build.slug, product.sku)}
+                    className="inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-5 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)]"
+                    style={{ borderRadius: 'var(--radius-button)' }}
+                  >
+                    <SlidersHorizontal className="h-4 w-4 shrink-0 text-[var(--brand-primary)]" />
+                    <span>Add to {targetBuildMatch.build.name} Build</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onLaunchBuildByName(targetBuildMatch.build.name)}
+                    className="inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-5 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)]"
+                    style={{ borderRadius: 'var(--radius-button)' }}
+                  >
+                    <SlidersHorizontal className="h-4 w-4 shrink-0 text-[var(--brand-primary)]" />
+                    <span>Configure in {targetBuildMatch.build.name}</span>
+                  </button>
+                )
+              ) : (
+                product.builds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onLaunchBuildByName(product.builds[0])}
+                    className="inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-5 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)]"
+                    style={{ borderRadius: 'var(--radius-button)' }}
+                  >
+                    <SlidersHorizontal className="h-4 w-4 shrink-0 text-[var(--brand-primary)]" />
+                    <span>Configure in {product.builds[0]}</span>
+                  </button>
+                )
+              )}
+            </div>
+
+            {buildMatches.length > 1 && onLoadProductIntoBuild && (
+              <div
+                className="flex flex-wrap items-center gap-2 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]/60 px-3.5 py-2.5 text-xs"
+                style={{ borderRadius: 'var(--radius-card)' }}
+              >
+                <label htmlFor="pdp-target-build" className="font-semibold text-[var(--text-primary)]">
+                  Target setup:
+                </label>
+                <select
+                  id="pdp-target-build"
+                  value={targetBuildSlug}
+                  onChange={(e) => setSelectedBuildSlug(e.target.value)}
+                  className="h-8 flex-1 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-primary)] outline-none focus:border-[var(--brand-primary)]"
+                  style={{ borderRadius: 'var(--radius-button)' }}
+                >
+                  {buildMatches.map((m) => (
+                    <option key={m.build.id} value={m.build.slug}>
+                      {m.build.name}
+                      {m.matchedSlot ? ` (${m.matchedSlot.roleLabel})` : ' (Compatible Add-On)'}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => onLoadProductIntoBuild(targetBuildSlug, product.sku)}
+                  className="inline-flex h-8 items-center gap-1 font-semibold text-[var(--brand-primary)] hover:underline"
+                >
+                  <span>Load in Configurator</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
             )}
+
+            {/* Trust & Warranty Micro-Copy */}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[var(--border-hairline)] pt-3.5 text-xs text-[var(--text-secondary)]">
+              <span className="inline-flex items-center gap-1.5">
+                <Truck className="h-3.5 w-3.5 text-[var(--brand-primary)]" />
+                <span>{STOREFRONT_TRUST_STANDARD.shipWindow}</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                <span>{STOREFRONT_TRUST_STANDARD.warrantyLabel}</span>
+              </span>
+              {onOpenPolicy && (
+                <button
+                  type="button"
+                  onClick={() => onOpenPolicy('return-policy')}
+                  className="inline-flex items-center gap-1 font-semibold text-[var(--brand-primary)] underline-offset-4 hover:underline"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>30-Day Return Policy</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>
+
+      {/* Featured in Custom Builds — Catalog <-> Builds Bidirectional Bridge (Phase 2.3) */}
+      {buildMatches.length > 0 && (
+        <section
+          className="mt-14 border-t border-[var(--border-hairline)] pt-10"
+          aria-labelledby="featured-builds-heading"
+        >
+          <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-primary)]">
+                Bundle Compatibility &amp; Full-Stack Savings
+              </p>
+              <h2
+                id="featured-builds-heading"
+                className="font-display mt-1 text-xl font-bold text-[var(--text-primary)] sm:text-2xl"
+              >
+                Featured in These Custom Builds
+              </h2>
+            </div>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Open any matching build with this item loaded directly into its compatible slot.
+            </p>
+          </div>
+
+          <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {buildMatches.map((match) => {
+              const bPersona = getPersonaProfile(match.build.slug, match.build.name);
+              const roleBadge =
+                match.matchType === 'default_slot' && match.matchedSlot
+                  ? `Curated default · ${match.matchedSlot.roleLabel}`
+                  : match.matchType === 'compatible_swap' && match.matchedSlot
+                    ? `Compatible swap · ${match.matchedSlot.roleLabel}`
+                    : 'Compatible companion add-on';
+
+              return (
+                <article
+                  key={match.build.id}
+                  className="flex flex-col justify-between border border-[var(--border-hairline)] border-l-4 bg-[var(--bg-surface)] p-5"
+                  style={{
+                    borderRadius: 'var(--radius-card)',
+                    borderLeftColor: bPersona.accentColor,
+                  }}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider"
+                        style={{ color: bPersona.accentColor }}
+                      >
+                        <Layers className="h-3.5 w-3.5" />
+                        <span>{match.build.name}</span>
+                      </span>
+                      <span className="text-[11px] font-semibold text-emerald-600">
+                        Up to {match.maxDiscountPercent}% off
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                      {roleBadge}
+                    </p>
+                    <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+                      {bPersona.whoItIsFor}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onLoadProductIntoBuild
+                        ? onLoadProductIntoBuild(match.build.slug, product.sku)
+                        : onLaunchBuildByName(match.build.name)
+                    }
+                    className="mt-4 inline-flex h-10 w-full items-center justify-center gap-2 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-4 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)]"
+                    style={{ borderRadius: 'var(--radius-button)' }}
+                  >
+                    <span>Load into {match.build.name}</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Interactive Technical Specifications & Component Breakdown */}
       <section

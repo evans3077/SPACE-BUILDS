@@ -1,12 +1,23 @@
 import React from 'react';
 import {
   ArrowRight,
+  Briefcase,
+  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Cpu,
+  Gamepad2,
+  Palette,
   Pause,
   Play,
+  RotateCcw,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Terminal,
+  Truck,
+  Video,
   X,
 } from 'lucide-react';
 import type {
@@ -17,6 +28,32 @@ import type {
 } from '../types';
 import { HERO_BUILD_IMAGES } from '../lib/heroMedia';
 import { formatMoney, getDisplayProductPrices } from '../lib/currency';
+import {
+  getPersonaProfile,
+  getPersonaSurfaceStyle,
+  type PersonaIconKey,
+} from '../lib/personaProfiles';
+
+function renderPersonaIcon(iconKey: PersonaIconKey, className = 'h-3.5 w-3.5') {
+  switch (iconKey) {
+    case 'brain-circuit':
+      return <Cpu className={className} />;
+    case 'terminal':
+      return <Terminal className={className} />;
+    case 'briefcase':
+      return <Briefcase className={className} />;
+    case 'gamepad':
+      return <Gamepad2 className={className} />;
+    case 'palette':
+      return <Palette className={className} />;
+    case 'video':
+      return <Video className={className} />;
+    case 'smartphone':
+      return <Smartphone className={className} />;
+    default:
+      return <Cpu className={className} />;
+  }
+}
 
 interface HeroSectionProps {
   builds: CustomBuild[];
@@ -24,6 +61,7 @@ interface HeroSectionProps {
   currencies: CurrencyConfig[];
   selectedCurrency: CurrencyCode;
   onLaunchBuild: (slug: string) => void;
+  onOpenPolicy?: (slug: string) => void;
 }
 
 interface ComputedBuildSummary {
@@ -88,6 +126,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   currencies,
   selectedCurrency,
   onLaunchBuild,
+  onOpenPolicy,
 }) => {
   const [selectedSlug, setSelectedSlug] = React.useState<string>(builds[0]?.slug || '');
   const [failedImgs, setFailedImgs] = React.useState<Record<string, boolean>>({});
@@ -110,6 +149,8 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   const touchStartY = React.useRef<number | null>(null);
   const touchAxisLocked = React.useRef<'x' | 'y' | null>(null);
   const interactionTimerRef = React.useRef<number | null>(null);
+  const tablistRef = React.useRef<HTMLDivElement | null>(null);
+  const tabButtonRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
 
   const markActiveInteraction = React.useCallback(() => {
     setIsInteracting(true);
@@ -155,6 +196,15 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
     () => (activeBuild ? Math.max(0, builds.findIndex((b) => b.slug === activeBuild.slug)) : 0),
     [builds, activeBuild]
   );
+
+  React.useEffect(() => {
+    const container = tablistRef.current;
+    const btn = tabButtonRefs.current[activeBuildIndex];
+    if (!container || !btn) return;
+    if (container.scrollWidth <= container.clientWidth) return;
+    const targetLeft = btn.offsetLeft - container.clientWidth / 2 + btn.clientWidth / 2;
+    container.scrollTo({ left: Math.max(0, targetLeft), behavior: reducedMotion ? 'auto' : 'smooth' });
+  }, [activeBuildIndex, reducedMotion]);
 
   const isAutoPaused =
     isHovered ||
@@ -317,13 +367,15 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             const imgSrc =
               HERO_BUILD_IMAGES[build.heroImageKey] || HERO_BUILD_IMAGES['ai-workforce'];
             const snap = computeBuildSnapshot(build, heroProductsBySku, activeCurrency);
+            const persona = getPersonaProfile(build.slug, build.name);
+            const surface = getPersonaSurfaceStyle(build.slug, build.name);
             const isDetailsOpen = detailsOpenSlug === build.slug;
 
             return (
               <article
                 key={build.id}
                 aria-hidden={!isCardVisible}
-                className="relative flex min-h-[430px] w-full shrink-0 items-end overflow-hidden bg-[var(--bg-hero)] sm:min-h-[500px] lg:min-h-[560px]"
+                className="relative flex min-h-[460px] w-full shrink-0 items-end overflow-hidden bg-[var(--bg-hero)] sm:min-h-[540px] lg:min-h-[590px]"
               >
                 {failedImgs[build.slug] || !imgSrc ? (
                   <div
@@ -343,45 +395,86 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                   />
                 )}
 
-                {/* Atmospheric Contrast Scrim */}
+                {/* Atmospheric Contrast Scrim + Subtle Per-Persona Accent Glow */}
                 <div
-                  className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#080c14]/95 via-[#080c14]/55 to-[#080c14]/15 sm:bg-gradient-to-r sm:from-[#080c14]/92 sm:via-[#080c14]/55 sm:to-transparent"
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#080c14]/98 via-[#080c14]/84 to-[#080c14]/45 sm:bg-gradient-to-r sm:from-[#080c14]/95 sm:via-[#080c14]/72 sm:to-[#080c14]/20"
+                  aria-hidden="true"
+                />
+                <div
+                  className="pointer-events-none absolute inset-0"
+                  style={{
+                    background: `radial-gradient(640px circle at 18% 72%, ${surface.glowBg}, transparent 70%)`,
+                  }}
                   aria-hidden="true"
                 />
 
-                {/* Minimal Uncluttered Above-the-Fold Editorial Block */}
-                <div className="relative z-10 mx-auto w-full max-w-7xl px-4 pb-10 pt-20 sm:px-6 sm:pb-14 lg:px-8">
-                  <div className="max-w-xl">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--brand-accent)]">
-                      {build.name} <span aria-hidden="true" className="mx-1.5 text-white/30">·</span>{' '}
-                      <span className="text-slate-300">{build.personaTag}</span>
-                    </p>
+                {/* Conversion-Focused Persona Framing, Outcome Bullets & Trust Layer */}
+                <div className="relative z-10 mx-auto w-full max-w-7xl px-4 pb-8 pt-10 sm:px-6 sm:pb-12 sm:pt-16 lg:px-8">
+                  <div className="max-w-2xl">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className="inline-flex items-center gap-1.5 border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.14em]"
+                        style={{
+                          backgroundColor: surface.tintBg,
+                          borderColor: surface.borderTint,
+                          color: surface.accentColor,
+                          borderRadius: 'var(--radius-button)',
+                        }}
+                      >
+                        {renderPersonaIcon(persona.iconKey, 'h-3.5 w-3.5 shrink-0')}
+                        <span>{build.name}</span>
+                      </span>
+                      <span className="text-[11px] font-semibold uppercase tracking-[0.13em] text-slate-300">
+                        {build.personaTag}
+                      </span>
+                    </div>
 
                     {isCardVisible ? (
-                      <h1 className="font-display mt-2.5 text-3xl font-bold leading-[1.12] tracking-tight text-white sm:text-4xl lg:text-[2.85rem]">
+                      <h1 className="font-display mt-2 text-2xl font-bold leading-[1.12] tracking-tight text-white sm:text-4xl lg:text-[2.65rem]">
                         {build.heroHeadline}
                       </h1>
                     ) : (
-                      <p className="font-display mt-2.5 text-3xl font-bold leading-[1.12] tracking-tight text-white sm:text-4xl lg:text-[2.85rem]">
+                      <p className="font-display mt-2 text-2xl font-bold leading-[1.12] tracking-tight text-white sm:text-4xl lg:text-[2.65rem]">
                         {build.heroHeadline}
                       </p>
                     )}
 
-                    <p className="mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    <p className="mt-2.5 max-w-xl text-xs leading-relaxed text-slate-200 sm:text-sm">
+                      {persona.whoItIsFor}
+                    </p>
+
+                    {/* Compact 3-Bullet Outcome Strip */}
+                    <ul className="mt-3 space-y-1.5 text-xs text-slate-200 sm:text-[13px]">
+                      {persona.outcomeBullets.slice(0, 3).map((bullet) => (
+                        <li key={bullet} className="flex items-start gap-2">
+                          <CheckCircle2
+                            className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                            style={{ color: persona.accentColor }}
+                          />
+                          <span>{bullet}</span>
+                        </li>
+                      ))}
+                    </ul>
+
+                    <div className="mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
                       <span className="font-mono-num text-2xl font-bold tracking-tight text-white sm:text-3xl">
                         {formatMoney(snap.netBuildTotal, activeCurrency)}
                       </span>
                       <span className="text-xs font-medium text-emerald-400 sm:text-sm">
                         Includes {snap.fullTierPercent}% full-stack savings
                       </span>
+                    </div>
+                    <p className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-300 sm:text-xs">
+                      <Sparkles className="h-3 w-3 shrink-0" style={{ color: surface.accentColor }} />
+                      <span>{persona.popularityCue}</span>
                     </p>
 
-                    <div className="mt-7 flex flex-wrap items-center gap-5">
+                    <div className="mt-5 flex flex-wrap items-center gap-4 sm:gap-5">
                       <button
                         type="button"
                         tabIndex={isCardVisible ? 0 : -1}
                         onClick={() => onLaunchBuild(build.slug)}
-                        className="inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap px-6 text-sm font-semibold transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98]"
+                        className="inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap px-6 text-sm font-semibold shadow-sm transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98]"
                         style={{
                           backgroundColor: 'var(--brand-primary)',
                           color: 'var(--on-primary)',
@@ -401,7 +494,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                         }}
                         aria-expanded={isDetailsOpen}
                         aria-controls="hero-build-details"
-                        className="inline-flex h-11 items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-slate-300 transition-colors hover:text-white sm:text-sm"
+                        className="inline-flex h-11 items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-slate-200 transition-colors hover:text-white sm:text-sm"
                       >
                         <span>{isDetailsOpen ? 'Hide specs' : 'Specs & parts'}</span>
                         <ChevronDown
@@ -411,6 +504,34 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                         />
                       </button>
                     </div>
+
+                    {/* Trust Density Micro-Copy Right Under Primary CTA */}
+                    <div className="mt-3.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-300 sm:text-xs">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Truck className="h-3.5 w-3.5 text-slate-400" />
+                        <span>{persona.shipWindow}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+                        <span>{persona.warrantyLabel}</span>
+                      </span>
+                      {onOpenPolicy ? (
+                        <button
+                          type="button"
+                          tabIndex={isCardVisible ? 0 : -1}
+                          onClick={() => onOpenPolicy('return-policy')}
+                          className="inline-flex items-center gap-1 text-slate-300 underline decoration-white/30 underline-offset-4 transition-colors hover:text-white"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          <span>30-Day Returns</span>
+                        </button>
+                      ) : (
+                        <span className="inline-flex items-center gap-1">
+                          <RotateCcw className="h-3 w-3 text-slate-400" />
+                          <span>30-Day Returns</span>
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
               </article>
@@ -419,37 +540,83 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
         </div>
       </div>
 
-      {/* Ultra-Clean Borderless Switcher Rail (Zero Boxed Buttons or Currency Clutter) */}
+      {/* Upgraded Persona Switcher Rail (Larger Hit Targets, Icons & Short Taglines) */}
       <div className="border-t border-white/10 bg-[#080c14]">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-6 px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto flex max-w-7xl flex-col sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between border-b border-white/10 px-4 py-1.5 text-[11px] text-slate-400 sm:hidden">
+            <span className="font-medium uppercase tracking-wider">Choose Setup Persona</span>
+            <span className="font-mono-num">
+              0{activeBuildIndex + 1} / 0{builds.length}
+            </span>
+          </div>
+
           <div
-            className="-mx-4 flex flex-1 items-center gap-6 overflow-x-auto px-4 sm:mx-0 sm:px-0"
+            ref={tablistRef}
+            className="flex flex-1 items-stretch gap-1 overflow-x-auto px-3 sm:px-0"
             role="tablist"
             aria-label="Select featured custom build"
           >
             {builds.map((build, idx) => {
               const isSelected = build.slug === activeBuild.slug;
+              const persona = getPersonaProfile(build.slug, build.name);
+              const tabSurface = getPersonaSurfaceStyle(build.slug, build.name);
               return (
                 <button
                   key={build.id}
+                  ref={(el) => {
+                    tabButtonRefs.current[idx] = el;
+                  }}
                   type="button"
                   role="tab"
                   aria-selected={isSelected}
                   onClick={() => selectBuildByIndex(idx)}
-                  className={`relative shrink-0 whitespace-nowrap border-b-2 py-3.5 text-xs font-medium transition-colors sm:text-sm ${
+                  className={`group relative flex min-h-[56px] shrink-0 flex-col justify-center border-b-2 px-3 py-2 text-left transition-colors sm:px-3.5 ${
                     isSelected
-                      ? 'border-[var(--brand-primary)] font-semibold text-white'
-                      : 'border-transparent text-slate-400 hover:text-slate-200'
+                      ? 'text-white'
+                      : 'border-transparent text-slate-400 hover:bg-white/[0.02] hover:text-slate-200'
                   }`}
+                  style={
+                    isSelected
+                      ? {
+                          borderBottomColor: tabSurface.accentColor,
+                          backgroundColor: tabSurface.tintBg,
+                        }
+                      : undefined
+                  }
                 >
-                  {build.name}
+                  <span className="flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold sm:text-[13px]">
+                    <span
+                      className="inline-flex h-5 w-5 items-center justify-center rounded border transition-colors"
+                      style={
+                        isSelected
+                          ? {
+                              color: tabSurface.accentColor,
+                              borderColor: tabSurface.borderTint,
+                              backgroundColor: 'rgba(8, 12, 20, 0.45)',
+                            }
+                          : {
+                              borderColor: 'transparent',
+                            }
+                      }
+                    >
+                      {renderPersonaIcon(persona.iconKey, 'h-3.5 w-3.5 shrink-0')}
+                    </span>
+                    <span>{build.name}</span>
+                  </span>
+                  <span
+                    className={`mt-0.5 whitespace-nowrap pl-6.5 text-[10px] tracking-wide ${
+                      isSelected ? 'text-slate-200' : 'text-slate-500 group-hover:text-slate-400'
+                    }`}
+                  >
+                    {persona.tabTagline}
+                  </span>
                 </button>
               );
             })}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1 py-2">
-            <span className="font-mono-num mr-2 hidden text-[11px] tracking-wider text-slate-500 sm:inline">
+          <div className="hidden shrink-0 items-center gap-1 py-2 sm:flex">
+            <span className="font-mono-num mr-2 text-[11px] tracking-wider text-slate-500">
               0{activeBuildIndex + 1} / 0{builds.length}
             </span>
 

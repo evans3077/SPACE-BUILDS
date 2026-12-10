@@ -1,28 +1,35 @@
 import React from 'react';
-import { Plus, Search, SlidersHorizontal, Tag, X } from 'lucide-react';
-import type { CategorySummary, CurrencyConfig, Product } from '../types';
+import { ArrowRight, Layers, Plus, Search, SlidersHorizontal, Tag, X } from 'lucide-react';
+import type { CategorySummary, CurrencyConfig, CustomBuild, Product } from '../types';
 import { apiRequest } from '../lib/api';
 import { formatMoney, getDisplayProductPrices } from '../lib/currency';
+import { getPersonaProfile } from '../lib/personaProfiles';
 import { HardwareVisual } from './HardwareVisual';
 
 interface CatalogViewProps {
   currency: CurrencyConfig;
+  builds?: CustomBuild[];
   initialCategorySlug?: string;
+  initialBuildName?: string;
   initialDealsOnly?: boolean;
   isStandalonePage?: boolean;
   onOpenProduct: (slug: string) => void;
   onAddStandaloneItem: (product: Product) => void;
+  onLaunchBuildSlug?: (slug: string) => void;
 }
 
 type SortMode = 'featured' | 'price-asc' | 'price-desc' | 'stock-desc';
 
 export const CatalogView: React.FC<CatalogViewProps> = ({
   currency,
+  builds = [],
   initialCategorySlug = '',
+  initialBuildName = '',
   initialDealsOnly = false,
   isStandalonePage = false,
   onOpenProduct,
   onAddStandaloneItem,
+  onLaunchBuildSlug,
 }) => {
   const [products, setProducts] = React.useState<Product[]>([]);
   const [categories, setCategories] = React.useState<CategorySummary[]>([]);
@@ -31,6 +38,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
 
   const [selectedCategory, setSelectedCategory] = React.useState(initialCategorySlug);
   const [selectedSubcategory, setSelectedSubcategory] = React.useState('');
+  const [selectedBuildName, setSelectedBuildName] = React.useState(initialBuildName);
   const [selectedBrand, setSelectedBrand] = React.useState('');
   const [selectedSpec, setSelectedSpec] = React.useState('');
   const [minPriceUsd, setMinPriceUsd] = React.useState('');
@@ -48,6 +56,10 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   }, [initialCategorySlug]);
 
   React.useEffect(() => {
+    setSelectedBuildName(initialBuildName);
+  }, [initialBuildName]);
+
+  React.useEffect(() => {
     setDealsOnly(initialDealsOnly);
   }, [initialDealsOnly]);
 
@@ -57,6 +69,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     const params = new URLSearchParams();
     if (selectedCategory) params.set('category', selectedCategory);
     if (selectedSubcategory) params.set('subcategory', selectedSubcategory);
+    if (selectedBuildName) params.set('build', selectedBuildName);
     if (selectedBrand) params.set('brand', selectedBrand);
     if (selectedSpec) params.set('spec', selectedSpec);
     if (minPriceUsd.trim()) params.set('minPriceUsd', minPriceUsd.trim());
@@ -88,6 +101,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   }, [
     selectedCategory,
     selectedSubcategory,
+    selectedBuildName,
     selectedBrand,
     selectedSpec,
     minPriceUsd,
@@ -119,9 +133,13 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   }, [products, sortMode, currency]);
 
   const activeCategoryObj = categories.find((c) => c.slug === selectedCategory);
+  const activeBuildObj = builds.find(
+    (b) => b.name.toLowerCase() === selectedBuildName.toLowerCase() || b.slug === selectedBuildName.toLowerCase()
+  );
   const activeFilterCount =
     (selectedCategory ? 1 : 0) +
     (selectedSubcategory ? 1 : 0) +
+    (selectedBuildName ? 1 : 0) +
     (selectedBrand ? 1 : 0) +
     (selectedSpec ? 1 : 0) +
     (minPriceUsd.trim() ? 1 : 0) +
@@ -132,6 +150,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   const clearAllFilters = () => {
     setSelectedCategory('');
     setSelectedSubcategory('');
+    setSelectedBuildName('');
     setSelectedBrand('');
     setSelectedSpec('');
     setMinPriceUsd('');
@@ -149,12 +168,24 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
       <div className="flex flex-col justify-between gap-4 border-b border-[var(--border-hairline)] pb-6 lg:flex-row lg:items-end">
         <div>
           <HeadingTag className="font-display text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">
-            {activeCategoryObj ? activeCategoryObj.name : dealsOnly ? 'Storefront Hardware Sales' : 'Hardware Catalog'}
+            {activeCategoryObj
+              ? activeCategoryObj.name
+              : activeBuildObj
+                ? `Used in ${activeBuildObj.name}`
+                : dealsOnly
+                  ? 'Storefront Hardware Sales'
+                  : 'Hardware Catalog'}
           </HeadingTag>
           <p className="mt-1.5 text-xs text-[var(--text-secondary)] sm:text-sm">
             <span className="font-mono-num font-medium text-[var(--text-primary)]">
               {loading ? 'Loading...' : `${sortedProducts.length} items`}
             </span>
+            {activeBuildObj && (
+              <>
+                <span aria-hidden="true"> · </span>
+                <span className="font-medium text-[var(--brand-primary)]">{activeBuildObj.name}</span>
+              </>
+            )}
             {activeCategoryObj && (
               <>
                 <span aria-hidden="true"> · </span>
@@ -252,6 +283,88 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Persona-Aware Quick Strip (Phase 2.1) */}
+      {builds.length > 0 && (
+        <div className="mt-4 space-y-3">
+          <div
+            className="flex items-center gap-2 overflow-x-auto pb-1"
+            role="group"
+            aria-label="Filter hardware by build persona"
+          >
+            <button
+              type="button"
+              onClick={() => setSelectedBuildName('')}
+              className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap border px-3 text-xs font-semibold transition-colors ${
+                selectedBuildName === ''
+                  ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--brand-primary)]'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]'
+              }`}
+              style={{ borderRadius: 'var(--radius-button)' }}
+            >
+              All Setups
+            </button>
+            {builds.map((b) => {
+              const active = selectedBuildName.toLowerCase() === b.name.toLowerCase();
+              const persona = getPersonaProfile(b.slug, b.name);
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => setSelectedBuildName((prev) => (prev.toLowerCase() === b.name.toLowerCase() ? '' : b.name))}
+                  className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap border px-3 text-xs font-semibold transition-colors ${
+                    active
+                      ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]'
+                  }`}
+                  style={{
+                    borderRadius: 'var(--radius-button)',
+                    borderColor: active ? persona.accentColor : undefined,
+                  }}
+                >
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: persona.accentColor }}
+                    aria-hidden="true"
+                  />
+                  <span>Used in {b.name}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {activeBuildObj && onLaunchBuildSlug && (
+            <div
+              className="flex flex-col justify-between gap-3 border border-[var(--border-hairline)] bg-[var(--surface-tint)] px-4 py-3 sm:flex-row sm:items-center"
+              style={{ borderRadius: 'var(--radius-card)' }}
+            >
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-[var(--text-primary)]">
+                  Showing hardware compatible with {activeBuildObj.name}
+                </p>
+                <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                  Bundle parts together in the configurator to save up to{' '}
+                  {Math.max(...activeBuildObj.discountTiers.filter((t) => t.isActive).map((t) => t.discountPercent), 10)}% on your full stack.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onLaunchBuildSlug(activeBuildObj.slug)}
+                className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-3.5 text-xs font-semibold transition-opacity hover:opacity-90"
+                style={{
+                  backgroundColor: 'var(--brand-primary)',
+                  color: 'var(--on-primary)',
+                  borderRadius: 'var(--radius-button)',
+                }}
+              >
+                <Layers className="h-3.5 w-3.5" />
+                <span>Configure {activeBuildObj.name}</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* On-Demand Filter Section (Hidden Until User Opens It) */}
       {filtersOpen && (
@@ -387,8 +500,30 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
               </div>
             </div>
 
-            {/* Column 2: Brand & Spec Facets */}
+            {/* Column 2: Build Persona, Brand & Spec Facets */}
             <div className="space-y-4 lg:col-span-4">
+              {builds.length > 0 && (
+                <div>
+                  <label htmlFor="catalog-build-select" className="block text-xs font-semibold text-[var(--text-secondary)]">
+                    Build Setup
+                  </label>
+                  <select
+                    id="catalog-build-select"
+                    value={selectedBuildName}
+                    onChange={(e) => setSelectedBuildName(e.target.value)}
+                    className="mt-2 h-9 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-xs font-medium text-[var(--text-primary)] outline-none focus:border-[var(--brand-primary)]"
+                    style={{ borderRadius: 'var(--radius-button)' }}
+                  >
+                    <option value="">All Custom Builds</option>
+                    {builds.map((b) => (
+                      <option key={b.id} value={b.name}>
+                        Used in {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div>
                 <label htmlFor="catalog-brand-select" className="block text-xs font-semibold text-[var(--text-secondary)]">
                   Brand
@@ -645,7 +780,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                   </button>
                 </div>
 
-                {/* Minimal Below-Image Stack: Brand · Title · Tabular Price */}
+                {/* Minimal Below-Image Stack: Brand · Title · Tabular Price · Build Context */}
                 <button
                   type="button"
                   onClick={() => onOpenProduct(product.slug)}
@@ -667,6 +802,16 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                       </span>
                     )}
                   </p>
+                  {product.builds.length > 0 && (
+                    <p className="mt-1.5 flex items-center gap-1 text-[11px] font-medium text-[var(--text-secondary)]">
+                      <Layers className="h-3 w-3 shrink-0 text-[var(--brand-primary)]" />
+                      <span className="truncate">
+                        {product.builds.length === 1
+                          ? `In ${product.builds[0]}`
+                          : `In ${product.builds.length} builds · ${product.builds[0]}`}
+                      </span>
+                    </p>
+                  )}
                 </button>
               </article>
             );

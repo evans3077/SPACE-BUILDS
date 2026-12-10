@@ -79,17 +79,10 @@ export const App: React.FC = () => {
       setLoadError((err as Error).message || 'Unable to connect to Space Builds API.');
     });
 
-    // Capture ?ref= or ?saved= on initial load
+    // Capture ?ref= on initial load
     const params = new URLSearchParams(window.location.search);
     const ref = params.get('ref');
     if (ref) setCapturedReferralCode(ref.trim().toUpperCase());
-
-    const savedToken = params.get('saved');
-    if (savedToken) {
-      apiRequest<{ savedBuild: SavedBuild }>(`/api/builds/shared/${encodeURIComponent(savedToken)}`)
-        .then((res) => setResumeBuild(res.savedBuild))
-        .catch(() => {});
-    }
 
     const onPopState = () => {
       setLocationKey(getLocationKey());
@@ -108,11 +101,23 @@ export const App: React.FC = () => {
   }, [locationKey]);
 
   React.useEffect(() => {
-    const [pathOnly] = locationKey.split('?');
+    const [pathOnly, searchOnly = ''] = locationKey.split('?');
     if (pathOnly === '/cart') {
       setCartOpen(true);
     }
-  }, [locationKey]);
+    const params = new URLSearchParams(searchOnly);
+    const savedToken = params.get('saved')?.trim();
+    if (savedToken && resumeBuild?.shareToken !== savedToken) {
+      apiRequest<{ savedBuild: SavedBuild }>(`/api/builds/shared/${encodeURIComponent(savedToken)}`)
+        .then((res) => {
+          setResumeBuild(res.savedBuild);
+          if (pathOnly === '/') {
+            navigate(`/builds/${res.savedBuild.buildSlug}?saved=${encodeURIComponent(savedToken)}`);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [locationKey, navigate, resumeBuild?.shareToken]);
 
   const handleAddStandaloneItem = (product: Product) => {
     setStandaloneItems((prev) => {
@@ -214,6 +219,9 @@ export const App: React.FC = () => {
   const [currentPath, currentSearch = ''] = locationKey.split('?');
   const searchParams = new URLSearchParams(currentSearch);
   const initialDealsOnly = searchParams.get('deals') === 'true';
+  const initialBuildName = searchParams.get('build') || '';
+  const initialPreselectedSku = searchParams.get('sku') || '';
+  const allBuilds = [...homeData.primaryHeroBuilds, ...homeData.secondaryBuilds];
   const buildMatch = currentPath.match(/^\/builds\/([^/]+)$/);
   const productMatch = currentPath.match(/^\/products\/([^/]+)$/);
   const categoryMatch = currentPath.match(/^\/categories\/([^/]+)$/);
@@ -233,9 +241,7 @@ export const App: React.FC = () => {
   let pageTitle = `${bootstrap.storeProfile.storeName} — ${bootstrap.storeProfile.tagline}`;
   let pageDescription = bootstrap.storeProfile.aboutText;
   if (buildMatch) {
-    const b = [...homeData.primaryHeroBuilds, ...homeData.secondaryBuilds].find(
-      (item) => item.slug === buildMatch[1]
-    );
+    const b = allBuilds.find((item) => item.slug === buildMatch[1]);
     if (b) {
       pageTitle = b.seo.title;
       pageDescription = b.seo.description;
@@ -288,11 +294,19 @@ export const App: React.FC = () => {
         {buildMatch ? (
           <BuildConfiguratorView
             slug={buildMatch[1]}
+            allBuilds={allBuilds}
             currency={activeCurrency}
             currencies={bootstrap.currencies}
             onSelectCurrency={setSelectedCurrency}
+            onSelectBuildSlug={(nextSlug) => {
+              setResumeBuild(null);
+              navigate(`/builds/${nextSlug}`);
+            }}
+            onOpenPolicy={(policySlug) => navigate(`/policies/${policySlug}`)}
+            onOpenAccount={() => navigate('/account')}
             customerToken={customerToken}
             initialResumeBuild={resumeBuild}
+            preselectedSku={initialPreselectedSku}
             onBackHome={() => navigate('/')}
             onAddBuildToBag={handleAddBuildToBag}
             onOpenProduct={(slug) => navigate(`/products/${slug}`)}
@@ -300,11 +314,17 @@ export const App: React.FC = () => {
         ) : productMatch ? (
           <ProductDetailView
             slug={productMatch[1]}
+            allBuilds={allBuilds}
             currency={activeCurrency}
             onBackToShop={() => navigate('/shop')}
             onOpenProduct={(slug) => navigate(`/products/${slug}`)}
             onAddStandaloneItem={handleAddStandaloneItem}
             onLaunchBuildByName={handleLaunchBuildByName}
+            onLoadProductIntoBuild={(buildSlug, sku) => {
+              setResumeBuild(null);
+              navigate(`/builds/${buildSlug}?sku=${encodeURIComponent(sku)}`);
+            }}
+            onOpenPolicy={(policySlug) => navigate(`/policies/${policySlug}`)}
             onProductLoaded={setLoadedProduct}
           />
         ) : policyMatch ? (
@@ -316,6 +336,7 @@ export const App: React.FC = () => {
             customerToken={customerToken}
             customer={customer}
             currency={activeCurrency}
+            allBuilds={allBuilds}
             initialMode={initialAuthMode}
             onAuthSuccess={(token, cust) => {
               setCustomerToken(token);
@@ -333,6 +354,7 @@ export const App: React.FC = () => {
               setTrackOrderParam(num);
               navigate('/track');
             }}
+            onBrowseBuilds={() => navigate('/')}
           />
         ) : currentPath === '/admin' ? (
           <AdminDashboardView
@@ -344,11 +366,17 @@ export const App: React.FC = () => {
         ) : currentPath === '/shop' || categoryMatch ? (
           <CatalogView
             currency={activeCurrency}
+            builds={allBuilds}
             initialCategorySlug={categoryMatch ? categoryMatch[1] : ''}
+            initialBuildName={initialBuildName}
             initialDealsOnly={initialDealsOnly}
             isStandalonePage
             onOpenProduct={(slug) => navigate(`/products/${slug}`)}
             onAddStandaloneItem={handleAddStandaloneItem}
+            onLaunchBuildSlug={(buildSlug) => {
+              setResumeBuild(null);
+              navigate(`/builds/${buildSlug}`);
+            }}
           />
         ) : (
           <>
@@ -361,6 +389,7 @@ export const App: React.FC = () => {
                 setResumeBuild(null);
                 navigate(`/builds/${slug}`);
               }}
+              onOpenPolicy={(policySlug) => navigate(`/policies/${policySlug}`)}
             />
 
             <SecondaryEcosystemSection
@@ -373,8 +402,13 @@ export const App: React.FC = () => {
 
             <CatalogView
               currency={activeCurrency}
+              builds={allBuilds}
               onOpenProduct={(slug) => navigate(`/products/${slug}`)}
               onAddStandaloneItem={handleAddStandaloneItem}
+              onLaunchBuildSlug={(buildSlug) => {
+                setResumeBuild(null);
+                navigate(`/builds/${buildSlug}`);
+              }}
             />
           </>
         )}
@@ -410,6 +444,7 @@ export const App: React.FC = () => {
           setTrackOrderParam(num);
           navigate('/track');
         }}
+        onOpenPolicy={(policySlug) => navigate(`/policies/${policySlug}`)}
       />
     </div>
   );

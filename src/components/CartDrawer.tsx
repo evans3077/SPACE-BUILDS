@@ -25,6 +25,7 @@ interface CartDrawerProps {
   onRemoveBuildGroup: (index: number) => void;
   onClearCartAfterOrder: () => void;
   onViewOrderTracking: (orderNumber: string) => void;
+  onOpenPolicy?: (slug: string) => void;
 }
 
 export const CartDrawer: React.FC<CartDrawerProps> = ({
@@ -41,6 +42,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   onRemoveBuildGroup,
   onClearCartAfterOrder,
   onViewOrderTracking,
+  onOpenPolicy,
 }) => {
   const [quote, setQuote] = React.useState<CartQuoteResponse | null>(null);
   const [promoCode, setPromoCode] = React.useState('');
@@ -513,24 +515,44 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             </dl>
 
             {!checkoutMode && (
-              <button
-                type="button"
-                onClick={() => {
-                  setCheckoutMode(true);
-                  trackEcommerceEvent('begin_checkout', {
-                    currency: currency.code,
-                    value: quote.grandTotalDisplay,
-                  });
-                }}
-                className="mt-4 inline-flex h-11 w-full items-center justify-center text-sm font-semibold"
-                style={{
-                  backgroundColor: 'var(--brand-primary)',
-                  color: 'var(--on-primary)',
-                  borderRadius: 'var(--radius-button)',
-                }}
-              >
-                Proceed to Checkout
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCheckoutMode(true);
+                    trackEcommerceEvent('begin_checkout', {
+                      currency: currency.code,
+                      value: quote.grandTotalDisplay,
+                    });
+                  }}
+                  className="mt-4 inline-flex h-11 w-full items-center justify-center text-sm font-semibold"
+                  style={{
+                    backgroundColor: 'var(--brand-primary)',
+                    color: 'var(--on-primary)',
+                    borderRadius: 'var(--radius-button)',
+                  }}
+                >
+                  Proceed to Checkout
+                </button>
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]">
+                  <span className="inline-flex items-center gap-1">
+                    <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                    3-Year Warranty · Bench-Tested
+                  </span>
+                  {onOpenPolicy && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenPolicy('return-policy');
+                      }}
+                      className="font-semibold text-[var(--brand-primary)] hover:underline"
+                    >
+                      30-Day Return Policy
+                    </button>
+                  )}
+                </div>
+              </>
             )}
           </div>
         )}

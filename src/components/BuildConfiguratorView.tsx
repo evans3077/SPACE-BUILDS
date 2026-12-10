@@ -3,17 +3,29 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   Bookmark,
+  Briefcase,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Copy,
+  Cpu,
+  Gamepad2,
+  Info,
   Layers,
   Minus,
+  Palette,
   Plus,
+  Quote,
   RotateCcw,
+  ShieldCheck,
   ShoppingBag,
+  Smartphone,
+  Sparkles,
+  Terminal,
   Trash2,
+  Truck,
+  Video,
   X,
 } from 'lucide-react';
 import type {
@@ -28,10 +40,40 @@ import type {
   TopologyZone,
 } from '../types';
 import { apiRequest } from '../lib/api';
+import { applyProductToBuildDraft } from '../lib/buildBridge';
 import { formatMoney, getDisplayProductPrices } from '../lib/currency';
 import { HERO_BUILD_IMAGES } from '../lib/heroMedia';
+import {
+  getPersonaProfile,
+  getPersonaSurfaceStyle,
+  getSlotEducationNote,
+  getSlotRecommendation,
+  STOREFRONT_TRUST_STANDARD,
+  type PersonaIconKey,
+} from '../lib/personaProfiles';
 import { trackEcommerceEvent } from './ClientSeoAndAnalytics';
 import { HardwareVisual } from './HardwareVisual';
+
+function renderConfiguratorPersonaIcon(iconKey: PersonaIconKey, className = 'h-3.5 w-3.5') {
+  switch (iconKey) {
+    case 'brain-circuit':
+      return <Cpu className={className} />;
+    case 'terminal':
+      return <Terminal className={className} />;
+    case 'briefcase':
+      return <Briefcase className={className} />;
+    case 'gamepad':
+      return <Gamepad2 className={className} />;
+    case 'palette':
+      return <Palette className={className} />;
+    case 'video':
+      return <Video className={className} />;
+    case 'smartphone':
+      return <Smartphone className={className} />;
+    default:
+      return <Cpu className={className} />;
+  }
+}
 
 export interface WorkingBuildSlotState {
   slotId: string;
@@ -42,11 +84,16 @@ export interface WorkingBuildSlotState {
 
 interface BuildConfiguratorViewProps {
   slug: string;
+  allBuilds?: CustomBuild[];
   currency: CurrencyConfig;
   currencies?: CurrencyConfig[];
   onSelectCurrency?: (code: CurrencyCode) => void;
+  onSelectBuildSlug?: (slug: string) => void;
+  onOpenPolicy?: (slug: string) => void;
+  onOpenAccount?: () => void;
   customerToken: string | null;
   initialResumeBuild?: SavedBuild | null;
+  preselectedSku?: string;
   onBackHome: () => void;
   onAddBuildToBag: (group: CartQuoteBuildGroupInput) => void;
   onOpenProduct: (slug: string) => void;
@@ -81,11 +128,16 @@ function inferZoneFromProduct(product: Product): TopologyZone {
 
 export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
   slug,
+  allBuilds = [],
   currency,
   currencies = [],
   onSelectCurrency,
+  onSelectBuildSlug,
+  onOpenPolicy,
+  onOpenAccount,
   customerToken,
   initialResumeBuild,
+  preselectedSku,
   onBackHome,
   onAddBuildToBag,
   onOpenProduct,
@@ -102,8 +154,10 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
   const [swapDrawerClosing, setSwapDrawerClosing] = React.useState(false);
   const [extrasPanelOpen, setExtrasPanelOpen] = React.useState(false);
   const [openFaqIdx, setOpenFaqIdx] = React.useState<number | null>(0);
+  const [expandedNoteSlots, setExpandedNoteSlots] = React.useState<Record<string, boolean>>({});
   const [swapError, setSwapError] = React.useState('');
   const [saveMessage, setSaveMessage] = React.useState('');
+  const [preloadedNotice, setPreloadedNotice] = React.useState('');
   const [shareUrl, setShareUrl] = React.useState('');
   const [copiedShare, setCopiedShare] = React.useState(false);
   const [slotDefaultsMap, setSlotDefaultsMap] = React.useState<Record<string, Product | undefined>>({});
@@ -113,7 +167,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
   const prevAppliedTierRef = React.useRef<number | null>(null);
   const draftHydratedRef = React.useRef(false);
 
-  // Fetch build details from server & restore draft if present
+  // Fetch build details from server & restore draft / preselected catalog SKU
   React.useEffect(() => {
     let active = true;
     draftHydratedRef.current = false;
@@ -121,6 +175,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
     setLoading(true);
     setLoadError('');
     setSaveMessage('');
+    setPreloadedNotice('');
     setShareUrl('');
 
     apiRequest<{
@@ -146,12 +201,15 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
             included: true,
           }));
 
+        let workingName = `My ${res.build.name}`;
+        let workingSlotStates: WorkingBuildSlotState[] = defaultStates;
+        let workingExtraItems: Array<{ sku: string; qty: number }> = [];
+
         if (initialResumeBuild && initialResumeBuild.buildSlug === res.build.slug) {
-          setCustomName(initialResumeBuild.customName);
-          setSlotStates(initialResumeBuild.items);
-          setExtraItems(initialResumeBuild.extraSkus);
+          workingName = initialResumeBuild.customName;
+          workingSlotStates = initialResumeBuild.items;
+          workingExtraItems = initialResumeBuild.extraSkus;
         } else {
-          let restoredFromDraft = false;
           try {
             const rawDraft = window.localStorage.getItem(`sb_draft_${res.build.slug}`);
             if (rawDraft) {
@@ -166,22 +224,46 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                 parsed.slotStates.length > 0 &&
                 parsed.slotStates.every((st) => validSlotIds.has(st.slotId) && typeof st.sku === 'string')
               ) {
-                setCustomName(parsed.customName || `My ${res.build.name}`);
-                setSlotStates(parsed.slotStates);
-                setExtraItems(Array.isArray(parsed.extraItems) ? parsed.extraItems : []);
-                restoredFromDraft = true;
+                workingName = parsed.customName || `My ${res.build.name}`;
+                workingSlotStates = parsed.slotStates;
+                workingExtraItems = Array.isArray(parsed.extraItems) ? parsed.extraItems : [];
               }
             }
           } catch {
             // Ignore malformed local draft
           }
+        }
 
-          if (!restoredFromDraft) {
-            setCustomName(`My ${res.build.name}`);
-            setSlotStates(defaultStates);
-            setExtraItems([]);
+        const cleanSku = preselectedSku?.trim();
+        if (cleanSku) {
+          const catalogLookup = new Map<string, Product>();
+          Object.values(res.swapPools).forEach((list) => {
+            list.forEach((item) => catalogLookup.set(item.sku.toLowerCase(), item));
+          });
+          res.extraCandidates.forEach((item) => catalogLookup.set(item.sku.toLowerCase(), item));
+          const targetProduct = catalogLookup.get(cleanSku.toLowerCase());
+          if (targetProduct) {
+            const applied = applyProductToBuildDraft({
+              build: res.build,
+              product: targetProduct,
+              currentSlotStates: workingSlotStates,
+              currentExtraItems: workingExtraItems,
+            });
+            workingSlotStates = applied.nextSlotStates;
+            workingExtraItems = applied.nextExtraItems;
+            if (applied.appliedAction !== 'not_compatible') {
+              const notice = applied.targetSlotLabel
+                ? `Loaded ${targetProduct.name} into ${applied.targetSlotLabel}.`
+                : `Loaded ${targetProduct.name} into ${res.build.name}.`;
+              setPreloadedNotice(notice);
+              setLiveAnnouncement(notice);
+            }
           }
         }
+
+        setCustomName(workingName);
+        setSlotStates(workingSlotStates);
+        setExtraItems(workingExtraItems);
 
         draftHydratedRef.current = true;
         trackEcommerceEvent('customize_build', {
@@ -199,7 +281,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
     return () => {
       active = false;
     };
-  }, [slug, initialResumeBuild]);
+  }, [slug, initialResumeBuild, preselectedSku]);
 
   // Persist working configurator draft to localStorage
   React.useEffect(() => {
@@ -445,6 +527,8 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
 
   const buildQuote = liveQuote?.buildResults[0];
   const heroImg = HERO_BUILD_IMAGES[build.heroImageKey];
+  const persona = getPersonaProfile(build.slug, build.name);
+  const surface = getPersonaSurfaceStyle(build.slug, build.name);
   const activeTiers = build.discountTiers
     .filter((t) => t.isActive)
     .sort((a, b) => a.minCompletionPercent - b.minCompletionPercent);
@@ -462,14 +546,28 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
       {/* Top Breadcrumb & Ownership Name Input */}
       <div className="flex flex-col justify-between gap-4 border-b border-[var(--border-hairline)] pb-5 sm:flex-row sm:items-center">
         <div>
-          <button
-            type="button"
-            onClick={onBackHome}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            All Space Builds
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onBackHome}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              All Space Builds
+            </button>
+            <span
+              className="inline-flex items-center gap-1 border px-2 py-0.5 text-[11px] font-semibold"
+              style={{
+                backgroundColor: surface.tintBg,
+                borderColor: surface.borderTint,
+                color: surface.inkColor,
+                borderRadius: 'var(--radius-button)',
+              }}
+            >
+              {renderConfiguratorPersonaIcon(persona.iconKey, 'h-3 w-3 shrink-0')}
+              <span>{persona.popularityCue}</span>
+            </span>
+          </div>
           <h1 className="font-display mt-1.5 text-2xl font-bold text-[var(--text-primary)] sm:text-3xl">
             {build.name} Configurator
           </h1>
@@ -485,7 +583,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
             value={customName}
             onChange={(e) => setCustomName(e.target.value)}
             aria-label="Name your custom build"
-            placeholder="Name your build..."
+            placeholder={`My ${build.name}`}
             className="h-10 w-48 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-sm font-medium text-[var(--text-primary)] sm:w-52"
             style={{ borderRadius: 'var(--radius-button)' }}
           />
@@ -502,38 +600,216 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
           <button
             type="button"
             onClick={handleSaveBuild}
-            className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
-            style={{ borderRadius: 'var(--radius-button)' }}
+            className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap border px-3.5 text-xs font-semibold transition-colors"
+            style={{
+              borderRadius: 'var(--radius-button)',
+              borderColor: shareUrl ? surface.accentColor : 'var(--brand-primary)',
+              backgroundColor: shareUrl ? surface.tintBg : 'var(--bg-surface)',
+              color: 'var(--text-primary)',
+            }}
           >
-            <Bookmark className="h-3.5 w-3.5 text-[var(--brand-primary)]" />
-            Save Build
+            {shareUrl ? (
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
+            ) : (
+              <Bookmark className="h-3.5 w-3.5" style={{ color: surface.accentColor }} />
+            )}
+            <span>{shareUrl ? 'Saved' : 'Save Build'}</span>
           </button>
         </div>
       </div>
 
-      {saveMessage && (
+      {preloadedNotice && (
         <div
-          className="mt-4 flex flex-wrap items-center justify-between gap-3 border border-[var(--brand-primary)]/40 bg-[var(--surface-tint)] px-4 py-3 text-xs text-[var(--text-primary)]"
+          className="mt-4 flex items-center justify-between gap-3 border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs font-medium text-[var(--text-primary)]"
           style={{ borderRadius: 'var(--radius-card)' }}
+          role="status"
         >
-          <span>{saveMessage}</span>
-          {shareUrl && (
-            <button
-              type="button"
-              onClick={handleCopyShare}
-              className="inline-flex h-8 items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 font-semibold"
-              style={{ borderRadius: 'var(--radius-button)' }}
-            >
-              {copiedShare ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-              {copiedShare ? 'Copied Link' : 'Copy Share Link'}
-            </button>
-          )}
+          <span className="inline-flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            <span>{preloadedNotice}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setPreloadedNotice('')}
+            aria-label="Dismiss loaded item banner"
+            className="text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
-      {/* Main Layout: Left 8 cols Topology + Slots, Right 4 cols Sticky Tier Summary */}
+      {saveMessage && (
+        <div
+          className="mt-4 flex flex-wrap items-center justify-between gap-3 border px-4 py-3 text-xs text-[var(--text-primary)]"
+          style={{
+            borderRadius: 'var(--radius-card)',
+            backgroundColor: surface.tintBg,
+            borderColor: surface.borderTint,
+          }}
+          role="status"
+        >
+          <span className="font-medium">{saveMessage}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            {shareUrl && (
+              <button
+                type="button"
+                onClick={handleCopyShare}
+                className="inline-flex h-8 items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 font-semibold text-[var(--text-primary)]"
+                style={{ borderRadius: 'var(--radius-button)' }}
+              >
+                {copiedShare ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                {copiedShare ? 'Copied Link' : 'Copy Share Link'}
+              </button>
+            )}
+            {onOpenAccount && (
+              <button
+                type="button"
+                onClick={onOpenAccount}
+                className="inline-flex h-8 items-center gap-1 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 font-semibold text-[var(--brand-primary)] hover:border-[var(--brand-primary)]"
+                style={{ borderRadius: 'var(--radius-button)' }}
+              >
+                {customerToken ? 'View in My Builds' : 'Sign In to Sync'}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Quick Persona Switcher Strip (Preserves Guided Persona Model Across Mobile & Desktop) */}
+      {allBuilds.length > 1 && onSelectBuildSlug && (
+        <div className="mt-4 flex items-center gap-2 overflow-x-auto pb-1" aria-label="Switch persona setup">
+          {allBuilds.map((b) => {
+            const isCurrent = b.slug === build.slug;
+            const bPersona = getPersonaProfile(b.slug, b.name);
+            return (
+              <button
+                key={b.id}
+                type="button"
+                onClick={() => onSelectBuildSlug(b.slug)}
+                className={`shrink-0 whitespace-nowrap border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  isCurrent
+                    ? 'border-transparent bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]/60 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+                style={{
+                  borderRadius: 'var(--radius-button)',
+                  borderColor: isCurrent ? bPersona.accentColor : undefined,
+                }}
+              >
+                {b.name}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Early Mobile Tiered Bundle Progress Meter (Above Component Scroll on Mobile) */}
+      <section
+        className="mt-4 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 lg:hidden"
+        style={{ borderRadius: 'var(--radius-card)' }}
+        aria-label="Mobile build progress"
+      >
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--brand-primary)]">
+            <Layers className="h-3.5 w-3.5" />
+            Tiered Bundle Meter
+          </span>
+          <span className="font-mono-num font-bold text-[var(--text-primary)]">
+            {buildQuote?.tierCompletionPercent ?? buildQuote?.completionPercent ?? 100}% Complete ·{' '}
+            <span className="text-emerald-600">{buildQuote?.appliedTierPercent ?? 0}% Off</span>
+          </span>
+        </div>
+        <div
+          className="mt-2 h-2 w-full overflow-hidden bg-[var(--bg-surface-muted)]"
+          style={{ borderRadius: 'var(--radius-button)' }}
+        >
+          <div
+            className="h-full w-full origin-left transition-transform duration-300 ease-out"
+            style={{
+              transform: `scaleX(${Math.max(0, Math.min(100, buildQuote?.tierCompletionPercent ?? buildQuote?.completionPercent ?? 100)) / 100})`,
+              backgroundColor: 'var(--brand-primary)',
+            }}
+          />
+        </div>
+        <p className="mt-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
+          {buildQuote?.nextTierPercent
+            ? `Add ${buildQuote.nextTierRemainingItems || 1} more item to unlock ${buildQuote.nextTierPercent}% bundle savings.`
+            : `Maximum ${buildQuote?.appliedTierPercent ?? 0}% full-stack savings unlocked.`}
+        </p>
+      </section>
+
+      {/* Main Layout: Left 8 cols Narrative + Topology + Slots, Right 4 cols Sticky Tier Summary */}
       <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-12">
         <div className="space-y-6 lg:col-span-8">
+          {/* Phase 1.2 + 3.3 Configurator Narrative Layer: Designed For + Outcomes + Buyer Proof */}
+          <section
+            className="border border-[var(--border-hairline)] border-l-4 bg-[var(--bg-surface)] p-5"
+            style={{
+              borderRadius: 'var(--radius-card)',
+              borderLeftColor: surface.accentColor,
+            }}
+            aria-label={`Designed for ${build.name}`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p
+                className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em]"
+                style={{ color: surface.inkColor }}
+              >
+                {renderConfiguratorPersonaIcon(persona.iconKey, 'h-3.5 w-3.5 shrink-0')}
+                <span>Designed for {build.name}</span>
+              </p>
+              <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                {build.slots.length} Curated Hardware Slots
+              </span>
+            </div>
+
+            <p className="mt-1.5 text-sm font-medium leading-relaxed text-[var(--text-primary)]">
+              {persona.whoItIsFor}
+            </p>
+
+            <ul className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {persona.outcomeBullets.slice(0, 3).map((outcome) => (
+                <li
+                  key={outcome}
+                  className="flex items-start gap-2 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]/55 px-3 py-2 text-xs text-[var(--text-primary)]"
+                  style={{ borderRadius: 'var(--radius-button)' }}
+                >
+                  <CheckCircle2
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                    style={{ color: surface.accentColor }}
+                  />
+                  <span>{outcome}</span>
+                </li>
+              ))}
+            </ul>
+
+            <p className="mt-3 border-t border-[var(--border-hairline)] pt-3 text-xs leading-relaxed text-[var(--text-secondary)]">
+              <strong className="font-semibold text-[var(--text-primary)]">Why these parts were curated:</strong>{' '}
+              {persona.curatedRationale}
+            </p>
+
+            <div
+              className="mt-3 flex flex-col gap-1.5 border px-3.5 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between"
+              style={{
+                borderRadius: 'var(--radius-button)',
+                backgroundColor: surface.tintBg,
+                borderColor: surface.borderTint,
+              }}
+            >
+              <p className="flex items-start gap-2 italic text-[var(--text-primary)]">
+                <Quote
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                  style={{ color: surface.accentColor }}
+                />
+                <span>“{persona.communityProof.quote}”</span>
+              </p>
+              <span className="shrink-0 pl-5 text-[11px] font-semibold not-italic text-[var(--text-secondary)] sm:pl-3">
+                — {persona.communityProof.authorInitials} · {persona.communityProof.authorRole}
+              </span>
+            </div>
+          </section>
+
           {/* Compact 5-Zone Setup Topology Visualizer (Zero Clutter When Stacking Multiples) */}
           <section
             className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5"
@@ -732,6 +1008,56 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                                   Storefront Sale Active · {product.saleBadgeText}
                                 </p>
                               )}
+                              {(() => {
+                                const rec = getSlotRecommendation(build.slug, slot.swapGroup, slot.roleLabel);
+                                const eduNote = getSlotEducationNote(build.slug, slot.swapGroup, slot.roleLabel);
+                                const isNoteOpen = Boolean(expandedNoteSlots[slot.id]);
+                                return (
+                                  <>
+                                    {rec && (
+                                      <p className="mt-1.5 flex items-start gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                                        <Sparkles className="mt-0.5 h-3 w-3 shrink-0" style={{ color: surface.accentColor }} />
+                                        <span>{rec}</span>
+                                      </p>
+                                    )}
+                                    {eduNote && (
+                                      <div className="mt-2">
+                                        <button
+                                          type="button"
+                                          aria-expanded={isNoteOpen}
+                                          onClick={() =>
+                                            setExpandedNoteSlots((prev) => ({
+                                              ...prev,
+                                              [slot.id]: !prev[slot.id],
+                                            }))
+                                          }
+                                          className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--brand-primary)] transition-colors hover:underline"
+                                        >
+                                          <Info className="h-3 w-3 shrink-0" />
+                                          <span>Why this matters: {eduNote.title}</span>
+                                          <ChevronDown
+                                            className={`h-3 w-3 shrink-0 transition-transform duration-150 ${
+                                              isNoteOpen ? 'rotate-180' : ''
+                                            }`}
+                                          />
+                                        </button>
+                                        {isNoteOpen && (
+                                          <p
+                                            className="sb-panel-reveal mt-1.5 border px-3 py-2 text-[11px] leading-relaxed text-[var(--text-primary)]"
+                                            style={{
+                                              borderRadius: 'var(--radius-button)',
+                                              backgroundColor: surface.tintBg,
+                                              borderColor: surface.borderTint,
+                                            }}
+                                          >
+                                            {eduNote.summary}
+                                          </p>
+                                        )}
+                                      </div>
+                                    )}
+                                  </>
+                                );
+                              })()}
                             </>
                           ) : (
                             <p className="mt-1 text-sm text-[var(--text-secondary)]">Select component</p>
@@ -1089,9 +1415,42 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
               Add Complete Build to Bag
             </button>
 
-            <p className="mt-2.5 text-center text-[11px] text-[var(--text-secondary)]">
-              Multi-unit monitors &amp; extras are included cleanly at checkout.
-            </p>
+            {/* High-Ticket CTA Trust & What-Happens-Next Layer */}
+            <div
+              className="mt-4 space-y-2.5 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]/60 p-3.5 text-xs"
+              style={{ borderRadius: 'var(--radius-button)' }}
+            >
+              <div className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
+                <Truck className="h-3.5 w-3.5 shrink-0 text-[var(--brand-primary)]" />
+                <span>{persona.shipWindow}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-2 font-medium text-[var(--text-primary)]">
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                  <span>{persona.warrantyLabel}</span>
+                </span>
+                {onOpenPolicy && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenPolicy('return-policy')}
+                    className="shrink-0 text-[11px] font-semibold text-[var(--brand-primary)] underline-offset-2 hover:underline"
+                  >
+                    Return Policy
+                  </button>
+                )}
+              </div>
+
+              <div className="border-t border-[var(--border-hairline)] pt-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                  What happens next
+                </p>
+                <ol className="mt-1.5 space-y-1 text-[11px] text-[var(--text-secondary)]">
+                  {STOREFRONT_TRUST_STANDARD.nextSteps.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
+                </ol>
+              </div>
+            </div>
           </div>
         </aside>
       </div>
@@ -1164,6 +1523,24 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                 <X className="h-4 w-4" />
               </button>
             </div>
+
+            {(() => {
+              const drawerRec = getSlotRecommendation(
+                build.slug,
+                swapDrawerSlot.swapGroup,
+                swapDrawerSlot.roleLabel
+              );
+              if (!drawerRec) return null;
+              return (
+                <div
+                  className="mt-3 flex items-start gap-2 border border-[var(--brand-primary)]/30 bg-[var(--surface-tint)] px-3 py-2.5 text-xs text-[var(--text-primary)]"
+                  style={{ borderRadius: 'var(--radius-button)' }}
+                >
+                  <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--brand-primary)]" />
+                  <span>{drawerRec}</span>
+                </div>
+              );
+            })()}
 
             {swapError && (
               <p className="mt-3 border border-red-500/40 bg-red-500/10 p-3 text-xs font-semibold text-red-600" style={{ borderRadius: 'var(--radius-button)' }}>

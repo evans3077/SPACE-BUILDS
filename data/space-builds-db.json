@@ -1,0 +1,3568 @@
+{
+  "catalogSeedVersion": 2,
+  "adminCredentialHash": null,
+  "storeProfile": {
+    "storeName": "Space Builds",
+    "tagline": "Precision Custom PCs, Workstations & Electronics",
+    "aboutText": "Space Builds curates high-trust computing setups for AI engineers, developers, home offices, gamers, graphic designers, and content creators—backed by transparent bundle savings.",
+    "country": "United States",
+    "city": "Austin, TX",
+    "physicalAddress": "410 Congress Ave, Suite 300, Austin, TX 78701",
+    "supportEmail": "support@spacebuilds.shop",
+    "supportPhone": "+1 (512) 555-0194",
+    "baseCurrency": "USD",
+    "discountPrecedence": "stack_both"
+  },
+  "themes": [
+    {
+      "themeKey": "orbital-command",
+      "displayName": "Orbital Command",
+      "visualCharacter": "Crisp dark-slate & high-contrast light surfaces, fine technical grid lines, high-clarity CTAs",
+      "heroStyle": "Split hero with featured build spotlight + quick persona tabs & instant Launch Build CTAs",
+      "bestFit": "Default Space Builds flagship look—balanced for conversion, speed, and technical credibility",
+      "isDefault": true,
+      "isActive": true
+    },
+    {
+      "themeKey": "studio-minimalist",
+      "displayName": "Studio Minimalist",
+      "visualCharacter": "Bright daylight alabaster surfaces, generous whitespace, editorial typography, hairline dividers",
+      "heroStyle": "Clean horizontal hero showcase with card-based persona selectors and calm spec summaries",
+      "bestFit": "Shoppers preferring an Apple/studio-like hardware storefront feel",
+      "isDefault": false,
+      "isActive": false
+    },
+    {
+      "themeKey": "esports-rig-lab",
+      "displayName": "Esports & Rig Lab",
+      "visualCharacter": "High-energy dark mode, crisp angled structure, bold performance/VRAM/FPS callouts",
+      "heroStyle": "High-impact dark hero spotlighting Gamer Setup, AI Workforce, and Content Creator builds",
+      "bestFit": "Gaming-heavy or performance-enthusiast storefronts",
+      "isDefault": false,
+      "isActive": false
+    },
+    {
+      "themeKey": "modular-blueprint",
+      "displayName": "Modular Grid / Blueprint",
+      "visualCharacter": "Technical schematic aesthetic with structured modular tiles, clear slot numbering, and spec blocks",
+      "heroStyle": "Bento-style hero tiles mapping directly to each build configurator",
+      "bestFit": "Power users, developers, and multi-monitor/component shoppers",
+      "isDefault": false,
+      "isActive": false
+    },
+    {
+      "themeKey": "warm-creator",
+      "displayName": "Warm Creator & Workspace",
+      "visualCharacter": "Warm neutral tones, inviting desk-setup framing, soft elevation cards",
+      "heroStyle": "Lifestyle-led hero pairing desks, lighting, audio, and displays with direct build entry",
+      "bestFit": "Content creators, graphic designers, and home-office-focused stores",
+      "isDefault": false,
+      "isActive": false
+    },
+    {
+      "themeKey": "mobile-express",
+      "displayName": "Compact Mobile-First Express",
+      "visualCharacter": "Ultra-streamlined, thumb-friendly vertical flow, compact summary strips, fast-scan cards",
+      "heroStyle": "Focused single-column hero switcher with prominent instant CTAs and sticky tier bar",
+      "bestFit": "High-mobile-traffic storefronts prioritizing rapid thumb checkout",
+      "isDefault": false,
+      "isActive": false
+    }
+  ],
+  "brandColors": {
+    "primaryHex": "#0284C7",
+    "accentHex": "#0EA5E9",
+    "surfaceTintHex": "#F0F9FF",
+    "onPrimaryHex": "#FFFFFF",
+    "onAccentHex": "#0F172A"
+  },
+  "currencies": [
+    {
+      "code": "USD",
+      "symbol": "$",
+      "label": "US Dollar",
+      "exchangeRateFromUsd": 1,
+      "regionHints": [
+        "US",
+        "CA",
+        "en-US"
+      ],
+      "isActive": true
+    },
+    {
+      "code": "GBP",
+      "symbol": "£",
+      "label": "British Pound",
+      "exchangeRateFromUsd": 0.79,
+      "regionHints": [
+        "GB",
+        "UK",
+        "en-GB"
+      ],
+      "isActive": true
+    },
+    {
+      "code": "KES",
+      "symbol": "KES ",
+      "label": "Kenyan Shilling",
+      "exchangeRateFromUsd": 129,
+      "regionHints": [
+        "KE",
+        "en-KE",
+        "sw-KE"
+      ],
+      "isActive": true
+    }
+  ],
+  "socialAccounts": [
+    {
+      "id": "soc-tiktok",
+      "platform": "tiktok",
+      "label": "TikTok",
+      "handleOrUrl": "",
+      "isConfirmed": false,
+      "displayOrder": 1
+    },
+    {
+      "id": "soc-instagram",
+      "platform": "instagram",
+      "label": "Instagram",
+      "handleOrUrl": "",
+      "isConfirmed": false,
+      "displayOrder": 2
+    },
+    {
+      "id": "soc-youtube",
+      "platform": "youtube",
+      "label": "YouTube",
+      "handleOrUrl": "",
+      "isConfirmed": false,
+      "displayOrder": 3
+    },
+    {
+      "id": "soc-facebook",
+      "platform": "facebook",
+      "label": "Facebook",
+      "handleOrUrl": "",
+      "isConfirmed": false,
+      "displayOrder": 4
+    },
+    {
+      "id": "soc-x",
+      "platform": "x",
+      "label": "X / Twitter",
+      "handleOrUrl": "",
+      "isConfirmed": false,
+      "displayOrder": 5
+    },
+    {
+      "id": "soc-linkedin",
+      "platform": "linkedin",
+      "label": "LinkedIn",
+      "handleOrUrl": "",
+      "isConfirmed": false,
+      "displayOrder": 6
+    }
+  ],
+  "legalDocuments": [
+    {
+      "slug": "return-policy",
+      "title": "Return & Warranty Policy",
+      "isFinalized": false,
+      "updatedAt": "2026-12-10T12:30:49.049Z",
+      "content": "# Return & Warranty Policy (Template Foundation)\n\n> **Template Notice:** Customize return windows, restocking terms, and local consumer compliance details in Admin → Store Setup before launching live.\n\n## 1. 30-Day Hardware Return Window\nUnopened hardware and undamaged custom build components may be returned within 30 days of delivery. Custom bundle tier discounts adjust proportionally if partial items from a discounted build are returned.\n\n## 2. Defective or Dead-on-Arrival (DOA) Units\nReport shipping damage or hardware defects within 7 days of delivery for priority replacement or full refund without restocking fees.\n\n## 3. Manufacturer Warranties\nAll workstations, laptops, GPUs, monitors, and peripherals carry full original manufacturer warranties alongside store support."
+    },
+    {
+      "slug": "privacy-policy",
+      "title": "Privacy Policy",
+      "isFinalized": false,
+      "updatedAt": "2026-12-10T12:30:49.049Z",
+      "content": "# Privacy Policy (Template Foundation)\n\n> **Template Notice:** Update your legal entity name, data protection contact, and regional privacy disclosures (GDPR/CCPA/Kenya DPA) before launch.\n\n## 1. Information We Collect\nWe collect account details, shipping addresses, saved build drafts, and order tracking records solely to fulfill orders, calculate regional currency pricing, and run optional referral attribution.\n\n## 2. Analytics & Marketing Pixels\nOptional Search Console, GA4, Meta, TikTok, or Google Ads tags run only when configured by the store administrator."
+    },
+    {
+      "slug": "terms",
+      "title": "Terms & Conditions",
+      "isFinalized": false,
+      "updatedAt": "2026-12-10T12:30:49.049Z",
+      "content": "# Terms of Service (Template Foundation)\n\n> **Template Notice:** Review and finalize governing law, shipping liability, and referral program payout terms before accepting live orders.\n\n## 1. Custom Build Integrity & Pricing\nTiered bundle discounts apply automatically to eligible same-category build configurations and extra accessories added inside a build flow.\n\n## 2. Referral Program Rules\nReferral commissions follow the store's active open-book commission rules and clear after the applicable return holding window."
+    }
+  ],
+  "analytics": {
+    "googleSearchConsoleMeta": "",
+    "bingSearchConsoleMeta": "",
+    "ga4MeasurementId": "",
+    "metaPixelId": "",
+    "tiktokPixelId": "",
+    "googleAdsId": ""
+  },
+  "referralRules": {
+    "isEnabled": true,
+    "commissionModel": "percentage",
+    "baseRatePercent": 5,
+    "flatBonusUsd": 25,
+    "tieredBonusNotes": "Open-book rule: 5% commission on referred orders after the 14-day return window; editable anytime by admin.",
+    "eligibleScope": "all_orders",
+    "attributionWindowDays": 30,
+    "returnHoldDays": 14,
+    "minPayoutUsd": 50
+  },
+  "adminGuide": [
+    {
+      "id": "guide-1",
+      "slug": "getting-started",
+      "section": "1. Quick Start",
+      "title": "First-Run Setup Checklist for Template Buyers",
+      "summary": "Everything you need to configure before going live with Space Builds.",
+      "steps": [
+        "Claim your Admin password on first visit (or set ADMIN_PASSCODE in server environment secrets).",
+        "Open Store Setup to enter your business location, physical address, support email/phone, and About description.",
+        "Confirm your active currencies (USD, GBP, KES) and review Legal & Return Policy templates.",
+        "Keep Orbital Command active or switch between the 6 design themes and set your Brand Hex Colors."
+      ]
+    },
+    {
+      "id": "guide-2",
+      "slug": "themes-and-colors",
+      "section": "2. Appearance",
+      "title": "Switching the 6 Design Themes & Hex Colors",
+      "summary": "How single-active theme switching and safe hex color skinning work.",
+      "steps": [
+        "Go to Admin → Themes & Hex Colors. Orbital Command is active by default.",
+        "Clicking Activate on any of the 6 patterns automatically deactivates the previous theme so styles never clash.",
+        "Enter valid 6-digit hex codes (#RRGGBB) for Primary, Accent, and Surface Tint—contrast text updates automatically for WCAG accessibility."
+      ]
+    },
+    {
+      "id": "guide-3",
+      "slug": "custom-builds-swaps",
+      "section": "3. Custom Builds",
+      "title": "Managing Hero Builds, Strict Swap Pools & Tiered Discounts",
+      "summary": "Configure Primary Hero vs. Secondary placement, category-locked swaps, and completion tiers.",
+      "steps": [
+        "Set placement to Primary Hero for your flagship 6 builds or Secondary for accessory bundles like Mobile Ecosystem.",
+        "Assign each slot a strict Swap Group (e.g. monitor_display). Shoppers can only swap monitors for monitors—never a desktop for a keyboard.",
+        "Enable Multi-Unit on display/accessory slots so shoppers can add 2–3 monitors without cluttering the UI.",
+        "Configure Tiered Bundle Discounts (e.g. 50% → 3%, 60% → 5%, 100% → 10%) separately from regular storefront sales."
+      ]
+    },
+    {
+      "id": "guide-4",
+      "slug": "catalog-and-cross-sells",
+      "section": "4. Catalog",
+      "title": "Products, Storefront Sales & Related Add-On Pairings",
+      "summary": "Increase Average Order Value by pairing standalone items with accessories.",
+      "steps": [
+        "Use Admin → Catalog to add products, set USD/GBP/KES pricing, and attach optional Storefront Sale discounts.",
+        "Link Related Add-On SKUs (e.g., pairing a laptop with a 3-screen extender, mouse, bag, and stylus) so every product page drives cross-sells."
+      ]
+    },
+    {
+      "id": "guide-5",
+      "slug": "seo-geo-aeo",
+      "section": "5. SEO, GEO & AEO",
+      "title": "Optimizing Builds & Products for Search & AI Discovery",
+      "summary": "Edit server-driven SEO titles, GEO summaries, and AEO FAQ blocks.",
+      "steps": [
+        "Open any build or product editor to customize SEO Title, Meta Description, and Keywords.",
+        "Write concise GEO Summaries highlighting ideal buyer personas and key hardware specs for AI search citations.",
+        "Add natural-language Q&A items under AEO FAQs—the server automatically publishes structured FAQPage and Product JSON-LD schema."
+      ]
+    },
+    {
+      "id": "guide-6",
+      "slug": "socials-and-analytics",
+      "section": "6. Footer & Pixels",
+      "title": "Conditional Social Icons & Marketing Pixel Hooks",
+      "summary": "Show only confirmed social accounts in the footer and connect Search Consoles/Pixels.",
+      "steps": [
+        "Under Admin → Store Setup, enter handles or URLs for TikTok, Instagram, YouTube, Facebook, X, or LinkedIn and toggle Confirmed.",
+        "Only confirmed accounts appear in the storefront footer; unconfirmed or blank platforms stay completely hidden.",
+        "Under Admin → Marketing & Referrals, paste your Google Search Console, Bing Search Console, GA4, Meta Pixel, TikTok Pixel, and Google Ads IDs."
+      ]
+    },
+    {
+      "id": "guide-7",
+      "slug": "open-book-referrals",
+      "section": "7. Referrals",
+      "title": "Configuring the Open-Book Referral Bonus Framework",
+      "summary": "Tailor commission rates, flat bonuses, and return holding windows.",
+      "steps": [
+        "Open Admin → Marketing & Referrals to choose Percentage, Flat Bonus, or Tiered commission rules.",
+        "Set eligible order scope (All Orders, Custom Builds Only, or First Order), attribution window days, and return holding period.",
+        "Customers immediately see your active terms in their Account → Refer & Earn dashboard."
+      ]
+    }
+  ],
+  "products": [
+    {
+      "id": "SB-SYS-001",
+      "sku": "SB-SYS-001",
+      "slug": "sb-sys-001-hp-z2-tower-g9-ai-workstation-core-i9-14900k-rtx",
+      "name": "HP Z2 Tower G9 AI Workstation (Core i9-14900K, RTX 4090 24GB, 64GB DDR5, 2TB NVMe)",
+      "brand": "HP",
+      "category": "Computers & Systems",
+      "categorySlug": "computers-systems",
+      "subcategory": "Desktops & Workstations",
+      "swapGroup": "workstation_desktop",
+      "builds": [
+        "AI Workforce"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 3699,
+      "priceGbp": 2922,
+      "priceKes": 477171,
+      "stockQty": 14,
+      "relatedAddOnSkus": [
+        "SB-PWR-001",
+        "SB-STR-001",
+        "SB-MON-005",
+        "SB-PER-001"
+      ],
+      "keySpecs": [
+        "24GB GDDR6X RTX 4090",
+        "64GB DDR5-5600",
+        "2TB PCIe Gen4 NVMe",
+        "ISV-Certified Chassis"
+      ],
+      "imageUrl": "/assets/products/sb-sys-001.png",
+      "isActive": true,
+      "seo": {
+        "title": "HP Z2 Tower G9 AI Workstation (Core i9-14900K, RTX 4090 24GB, 64GB DDR5, 2TB NVMe) | Space Builds",
+        "description": "HP Z2 Tower G9 AI Workstation (Core i9-14900K, RTX 4090 24GB, 64GB DDR5, 2TB NVMe) featuring 24GB GDDR6X RTX 4090, 64GB DDR5-5600, 2TB PCIe Gen4 NVMe. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "HP Z2 Tower G9 workstation RTX 4090 24GB local LLM AI PC",
+        "canonicalPath": "/products/sb-sys-001-hp-z2-tower-g9-ai-workstation-core-i9-14900k-rtx"
+      },
+      "geoSummary": "HP Z2 Tower G9 AI Workstation (Core i9-14900K, RTX 4090 24GB, 64GB DDR5, 2TB NVMe) sits in Computers & Systems (Desktops & Workstations) and is engineered for AI Workforce. Core specifications include 24GB GDDR6X RTX 4090, 64GB DDR5-5600, 2TB PCIe Gen4 NVMe, ISV-Certified Chassis.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the HP Z2 Tower G9 AI Workstation (Core i9-14900K, RTX 4090 24GB, 64GB DDR5, 2TB NVMe)?",
+          "answer": "HP Z2 Tower G9 AI Workstation (Core i9-14900K, RTX 4090 24GB, 64GB DDR5, 2TB NVMe) delivers 24GB GDDR6X RTX 4090, 64GB DDR5-5600, 2TB PCIe Gen4 NVMe, ISV-Certified Chassis."
+        },
+        {
+          "question": "Which custom builds pair best with the HP Z2 Tower G9 AI Workstation (Core i9-14900K, RTX 4090 24GB, 64GB DDR5, 2TB NVMe)?",
+          "answer": "It integrates directly with AI Workforce and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-SYS-002",
+      "sku": "SB-SYS-002",
+      "slug": "sb-sys-002-lenovo-thinkpad-p16-gen-2-mobile-workstation-cor",
+      "name": "Lenovo ThinkPad P16 Gen 2 Mobile Workstation (Core i9-14900HX, 64GB DDR5, 1TB NVMe)",
+      "brand": "Lenovo",
+      "category": "Computers & Systems",
+      "categorySlug": "computers-systems",
+      "subcategory": "Laptops",
+      "swapGroup": "developer_laptop",
+      "builds": [
+        "Developer's Dream"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 2499,
+      "priceGbp": 1974,
+      "priceKes": 322371,
+      "stockQty": 18,
+      "relatedAddOnSkus": [
+        "SB-MON-006",
+        "SB-CON-001",
+        "SB-PER-002",
+        "SB-CON-003"
+      ],
+      "keySpecs": [
+        "64GB DDR5-5600 RAM",
+        "1TB PCIe Gen4 NVMe",
+        "16-inch WQUXGA IPS",
+        "Dual Thunderbolt 4"
+      ],
+      "imageUrl": "/assets/products/sb-sys-002.avif",
+      "isActive": true,
+      "seo": {
+        "title": "Lenovo ThinkPad P16 Gen 2 Mobile Workstation (Core i9-14900HX, 64GB DDR5, 1TB NVMe) | Space Builds",
+        "description": "Lenovo ThinkPad P16 Gen 2 Mobile Workstation (Core i9-14900HX, 64GB DDR5, 1TB NVMe) featuring 64GB DDR5-5600 RAM, 1TB PCIe Gen4 NVMe, 16-inch WQUXGA IPS. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Lenovo ThinkPad P16 Gen 2 developer mobile workstation 64GB RAM",
+        "canonicalPath": "/products/sb-sys-002-lenovo-thinkpad-p16-gen-2-mobile-workstation-cor"
+      },
+      "geoSummary": "Lenovo ThinkPad P16 Gen 2 Mobile Workstation (Core i9-14900HX, 64GB DDR5, 1TB NVMe) sits in Computers & Systems (Laptops) and is engineered for Developer's Dream. Core specifications include 64GB DDR5-5600 RAM, 1TB PCIe Gen4 NVMe, 16-inch WQUXGA IPS, Dual Thunderbolt 4.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Lenovo ThinkPad P16 Gen 2 Mobile Workstation (Core i9-14900HX, 64GB DDR5, 1TB NVMe)?",
+          "answer": "Lenovo ThinkPad P16 Gen 2 Mobile Workstation (Core i9-14900HX, 64GB DDR5, 1TB NVMe) delivers 64GB DDR5-5600 RAM, 1TB PCIe Gen4 NVMe, 16-inch WQUXGA IPS, Dual Thunderbolt 4."
+        },
+        {
+          "question": "Which custom builds pair best with the Lenovo ThinkPad P16 Gen 2 Mobile Workstation (Core i9-14900HX, 64GB DDR5, 1TB NVMe)?",
+          "answer": "It integrates directly with Developer's Dream and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-SYS-003",
+      "sku": "SB-SYS-003",
+      "slug": "sb-sys-003-hp-elitebook-840-g11-business-ultrabook-core-ult",
+      "name": "HP EliteBook 840 G11 Business Ultrabook (Core Ultra 7 155U, 16GB RAM, 512GB NVMe)",
+      "brand": "HP",
+      "category": "Computers & Systems",
+      "categorySlug": "computers-systems",
+      "subcategory": "Laptops",
+      "swapGroup": "office_laptop",
+      "builds": [
+        "Home Office Setup"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 1149,
+      "priceGbp": 908,
+      "priceKes": 148221,
+      "salePriceUsd": 999,
+      "saleBadgeText": "Storefront Deal -$150",
+      "stockQty": 32,
+      "relatedAddOnSkus": [
+        "SB-MON-004",
+        "SB-PER-005",
+        "SB-CON-002",
+        "SB-CON-003"
+      ],
+      "keySpecs": [
+        "Intel Core Ultra 7 155U",
+        "16GB DDR5",
+        "512GB NVMe SSD",
+        "14-inch WUXGA Anti-Glare"
+      ],
+      "imageUrl": "/assets/products/sb-sys-003.webp",
+      "isActive": true,
+      "seo": {
+        "title": "HP EliteBook 840 G11 Business Ultrabook (Core Ultra 7 155U, 16GB RAM, 512GB NVMe) | Space Builds",
+        "description": "HP EliteBook 840 G11 Business Ultrabook (Core Ultra 7 155U, 16GB RAM, 512GB NVMe) featuring Intel Core Ultra 7 155U, 16GB DDR5, 512GB NVMe SSD. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "HP EliteBook 840 G11 business laptop 16GB RAM home office ultrabook",
+        "canonicalPath": "/products/sb-sys-003-hp-elitebook-840-g11-business-ultrabook-core-ult"
+      },
+      "geoSummary": "HP EliteBook 840 G11 Business Ultrabook (Core Ultra 7 155U, 16GB RAM, 512GB NVMe) sits in Computers & Systems (Laptops) and is engineered for Home Office Setup. Core specifications include Intel Core Ultra 7 155U, 16GB DDR5, 512GB NVMe SSD, 14-inch WUXGA Anti-Glare.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the HP EliteBook 840 G11 Business Ultrabook (Core Ultra 7 155U, 16GB RAM, 512GB NVMe)?",
+          "answer": "HP EliteBook 840 G11 Business Ultrabook (Core Ultra 7 155U, 16GB RAM, 512GB NVMe) delivers Intel Core Ultra 7 155U, 16GB DDR5, 512GB NVMe SSD, 14-inch WUXGA Anti-Glare."
+        },
+        {
+          "question": "Which custom builds pair best with the HP EliteBook 840 G11 Business Ultrabook (Core Ultra 7 155U, 16GB RAM, 512GB NVMe)?",
+          "answer": "It integrates directly with Home Office Setup and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-SYS-004",
+      "sku": "SB-SYS-004",
+      "slug": "sb-sys-004-acer-predator-orion-5000-gaming-desktop-core-i7-",
+      "name": "Acer Predator Orion 5000 Gaming Desktop (Core i7-14700F, RTX 4080 Super, 32GB DDR5, 2TB NVMe)",
+      "brand": "Acer",
+      "category": "Computers & Systems",
+      "categorySlug": "computers-systems",
+      "subcategory": "Desktops & Workstations",
+      "swapGroup": "gaming_system",
+      "builds": [
+        "Gamer Setup"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 2299,
+      "priceGbp": 1816,
+      "priceKes": 296571,
+      "stockQty": 12,
+      "relatedAddOnSkus": [
+        "SB-MON-001",
+        "SB-PER-003",
+        "SB-PER-004",
+        "SB-AUD-003"
+      ],
+      "keySpecs": [
+        "RTX 4080 Super 16GB",
+        "Core i7-14700F",
+        "32GB DDR5-5600",
+        "2TB PCIe 4.0 NVMe"
+      ],
+      "imageUrl": "/assets/products/sb-sys-004.webp",
+      "isActive": true,
+      "seo": {
+        "title": "Acer Predator Orion 5000 Gaming Desktop (Core i7-14700F, RTX 4080 Super, 32GB DDR5, 2TB NVMe) | Space Builds",
+        "description": "Acer Predator Orion 5000 Gaming Desktop (Core i7-14700F, RTX 4080 Super, 32GB DDR5, 2TB NVMe) featuring RTX 4080 Super 16GB, Core i7-14700F, 32GB DDR5-5600. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Acer Predator Orion 5000 RTX 4080 Super gaming desktop PC",
+        "canonicalPath": "/products/sb-sys-004-acer-predator-orion-5000-gaming-desktop-core-i7-"
+      },
+      "geoSummary": "Acer Predator Orion 5000 Gaming Desktop (Core i7-14700F, RTX 4080 Super, 32GB DDR5, 2TB NVMe) sits in Computers & Systems (Desktops & Workstations) and is engineered for Gamer Setup. Core specifications include RTX 4080 Super 16GB, Core i7-14700F, 32GB DDR5-5600, 2TB PCIe 4.0 NVMe.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Acer Predator Orion 5000 Gaming Desktop (Core i7-14700F, RTX 4080 Super, 32GB DDR5, 2TB NVMe)?",
+          "answer": "Acer Predator Orion 5000 Gaming Desktop (Core i7-14700F, RTX 4080 Super, 32GB DDR5, 2TB NVMe) delivers RTX 4080 Super 16GB, Core i7-14700F, 32GB DDR5-5600, 2TB PCIe 4.0 NVMe."
+        },
+        {
+          "question": "Which custom builds pair best with the Acer Predator Orion 5000 Gaming Desktop (Core i7-14700F, RTX 4080 Super, 32GB DDR5, 2TB NVMe)?",
+          "answer": "It integrates directly with Gamer Setup and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-SYS-005",
+      "sku": "SB-SYS-005",
+      "slug": "sb-sys-005-acer-predator-helios-16-gaming-laptop-core-i9-14",
+      "name": "Acer Predator Helios 16 Gaming Laptop (Core i9-14900HX, RTX 4070 8GB, 240Hz WQXGA, 32GB)",
+      "brand": "Acer",
+      "category": "Computers & Systems",
+      "categorySlug": "computers-systems",
+      "subcategory": "Laptops",
+      "swapGroup": "gaming_system",
+      "builds": [
+        "Gamer Setup"
+      ],
+      "isDefaultBuildItem": false,
+      "priceUsd": 1849,
+      "priceGbp": 1461,
+      "priceKes": 238521,
+      "stockQty": 16,
+      "relatedAddOnSkus": [
+        "SB-MON-008",
+        "SB-PER-004",
+        "SB-CON-003",
+        "SB-AUD-003"
+      ],
+      "keySpecs": [
+        "RTX 4070 140W TGP",
+        "16-inch 240Hz WQXGA IPS",
+        "32GB DDR5",
+        "1TB PCIe 4.0 NVMe"
+      ],
+      "imageUrl": "/assets/products/sb-sys-005.webp",
+      "isActive": true,
+      "seo": {
+        "title": "Acer Predator Helios 16 Gaming Laptop (Core i9-14900HX, RTX 4070 8GB, 240Hz WQXGA, 32GB) | Space Builds",
+        "description": "Acer Predator Helios 16 Gaming Laptop (Core i9-14900HX, RTX 4070 8GB, 240Hz WQXGA, 32GB) featuring RTX 4070 140W TGP, 16-inch 240Hz WQXGA IPS, 32GB DDR5. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Acer Predator Helios 16 gaming laptop RTX 4070 240Hz QHD+",
+        "canonicalPath": "/products/sb-sys-005-acer-predator-helios-16-gaming-laptop-core-i9-14"
+      },
+      "geoSummary": "Acer Predator Helios 16 Gaming Laptop (Core i9-14900HX, RTX 4070 8GB, 240Hz WQXGA, 32GB) sits in Computers & Systems (Laptops) and is engineered for Gamer Setup. Core specifications include RTX 4070 140W TGP, 16-inch 240Hz WQXGA IPS, 32GB DDR5, 1TB PCIe 4.0 NVMe.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Acer Predator Helios 16 Gaming Laptop (Core i9-14900HX, RTX 4070 8GB, 240Hz WQXGA, 32GB)?",
+          "answer": "Acer Predator Helios 16 Gaming Laptop (Core i9-14900HX, RTX 4070 8GB, 240Hz WQXGA, 32GB) delivers RTX 4070 140W TGP, 16-inch 240Hz WQXGA IPS, 32GB DDR5, 1TB PCIe 4.0 NVMe."
+        },
+        {
+          "question": "Which custom builds pair best with the Acer Predator Helios 16 Gaming Laptop (Core i9-14900HX, RTX 4070 8GB, 240Hz WQXGA, 32GB)?",
+          "answer": "It integrates directly with Gamer Setup and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-SYS-006",
+      "sku": "SB-SYS-006",
+      "slug": "sb-sys-006-asus-proart-station-pd5-creative-tower-core-i9-1",
+      "name": "ASUS ProArt Station PD5 Creative Tower (Core i9-14900, RTX 4070 Ti Super, 64GB DDR5, 2TB NVMe)",
+      "brand": "ASUS",
+      "category": "Computers & Systems",
+      "categorySlug": "computers-systems",
+      "subcategory": "Desktops & Workstations",
+      "swapGroup": "creator_system",
+      "builds": [
+        "Graphic Designer",
+        "Content Creator"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 2599,
+      "priceGbp": 2053,
+      "priceKes": 335271,
+      "stockQty": 15,
+      "relatedAddOnSkus": [
+        "SB-MON-003",
+        "SB-PER-006",
+        "SB-AUD-001",
+        "SB-AUD-002"
+      ],
+      "keySpecs": [
+        "Core i9-14900",
+        "RTX 4070 Ti Super 16GB",
+        "64GB DDR5",
+        "Dual 2TB NVMe Tool-Free Chassis"
+      ],
+      "imageUrl": "/assets/products/sb-sys-006.png",
+      "isActive": true,
+      "seo": {
+        "title": "ASUS ProArt Station PD5 Creative Tower (Core i9-14900, RTX 4070 Ti Super, 64GB DDR5, 2TB NVMe) | Space Builds",
+        "description": "ASUS ProArt Station PD5 Creative Tower (Core i9-14900, RTX 4070 Ti Super, 64GB DDR5, 2TB NVMe) featuring Core i9-14900, RTX 4070 Ti Super 16GB, 64GB DDR5. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "ASUS ProArt Station PD5 creator workstation 4K editing graphic design PC",
+        "canonicalPath": "/products/sb-sys-006-asus-proart-station-pd5-creative-tower-core-i9-1"
+      },
+      "geoSummary": "ASUS ProArt Station PD5 Creative Tower (Core i9-14900, RTX 4070 Ti Super, 64GB DDR5, 2TB NVMe) sits in Computers & Systems (Desktops & Workstations) and is engineered for Graphic Designer, Content Creator. Core specifications include Core i9-14900, RTX 4070 Ti Super 16GB, 64GB DDR5, Dual 2TB NVMe Tool-Free Chassis.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the ASUS ProArt Station PD5 Creative Tower (Core i9-14900, RTX 4070 Ti Super, 64GB DDR5, 2TB NVMe)?",
+          "answer": "ASUS ProArt Station PD5 Creative Tower (Core i9-14900, RTX 4070 Ti Super, 64GB DDR5, 2TB NVMe) delivers Core i9-14900, RTX 4070 Ti Super 16GB, 64GB DDR5, Dual 2TB NVMe Tool-Free Chassis."
+        },
+        {
+          "question": "Which custom builds pair best with the ASUS ProArt Station PD5 Creative Tower (Core i9-14900, RTX 4070 Ti Super, 64GB DDR5, 2TB NVMe)?",
+          "answer": "It integrates directly with Graphic Designer, Content Creator and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-SYS-007",
+      "sku": "SB-SYS-007",
+      "slug": "sb-sys-007-apple-macbook-pro-14-m4-pro-14-core-cpu-36gb-uni",
+      "name": "Apple MacBook Pro 14\" M4 Pro (14-Core CPU, 36GB Unified Memory, 1TB SSD, Liquid Retina XDR)",
+      "brand": "Apple",
+      "category": "Computers & Systems",
+      "categorySlug": "computers-systems",
+      "subcategory": "Laptops",
+      "swapGroup": "creator_system",
+      "builds": [
+        "Graphic Designer",
+        "Content Creator",
+        "Developer's Dream"
+      ],
+      "isDefaultBuildItem": false,
+      "priceUsd": 2399,
+      "priceGbp": 1895,
+      "priceKes": 309471,
+      "stockQty": 19,
+      "relatedAddOnSkus": [
+        "SB-MON-003",
+        "SB-PER-006",
+        "SB-CON-001",
+        "SB-CON-003"
+      ],
+      "keySpecs": [
+        "M4 Pro 14-Core Silicon",
+        "36GB Unified RAM",
+        "1TB NVMe SSD",
+        "1600-nit XDR P3 Display"
+      ],
+      "imageUrl": "/assets/products/sb-sys-007.webp",
+      "isActive": true,
+      "seo": {
+        "title": "Apple MacBook Pro 14\" M4 Pro (14-Core CPU, 36GB Unified Memory, 1TB SSD, Liquid Retina XDR) | Space Builds",
+        "description": "Apple MacBook Pro 14\" M4 Pro (14-Core CPU, 36GB Unified Memory, 1TB SSD, Liquid Retina XDR) featuring M4 Pro 14-Core Silicon, 36GB Unified RAM, 1TB NVMe SSD. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Apple MacBook Pro 14 M4 Pro studio laptop 36GB creator laptop",
+        "canonicalPath": "/products/sb-sys-007-apple-macbook-pro-14-m4-pro-14-core-cpu-36gb-uni"
+      },
+      "geoSummary": "Apple MacBook Pro 14\" M4 Pro (14-Core CPU, 36GB Unified Memory, 1TB SSD, Liquid Retina XDR) sits in Computers & Systems (Laptops) and is engineered for Graphic Designer, Content Creator, Developer's Dream. Core specifications include M4 Pro 14-Core Silicon, 36GB Unified RAM, 1TB NVMe SSD, 1600-nit XDR P3 Display.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Apple MacBook Pro 14\" M4 Pro (14-Core CPU, 36GB Unified Memory, 1TB SSD, Liquid Retina XDR)?",
+          "answer": "Apple MacBook Pro 14\" M4 Pro (14-Core CPU, 36GB Unified Memory, 1TB SSD, Liquid Retina XDR) delivers M4 Pro 14-Core Silicon, 36GB Unified RAM, 1TB NVMe SSD, 1600-nit XDR P3 Display."
+        },
+        {
+          "question": "Which custom builds pair best with the Apple MacBook Pro 14\" M4 Pro (14-Core CPU, 36GB Unified Memory, 1TB SSD, Liquid Retina XDR)?",
+          "answer": "It integrates directly with Graphic Designer, Content Creator, Developer's Dream and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-SYS-008",
+      "sku": "SB-SYS-008",
+      "slug": "sb-sys-008-acer-swift-go-14-ai-ultrabook-core-ultra-7-155h-",
+      "name": "Acer Swift Go 14 AI Ultrabook (Core Ultra 7 155H, 16GB LPDDR5X, 1TB NVMe, 14\" OLED)",
+      "brand": "Acer",
+      "category": "Computers & Systems",
+      "categorySlug": "computers-systems",
+      "subcategory": "Laptops",
+      "swapGroup": "office_laptop",
+      "builds": [
+        "Home Office Setup"
+      ],
+      "isDefaultBuildItem": false,
+      "priceUsd": 899,
+      "priceGbp": 710,
+      "priceKes": 115971,
+      "stockQty": 29,
+      "relatedAddOnSkus": [
+        "SB-MON-004",
+        "SB-PER-005",
+        "SB-CON-002",
+        "SB-CON-003"
+      ],
+      "keySpecs": [
+        "Core Ultra 7 155H NPU",
+        "16GB LPDDR5X",
+        "1TB PCIe 4.0 SSD",
+        "14-inch 2.8K 90Hz OLED"
+      ],
+      "imageUrl": "/assets/products/sb-sys-008.webp",
+      "isActive": true,
+      "seo": {
+        "title": "Acer Swift Go 14 AI Ultrabook (Core Ultra 7 155H, 16GB LPDDR5X, 1TB NVMe, 14\" OLED) | Space Builds",
+        "description": "Acer Swift Go 14 AI Ultrabook (Core Ultra 7 155H, 16GB LPDDR5X, 1TB NVMe, 14\" OLED) featuring Core Ultra 7 155H NPU, 16GB LPDDR5X, 1TB PCIe 4.0 SSD. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Acer Swift Go 14 AI ultrabook OLED laptop remote office computer",
+        "canonicalPath": "/products/sb-sys-008-acer-swift-go-14-ai-ultrabook-core-ultra-7-155h-"
+      },
+      "geoSummary": "Acer Swift Go 14 AI Ultrabook (Core Ultra 7 155H, 16GB LPDDR5X, 1TB NVMe, 14\" OLED) sits in Computers & Systems (Laptops) and is engineered for Home Office Setup. Core specifications include Core Ultra 7 155H NPU, 16GB LPDDR5X, 1TB PCIe 4.0 SSD, 14-inch 2.8K 90Hz OLED.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Acer Swift Go 14 AI Ultrabook (Core Ultra 7 155H, 16GB LPDDR5X, 1TB NVMe, 14\" OLED)?",
+          "answer": "Acer Swift Go 14 AI Ultrabook (Core Ultra 7 155H, 16GB LPDDR5X, 1TB NVMe, 14\" OLED) delivers Core Ultra 7 155H NPU, 16GB LPDDR5X, 1TB PCIe 4.0 SSD, 14-inch 2.8K 90Hz OLED."
+        },
+        {
+          "question": "Which custom builds pair best with the Acer Swift Go 14 AI Ultrabook (Core Ultra 7 155H, 16GB LPDDR5X, 1TB NVMe, 14\" OLED)?",
+          "answer": "It integrates directly with Home Office Setup and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-SYS-009",
+      "sku": "SB-SYS-009",
+      "slug": "sb-sys-009-dell-xps-15-9530-performance-laptop-core-i7-1370",
+      "name": "Dell XPS 15 9530 Performance Laptop (Core i7-13700H, 32GB DDR5, 1TB NVMe, RTX 4060)",
+      "brand": "Dell",
+      "category": "Computers & Systems",
+      "categorySlug": "computers-systems",
+      "subcategory": "Laptops",
+      "swapGroup": "developer_laptop",
+      "builds": [
+        "Developer's Dream"
+      ],
+      "isDefaultBuildItem": false,
+      "priceUsd": 1799,
+      "priceGbp": 1421,
+      "priceKes": 232071,
+      "stockQty": 17,
+      "relatedAddOnSkus": [
+        "SB-MON-005",
+        "SB-CON-001",
+        "SB-PER-001",
+        "SB-CON-003"
+      ],
+      "keySpecs": [
+        "Intel Core i7-13700H",
+        "32GB DDR5-4800",
+        "1TB NVMe SSD",
+        "15.6-inch InfinityEdge FHD+"
+      ],
+      "imageUrl": "/assets/products/sb-sys-009.avif",
+      "isActive": true,
+      "seo": {
+        "title": "Dell XPS 15 9530 Performance Laptop (Core i7-13700H, 32GB DDR5, 1TB NVMe, RTX 4060) | Space Builds",
+        "description": "Dell XPS 15 9530 Performance Laptop (Core i7-13700H, 32GB DDR5, 1TB NVMe, RTX 4060) featuring Intel Core i7-13700H, 32GB DDR5-4800, 1TB NVMe SSD. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Dell XPS 15 9530 developer laptop 32GB DDR5 InfinityEdge display",
+        "canonicalPath": "/products/sb-sys-009-dell-xps-15-9530-performance-laptop-core-i7-1370"
+      },
+      "geoSummary": "Dell XPS 15 9530 Performance Laptop (Core i7-13700H, 32GB DDR5, 1TB NVMe, RTX 4060) sits in Computers & Systems (Laptops) and is engineered for Developer's Dream. Core specifications include Intel Core i7-13700H, 32GB DDR5-4800, 1TB NVMe SSD, 15.6-inch InfinityEdge FHD+.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Dell XPS 15 9530 Performance Laptop (Core i7-13700H, 32GB DDR5, 1TB NVMe, RTX 4060)?",
+          "answer": "Dell XPS 15 9530 Performance Laptop (Core i7-13700H, 32GB DDR5, 1TB NVMe, RTX 4060) delivers Intel Core i7-13700H, 32GB DDR5-4800, 1TB NVMe SSD, 15.6-inch InfinityEdge FHD+."
+        },
+        {
+          "question": "Which custom builds pair best with the Dell XPS 15 9530 Performance Laptop (Core i7-13700H, 32GB DDR5, 1TB NVMe, RTX 4060)?",
+          "answer": "It integrates directly with Developer's Dream and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-SYS-010",
+      "sku": "SB-SYS-010",
+      "slug": "sb-sys-010-hp-omen-16-transcend-gaming-laptop-core-i7-14700",
+      "name": "HP OMEN 16 Transcend Gaming Laptop (Core i7-14700HX, RTX 4070 8GB, 240Hz QHD+, 32GB)",
+      "brand": "HP",
+      "category": "Computers & Systems",
+      "categorySlug": "computers-systems",
+      "subcategory": "Laptops",
+      "swapGroup": "gaming_system",
+      "builds": [
+        "Gamer Setup"
+      ],
+      "isDefaultBuildItem": false,
+      "priceUsd": 1699,
+      "priceGbp": 1342,
+      "priceKes": 219171,
+      "stockQty": 15,
+      "relatedAddOnSkus": [
+        "SB-MON-001",
+        "SB-PER-003",
+        "SB-AUD-003",
+        "SB-CON-003"
+      ],
+      "keySpecs": [
+        "RTX 4070 8GB",
+        "Core i7-14700HX",
+        "240Hz QHD+ Anti-Glare",
+        "32GB DDR5",
+        "1TB NVMe"
+      ],
+      "imageUrl": "/assets/products/sb-sys-010.avif",
+      "isActive": true,
+      "seo": {
+        "title": "HP OMEN 16 Transcend Gaming Laptop (Core i7-14700HX, RTX 4070 8GB, 240Hz QHD+, 32GB) | Space Builds",
+        "description": "HP OMEN 16 Transcend Gaming Laptop (Core i7-14700HX, RTX 4070 8GB, 240Hz QHD+, 32GB) featuring RTX 4070 8GB, Core i7-14700HX, 240Hz QHD+ Anti-Glare. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "HP OMEN 16 gaming laptop RTX 4070 240Hz QHD+ HyperX audio",
+        "canonicalPath": "/products/sb-sys-010-hp-omen-16-transcend-gaming-laptop-core-i7-14700"
+      },
+      "geoSummary": "HP OMEN 16 Transcend Gaming Laptop (Core i7-14700HX, RTX 4070 8GB, 240Hz QHD+, 32GB) sits in Computers & Systems (Laptops) and is engineered for Gamer Setup. Core specifications include RTX 4070 8GB, Core i7-14700HX, 240Hz QHD+ Anti-Glare, 32GB DDR5, 1TB NVMe.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the HP OMEN 16 Transcend Gaming Laptop (Core i7-14700HX, RTX 4070 8GB, 240Hz QHD+, 32GB)?",
+          "answer": "HP OMEN 16 Transcend Gaming Laptop (Core i7-14700HX, RTX 4070 8GB, 240Hz QHD+, 32GB) delivers RTX 4070 8GB, Core i7-14700HX, 240Hz QHD+ Anti-Glare, 32GB DDR5, 1TB NVMe."
+        },
+        {
+          "question": "Which custom builds pair best with the HP OMEN 16 Transcend Gaming Laptop (Core i7-14700HX, RTX 4070 8GB, 240Hz QHD+, 32GB)?",
+          "answer": "It integrates directly with Gamer Setup and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-GPU-001",
+      "sku": "SB-GPU-001",
+      "slug": "sb-gpu-001-nvidia-geforce-rtx-4090-founders-edition-24gb-gd",
+      "name": "NVIDIA GeForce RTX 4090 Founders Edition (24GB GDDR6X, Ada Lovelace, PCIe 4.0 x16)",
+      "brand": "NVIDIA",
+      "category": "Core PC Components",
+      "categorySlug": "core-pc-components",
+      "subcategory": "Graphics Cards (GPUs)",
+      "swapGroup": "ai_gpu",
+      "builds": [
+        "AI Workforce"
+      ],
+      "isDefaultBuildItem": false,
+      "priceUsd": 1899,
+      "priceGbp": 1500,
+      "priceKes": 244971,
+      "stockQty": 9,
+      "relatedAddOnSkus": [
+        "SB-PWR-001",
+        "SB-STR-001"
+      ],
+      "keySpecs": [
+        "24GB GDDR6X",
+        "16,384 CUDA Cores",
+        "4th-Gen Tensor Cores",
+        "Dual-Axial Flow Cooling"
+      ],
+      "imageUrl": "/assets/products/sb-gpu-001.jpg",
+      "isActive": true,
+      "seo": {
+        "title": "NVIDIA GeForce RTX 4090 Founders Edition (24GB GDDR6X, Ada Lovelace, PCIe 4.0 x16) | Space Builds",
+        "description": "NVIDIA GeForce RTX 4090 Founders Edition (24GB GDDR6X, Ada Lovelace, PCIe 4.0 x16) featuring 24GB GDDR6X, 16,384 CUDA Cores, 4th-Gen Tensor Cores. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "NVIDIA GeForce RTX 4090 Founders Edition 24GB VRAM AI compute GPU",
+        "canonicalPath": "/products/sb-gpu-001-nvidia-geforce-rtx-4090-founders-edition-24gb-gd"
+      },
+      "geoSummary": "NVIDIA GeForce RTX 4090 Founders Edition (24GB GDDR6X, Ada Lovelace, PCIe 4.0 x16) sits in Core PC Components (Graphics Cards (GPUs)) and is engineered for AI Workforce. Core specifications include 24GB GDDR6X, 16,384 CUDA Cores, 4th-Gen Tensor Cores, Dual-Axial Flow Cooling.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the NVIDIA GeForce RTX 4090 Founders Edition (24GB GDDR6X, Ada Lovelace, PCIe 4.0 x16)?",
+          "answer": "NVIDIA GeForce RTX 4090 Founders Edition (24GB GDDR6X, Ada Lovelace, PCIe 4.0 x16) delivers 24GB GDDR6X, 16,384 CUDA Cores, 4th-Gen Tensor Cores, Dual-Axial Flow Cooling."
+        },
+        {
+          "question": "Which custom builds pair best with the NVIDIA GeForce RTX 4090 Founders Edition (24GB GDDR6X, Ada Lovelace, PCIe 4.0 x16)?",
+          "answer": "It integrates directly with AI Workforce and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-STR-001",
+      "sku": "SB-STR-001",
+      "slug": "sb-str-001-samsung-990-pro-4tb-pcie-gen4-x4-nvme-m-2-ssd-7-",
+      "name": "Samsung 990 PRO 4TB PCIe Gen4 x4 NVMe M.2 SSD (7,450 MB/s)",
+      "brand": "Samsung",
+      "category": "Core PC Components",
+      "categorySlug": "core-pc-components",
+      "subcategory": "Storage (SSDs & Drives)",
+      "swapGroup": "nvme_storage",
+      "builds": [
+        "AI Workforce",
+        "Content Creator"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 319,
+      "priceGbp": 252,
+      "priceKes": 41151,
+      "stockQty": 45,
+      "relatedAddOnSkus": [
+        "SB-SYS-001",
+        "SB-SYS-006"
+      ],
+      "keySpecs": [
+        "4TB Capacity",
+        "7,450 MB/s Sequential Read",
+        "6,900 MB/s Write",
+        "V-NAND 3-bit MLC"
+      ],
+      "imageUrl": "/assets/products/sb-str-001.webp",
+      "isActive": true,
+      "seo": {
+        "title": "Samsung 990 PRO 4TB PCIe Gen4 x4 NVMe M.2 SSD (7,450 MB/s) | Space Builds",
+        "description": "Samsung 990 PRO 4TB PCIe Gen4 x4 NVMe M.2 SSD (7,450 MB/s) featuring 4TB Capacity, 7,450 MB/s Sequential Read, 6,900 MB/s Write. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Samsung 990 PRO 4TB NVMe SSD PCIe 4.0 AI weights 4K footage drive",
+        "canonicalPath": "/products/sb-str-001-samsung-990-pro-4tb-pcie-gen4-x4-nvme-m-2-ssd-7-"
+      },
+      "geoSummary": "Samsung 990 PRO 4TB PCIe Gen4 x4 NVMe M.2 SSD (7,450 MB/s) sits in Core PC Components (Storage (SSDs & Drives)) and is engineered for AI Workforce, Content Creator. Core specifications include 4TB Capacity, 7,450 MB/s Sequential Read, 6,900 MB/s Write, V-NAND 3-bit MLC.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Samsung 990 PRO 4TB PCIe Gen4 x4 NVMe M.2 SSD (7,450 MB/s)?",
+          "answer": "Samsung 990 PRO 4TB PCIe Gen4 x4 NVMe M.2 SSD (7,450 MB/s) delivers 4TB Capacity, 7,450 MB/s Sequential Read, 6,900 MB/s Write, V-NAND 3-bit MLC."
+        },
+        {
+          "question": "Which custom builds pair best with the Samsung 990 PRO 4TB PCIe Gen4 x4 NVMe M.2 SSD (7,450 MB/s)?",
+          "answer": "It integrates directly with AI Workforce, Content Creator and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-RAM-001",
+      "sku": "SB-RAM-001",
+      "slug": "sb-ram-001-corsair-vengeance-ddr5-64gb-2x32gb-5600mhz-works",
+      "name": "Corsair Vengeance DDR5 64GB (2x32GB) 5600MHz Workstation Memory Kit",
+      "brand": "Corsair",
+      "category": "Core PC Components",
+      "categorySlug": "core-pc-components",
+      "subcategory": "Memory (RAM)",
+      "swapGroup": "ddr5_kit",
+      "builds": [
+        "AI Workforce"
+      ],
+      "isDefaultBuildItem": false,
+      "priceUsd": 219,
+      "priceGbp": 173,
+      "priceKes": 28251,
+      "stockQty": 34,
+      "relatedAddOnSkus": [
+        "SB-SYS-001"
+      ],
+      "keySpecs": [
+        "64GB (2x32GB) DDR5",
+        "5600MT/s CL40",
+        "Onboard Voltage Regulation",
+        "Intel XMP 3.0"
+      ],
+      "imageUrl": "/assets/products/sb-ram-001.avif",
+      "isActive": true,
+      "seo": {
+        "title": "Corsair Vengeance DDR5 64GB (2x32GB) 5600MHz Workstation Memory Kit | Space Builds",
+        "description": "Corsair Vengeance DDR5 64GB (2x32GB) 5600MHz Workstation Memory Kit featuring 64GB (2x32GB) DDR5, 5600MT/s CL40, Onboard Voltage Regulation. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Corsair Vengeance DDR5 64GB workstation memory kit AI RAM upgrade",
+        "canonicalPath": "/products/sb-ram-001-corsair-vengeance-ddr5-64gb-2x32gb-5600mhz-works"
+      },
+      "geoSummary": "Corsair Vengeance DDR5 64GB (2x32GB) 5600MHz Workstation Memory Kit sits in Core PC Components (Memory (RAM)) and is engineered for AI Workforce. Core specifications include 64GB (2x32GB) DDR5, 5600MT/s CL40, Onboard Voltage Regulation, Intel XMP 3.0.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Corsair Vengeance DDR5 64GB (2x32GB) 5600MHz Workstation Memory Kit?",
+          "answer": "Corsair Vengeance DDR5 64GB (2x32GB) 5600MHz Workstation Memory Kit delivers 64GB (2x32GB) DDR5, 5600MT/s CL40, Onboard Voltage Regulation, Intel XMP 3.0."
+        },
+        {
+          "question": "Which custom builds pair best with the Corsair Vengeance DDR5 64GB (2x32GB) 5600MHz Workstation Memory Kit?",
+          "answer": "It integrates directly with AI Workforce and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-MON-001",
+      "sku": "SB-MON-001",
+      "slug": "sb-mon-001-lg-ultragear-27gs95qe-27-qhd-240hz-oled-gaming-m",
+      "name": "LG UltraGear 27GS95QE 27\" QHD 240Hz OLED Gaming Monitor (0.03ms, G-Sync)",
+      "brand": "LG",
+      "category": "Monitors & Displays",
+      "categorySlug": "monitors-displays",
+      "subcategory": "Gaming Monitors",
+      "swapGroup": "monitor_display",
+      "builds": [
+        "Gamer Setup"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 699,
+      "priceGbp": 552,
+      "priceKes": 90171,
+      "stockQty": 20,
+      "relatedAddOnSkus": [
+        "SB-MON-007",
+        "SB-CON-004"
+      ],
+      "keySpecs": [
+        "27-inch QHD 2560x1440 OLED",
+        "240Hz Refresh",
+        "0.03ms GtG",
+        "Anti-Glare Low Reflection"
+      ],
+      "imageUrl": "/assets/products/sb-mon-001.jpg",
+      "isActive": true,
+      "seo": {
+        "title": "LG UltraGear 27GS95QE 27\" QHD 240Hz OLED Gaming Monitor (0.03ms, G-Sync) | Space Builds",
+        "description": "LG UltraGear 27GS95QE 27\" QHD 240Hz OLED Gaming Monitor (0.03ms, G-Sync) featuring 27-inch QHD 2560x1440 OLED, 240Hz Refresh, 0.03ms GtG. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "LG UltraGear 27GS95QE 27 inch 240Hz OLED gaming monitor",
+        "canonicalPath": "/products/sb-mon-001-lg-ultragear-27gs95qe-27-qhd-240hz-oled-gaming-m"
+      },
+      "geoSummary": "LG UltraGear 27GS95QE 27\" QHD 240Hz OLED Gaming Monitor (0.03ms, G-Sync) sits in Monitors & Displays (Gaming Monitors) and is engineered for Gamer Setup. Core specifications include 27-inch QHD 2560x1440 OLED, 240Hz Refresh, 0.03ms GtG, Anti-Glare Low Reflection.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the LG UltraGear 27GS95QE 27\" QHD 240Hz OLED Gaming Monitor (0.03ms, G-Sync)?",
+          "answer": "LG UltraGear 27GS95QE 27\" QHD 240Hz OLED Gaming Monitor (0.03ms, G-Sync) delivers 27-inch QHD 2560x1440 OLED, 240Hz Refresh, 0.03ms GtG, Anti-Glare Low Reflection."
+        },
+        {
+          "question": "Which custom builds pair best with the LG UltraGear 27GS95QE 27\" QHD 240Hz OLED Gaming Monitor (0.03ms, G-Sync)?",
+          "answer": "It integrates directly with Gamer Setup and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-MON-002",
+      "sku": "SB-MON-002",
+      "slug": "sb-mon-002-samsung-odyssey-oled-g8-g9-series-34-uwqhd-175hz",
+      "name": "Samsung Odyssey OLED G8/G9 Series 34\" UWQHD 175Hz Curved Ultrawide Monitor",
+      "brand": "Samsung",
+      "category": "Monitors & Displays",
+      "categorySlug": "monitors-displays",
+      "subcategory": "Ultrawide & Curved Productivity Monitors",
+      "swapGroup": "monitor_display",
+      "builds": [
+        "Developer's Dream"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 899,
+      "priceGbp": 710,
+      "priceKes": 115971,
+      "salePriceUsd": 799,
+      "saleBadgeText": "Storefront Deal -$100",
+      "stockQty": 16,
+      "relatedAddOnSkus": [
+        "SB-MON-007",
+        "SB-CON-001"
+      ],
+      "keySpecs": [
+        "1800R Curved QD-OLED",
+        "3440x1440 UWQHD",
+        "175Hz Refresh",
+        "DisplayHDR True Black 400"
+      ],
+      "imageUrl": "/assets/products/sb-mon-002.webp",
+      "isActive": true,
+      "seo": {
+        "title": "Samsung Odyssey OLED G8/G9 Series 34\" UWQHD 175Hz Curved Ultrawide Monitor | Space Builds",
+        "description": "Samsung Odyssey OLED G8/G9 Series 34\" UWQHD 175Hz Curved Ultrawide Monitor featuring 1800R Curved QD-OLED, 3440x1440 UWQHD, 175Hz Refresh. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Samsung Odyssey OLED ultrawide curved monitor developer coding display",
+        "canonicalPath": "/products/sb-mon-002-samsung-odyssey-oled-g8-g9-series-34-uwqhd-175hz"
+      },
+      "geoSummary": "Samsung Odyssey OLED G8/G9 Series 34\" UWQHD 175Hz Curved Ultrawide Monitor sits in Monitors & Displays (Ultrawide & Curved Productivity Monitors) and is engineered for Developer's Dream. Core specifications include 1800R Curved QD-OLED, 3440x1440 UWQHD, 175Hz Refresh, DisplayHDR True Black 400.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Samsung Odyssey OLED G8/G9 Series 34\" UWQHD 175Hz Curved Ultrawide Monitor?",
+          "answer": "Samsung Odyssey OLED G8/G9 Series 34\" UWQHD 175Hz Curved Ultrawide Monitor delivers 1800R Curved QD-OLED, 3440x1440 UWQHD, 175Hz Refresh, DisplayHDR True Black 400."
+        },
+        {
+          "question": "Which custom builds pair best with the Samsung Odyssey OLED G8/G9 Series 34\" UWQHD 175Hz Curved Ultrawide Monitor?",
+          "answer": "It integrates directly with Developer's Dream and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-MON-003",
+      "sku": "SB-MON-003",
+      "slug": "sb-mon-003-benq-designvue-pd2706u-27-4k-uhd-ips-creator-mon",
+      "name": "BenQ DesignVue PD2706U 27\" 4K UHD IPS Creator Monitor (95% P3, 90W USB-C)",
+      "brand": "BenQ",
+      "category": "Monitors & Displays",
+      "categorySlug": "monitors-displays",
+      "subcategory": "Color-Accurate & Creator Monitors",
+      "swapGroup": "monitor_display",
+      "builds": [
+        "Graphic Designer",
+        "Content Creator"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 579,
+      "priceGbp": 457,
+      "priceKes": 74691,
+      "stockQty": 24,
+      "relatedAddOnSkus": [
+        "SB-MON-007",
+        "SB-CON-004"
+      ],
+      "keySpecs": [
+        "27-inch 4K UHD IPS",
+        "Pantone Validated Delta E <= 3",
+        "95% DCI-P3",
+        "90W USB-C KVM"
+      ],
+      "imageUrl": "/assets/products/sb-mon-003.avif",
+      "isActive": true,
+      "seo": {
+        "title": "BenQ DesignVue PD2706U 27\" 4K UHD IPS Creator Monitor (95% P3, 90W USB-C) | Space Builds",
+        "description": "BenQ DesignVue PD2706U 27\" 4K UHD IPS Creator Monitor (95% P3, 90W USB-C) featuring 27-inch 4K UHD IPS, Pantone Validated Delta E <= 3, 95% DCI-P3. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "BenQ PD2706U 27 inch 4K creator monitor Pantone calibrated designer display",
+        "canonicalPath": "/products/sb-mon-003-benq-designvue-pd2706u-27-4k-uhd-ips-creator-mon"
+      },
+      "geoSummary": "BenQ DesignVue PD2706U 27\" 4K UHD IPS Creator Monitor (95% P3, 90W USB-C) sits in Monitors & Displays (Color-Accurate & Creator Monitors) and is engineered for Graphic Designer, Content Creator. Core specifications include 27-inch 4K UHD IPS, Pantone Validated Delta E <= 3, 95% DCI-P3, 90W USB-C KVM.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the BenQ DesignVue PD2706U 27\" 4K UHD IPS Creator Monitor (95% P3, 90W USB-C)?",
+          "answer": "BenQ DesignVue PD2706U 27\" 4K UHD IPS Creator Monitor (95% P3, 90W USB-C) delivers 27-inch 4K UHD IPS, Pantone Validated Delta E <= 3, 95% DCI-P3, 90W USB-C KVM."
+        },
+        {
+          "question": "Which custom builds pair best with the BenQ DesignVue PD2706U 27\" 4K UHD IPS Creator Monitor (95% P3, 90W USB-C)?",
+          "answer": "It integrates directly with Graphic Designer, Content Creator and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-MON-004",
+      "sku": "SB-MON-004",
+      "slug": "sb-mon-004-hp-series-5-24-fhd-ips-ergonomic-office-monitor-",
+      "name": "HP Series 5 24\" FHD IPS Ergonomic Office Monitor (100Hz, Anti-Glare)",
+      "brand": "HP",
+      "category": "Monitors & Displays",
+      "categorySlug": "monitors-displays",
+      "subcategory": "Office & Extension Monitors",
+      "swapGroup": "monitor_display",
+      "builds": [
+        "Home Office Setup"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 169,
+      "priceGbp": 134,
+      "priceKes": 21801,
+      "stockQty": 48,
+      "relatedAddOnSkus": [
+        "SB-MON-007",
+        "SB-CON-002"
+      ],
+      "keySpecs": [
+        "23.8-inch FHD 1920x1080 IPS",
+        "100Hz Smooth Refresh",
+        "99% sRGB",
+        "HP Eye Ease"
+      ],
+      "imageUrl": "/assets/products/sb-mon-004.jpg",
+      "isActive": true,
+      "seo": {
+        "title": "HP Series 5 24\" FHD IPS Ergonomic Office Monitor (100Hz, Anti-Glare) | Space Builds",
+        "description": "HP Series 5 24\" FHD IPS Ergonomic Office Monitor (100Hz, Anti-Glare) featuring 23.8-inch FHD 1920x1080 IPS, 100Hz Smooth Refresh, 99% sRGB. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "HP Series 5 24 inch FHD IPS office monitor home office display",
+        "canonicalPath": "/products/sb-mon-004-hp-series-5-24-fhd-ips-ergonomic-office-monitor-"
+      },
+      "geoSummary": "HP Series 5 24\" FHD IPS Ergonomic Office Monitor (100Hz, Anti-Glare) sits in Monitors & Displays (Office & Extension Monitors) and is engineered for Home Office Setup. Core specifications include 23.8-inch FHD 1920x1080 IPS, 100Hz Smooth Refresh, 99% sRGB, HP Eye Ease.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the HP Series 5 24\" FHD IPS Ergonomic Office Monitor (100Hz, Anti-Glare)?",
+          "answer": "HP Series 5 24\" FHD IPS Ergonomic Office Monitor (100Hz, Anti-Glare) delivers 23.8-inch FHD 1920x1080 IPS, 100Hz Smooth Refresh, 99% sRGB, HP Eye Ease."
+        },
+        {
+          "question": "Which custom builds pair best with the HP Series 5 24\" FHD IPS Ergonomic Office Monitor (100Hz, Anti-Glare)?",
+          "answer": "It integrates directly with Home Office Setup and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-MON-005",
+      "sku": "SB-MON-005",
+      "slug": "sb-mon-005-dell-ultrasharp-u2725qe-27-4k-uhd-thunderbolt-4-",
+      "name": "Dell UltraSharp U2725QE 27\" 4K UHD Thunderbolt 4 Hub Monitor (IPS Black, 140W PD)",
+      "brand": "Dell",
+      "category": "Monitors & Displays",
+      "categorySlug": "monitors-displays",
+      "subcategory": "Color-Accurate & Creator Monitors",
+      "swapGroup": "monitor_display",
+      "builds": [
+        "AI Workforce",
+        "Developer's Dream"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 699,
+      "priceGbp": 552,
+      "priceKes": 90171,
+      "stockQty": 21,
+      "relatedAddOnSkus": [
+        "SB-MON-007",
+        "SB-CON-004"
+      ],
+      "keySpecs": [
+        "27-inch 4K IPS Black 3000:1",
+        "120Hz Refresh",
+        "Thunderbolt 4 140W PD",
+        "Integrated KVM"
+      ],
+      "imageUrl": "/assets/products/sb-mon-005.png",
+      "isActive": true,
+      "seo": {
+        "title": "Dell UltraSharp U2725QE 27\" 4K UHD Thunderbolt 4 Hub Monitor (IPS Black, 140W PD) | Space Builds",
+        "description": "Dell UltraSharp U2725QE 27\" 4K UHD Thunderbolt 4 Hub Monitor (IPS Black, 140W PD) featuring 27-inch 4K IPS Black 3000:1, 120Hz Refresh, Thunderbolt 4 140W PD. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Dell UltraSharp U2725QE 4K Thunderbolt 4 hub workstation monitor",
+        "canonicalPath": "/products/sb-mon-005-dell-ultrasharp-u2725qe-27-4k-uhd-thunderbolt-4-"
+      },
+      "geoSummary": "Dell UltraSharp U2725QE 27\" 4K UHD Thunderbolt 4 Hub Monitor (IPS Black, 140W PD) sits in Monitors & Displays (Color-Accurate & Creator Monitors) and is engineered for AI Workforce, Developer's Dream. Core specifications include 27-inch 4K IPS Black 3000:1, 120Hz Refresh, Thunderbolt 4 140W PD, Integrated KVM.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Dell UltraSharp U2725QE 27\" 4K UHD Thunderbolt 4 Hub Monitor (IPS Black, 140W PD)?",
+          "answer": "Dell UltraSharp U2725QE 27\" 4K UHD Thunderbolt 4 Hub Monitor (IPS Black, 140W PD) delivers 27-inch 4K IPS Black 3000:1, 120Hz Refresh, Thunderbolt 4 140W PD, Integrated KVM."
+        },
+        {
+          "question": "Which custom builds pair best with the Dell UltraSharp U2725QE 27\" 4K UHD Thunderbolt 4 Hub Monitor (IPS Black, 140W PD)?",
+          "answer": "It integrates directly with AI Workforce, Developer's Dream and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-MON-006",
+      "sku": "SB-MON-006",
+      "slug": "sb-mon-006-acer-pm161q-15-6-full-hd-ips-portable-dual-displ",
+      "name": "Acer PM161Q 15.6\" Full HD IPS Portable Dual-Display Monitor (USB-C)",
+      "brand": "Acer",
+      "category": "Monitors & Displays",
+      "categorySlug": "monitors-displays",
+      "subcategory": "Office & Extension Monitors",
+      "swapGroup": "monitor_display",
+      "builds": [
+        "Developer's Dream",
+        "Home Office Setup"
+      ],
+      "isDefaultBuildItem": false,
+      "priceUsd": 169,
+      "priceGbp": 134,
+      "priceKes": 21801,
+      "stockQty": 30,
+      "relatedAddOnSkus": [
+        "SB-SYS-002",
+        "SB-SYS-003",
+        "SB-CON-003"
+      ],
+      "keySpecs": [
+        "15.6-inch 1080p IPS Portable Panel",
+        "Single-Cable USB-C + Mini HDMI",
+        "Slim Kickstand"
+      ],
+      "imageUrl": "/assets/products/sb-mon-006.jpg",
+      "isActive": true,
+      "seo": {
+        "title": "Acer PM161Q 15.6\" Full HD IPS Portable Dual-Display Monitor (USB-C) | Space Builds",
+        "description": "Acer PM161Q 15.6\" Full HD IPS Portable Dual-Display Monitor (USB-C) featuring 15.6-inch 1080p IPS Portable Panel, Single-Cable USB-C + Mini HDMI, Slim Kickstand. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Acer PM161Q portable USB-C laptop extension monitor travel dual display",
+        "canonicalPath": "/products/sb-mon-006-acer-pm161q-15-6-full-hd-ips-portable-dual-displ"
+      },
+      "geoSummary": "Acer PM161Q 15.6\" Full HD IPS Portable Dual-Display Monitor (USB-C) sits in Monitors & Displays (Office & Extension Monitors) and is engineered for Developer's Dream, Home Office Setup. Core specifications include 15.6-inch 1080p IPS Portable Panel, Single-Cable USB-C + Mini HDMI, Slim Kickstand.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Acer PM161Q 15.6\" Full HD IPS Portable Dual-Display Monitor (USB-C)?",
+          "answer": "Acer PM161Q 15.6\" Full HD IPS Portable Dual-Display Monitor (USB-C) delivers 15.6-inch 1080p IPS Portable Panel, Single-Cable USB-C + Mini HDMI, Slim Kickstand."
+        },
+        {
+          "question": "Which custom builds pair best with the Acer PM161Q 15.6\" Full HD IPS Portable Dual-Display Monitor (USB-C)?",
+          "answer": "It integrates directly with Developer's Dream, Home Office Setup and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-MON-008",
+      "sku": "SB-MON-008",
+      "slug": "sb-mon-008-acer-predator-x27u-27-wqhd-240hz-oled-gaming-mon",
+      "name": "Acer Predator X27U 27\" WQHD 240Hz OLED Gaming Monitor (0.03ms, KVM USB-C 90W)",
+      "brand": "Acer",
+      "category": "Monitors & Displays",
+      "categorySlug": "monitors-displays",
+      "subcategory": "Gaming Monitors",
+      "swapGroup": "monitor_display",
+      "builds": [
+        "Gamer Setup"
+      ],
+      "isDefaultBuildItem": false,
+      "priceUsd": 649,
+      "priceGbp": 513,
+      "priceKes": 83721,
+      "stockQty": 14,
+      "relatedAddOnSkus": [
+        "SB-MON-007",
+        "SB-SYS-004",
+        "SB-SYS-005"
+      ],
+      "keySpecs": [
+        "27-inch 2560x1440 OLED",
+        "240Hz Refresh",
+        "99% DCI-P3",
+        "Built-In KVM + 90W USB-C"
+      ],
+      "imageUrl": "/assets/products/sb-mon-008.jpg",
+      "isActive": true,
+      "seo": {
+        "title": "Acer Predator X27U 27\" WQHD 240Hz OLED Gaming Monitor (0.03ms, KVM USB-C 90W) | Space Builds",
+        "description": "Acer Predator X27U 27\" WQHD 240Hz OLED Gaming Monitor (0.03ms, KVM USB-C 90W) featuring 27-inch 2560x1440 OLED, 240Hz Refresh, 99% DCI-P3. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Acer Predator X27U 27 inch OLED 240Hz gaming monitor",
+        "canonicalPath": "/products/sb-mon-008-acer-predator-x27u-27-wqhd-240hz-oled-gaming-mon"
+      },
+      "geoSummary": "Acer Predator X27U 27\" WQHD 240Hz OLED Gaming Monitor (0.03ms, KVM USB-C 90W) sits in Monitors & Displays (Gaming Monitors) and is engineered for Gamer Setup. Core specifications include 27-inch 2560x1440 OLED, 240Hz Refresh, 99% DCI-P3, Built-In KVM + 90W USB-C.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Acer Predator X27U 27\" WQHD 240Hz OLED Gaming Monitor (0.03ms, KVM USB-C 90W)?",
+          "answer": "Acer Predator X27U 27\" WQHD 240Hz OLED Gaming Monitor (0.03ms, KVM USB-C 90W) delivers 27-inch 2560x1440 OLED, 240Hz Refresh, 99% DCI-P3, Built-In KVM + 90W USB-C."
+        },
+        {
+          "question": "Which custom builds pair best with the Acer Predator X27U 27\" WQHD 240Hz OLED Gaming Monitor (0.03ms, KVM USB-C 90W)?",
+          "answer": "It integrates directly with Gamer Setup and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-MON-007",
+      "sku": "SB-MON-007",
+      "slug": "sb-mon-007-ergotron-lx-single-monitor-arm-desk-mount-alumin",
+      "name": "Ergotron LX Single Monitor Arm Desk Mount (Aluminum, VESA 75/100)",
+      "brand": "Ergotron",
+      "category": "Monitors & Displays",
+      "categorySlug": "monitors-displays",
+      "subcategory": "Monitor Arms & Mounts",
+      "swapGroup": "monitor_arm",
+      "builds": [
+        "Graphic Designer",
+        "Developer's Dream"
+      ],
+      "isDefaultBuildItem": false,
+      "priceUsd": 179,
+      "priceGbp": 141,
+      "priceKes": 23091,
+      "stockQty": 36,
+      "relatedAddOnSkus": [
+        "SB-MON-001",
+        "SB-MON-002",
+        "SB-MON-003"
+      ],
+      "keySpecs": [
+        "Supports Displays up to 34-inch / 25 lbs",
+        "Constant Force Lift",
+        "360-Degree Rotation"
+      ],
+      "imageUrl": "/assets/products/sb-mon-007.jpg",
+      "isActive": true,
+      "seo": {
+        "title": "Ergotron LX Single Monitor Arm Desk Mount (Aluminum, VESA 75/100) | Space Builds",
+        "description": "Ergotron LX Single Monitor Arm Desk Mount (Aluminum, VESA 75/100) featuring Supports Displays up to 34-inch / 25 lbs, Constant Force Lift, 360-Degree Rotation. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Ergotron LX monitor arm ergonomic VESA desk mount",
+        "canonicalPath": "/products/sb-mon-007-ergotron-lx-single-monitor-arm-desk-mount-alumin"
+      },
+      "geoSummary": "Ergotron LX Single Monitor Arm Desk Mount (Aluminum, VESA 75/100) sits in Monitors & Displays (Monitor Arms & Mounts) and is engineered for Graphic Designer, Developer's Dream. Core specifications include Supports Displays up to 34-inch / 25 lbs, Constant Force Lift, 360-Degree Rotation.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Ergotron LX Single Monitor Arm Desk Mount (Aluminum, VESA 75/100)?",
+          "answer": "Ergotron LX Single Monitor Arm Desk Mount (Aluminum, VESA 75/100) delivers Supports Displays up to 34-inch / 25 lbs, Constant Force Lift, 360-Degree Rotation."
+        },
+        {
+          "question": "Which custom builds pair best with the Ergotron LX Single Monitor Arm Desk Mount (Aluminum, VESA 75/100)?",
+          "answer": "It integrates directly with Graphic Designer, Developer's Dream and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-PER-001",
+      "sku": "SB-PER-001",
+      "slug": "sb-per-001-keychron-q1-pro-qmk-via-wireless-custom-mechanic",
+      "name": "Keychron Q1 Pro QMK/VIA Wireless Custom Mechanical Keyboard (CNC Aluminum)",
+      "brand": "Keychron",
+      "category": "Input & Peripherals",
+      "categorySlug": "input-peripherals",
+      "subcategory": "Keyboards",
+      "swapGroup": "keyboard_input",
+      "builds": [
+        "Developer's Dream",
+        "AI Workforce"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 199,
+      "priceGbp": 157,
+      "priceKes": 25671,
+      "salePriceUsd": 179,
+      "saleBadgeText": "Storefront Deal -$20",
+      "stockQty": 38,
+      "relatedAddOnSkus": [
+        "SB-PER-002",
+        "SB-CON-004"
+      ],
+      "keySpecs": [
+        "75% Full CNC Aluminum Body",
+        "Hot-Swappable PCB",
+        "QMK/VIA Programmable Knob"
+      ],
+      "imageUrl": "/assets/products/sb-per-001.webp",
+      "isActive": true,
+      "seo": {
+        "title": "Keychron Q1 Pro QMK/VIA Wireless Custom Mechanical Keyboard (CNC Aluminum) | Space Builds",
+        "description": "Keychron Q1 Pro QMK/VIA Wireless Custom Mechanical Keyboard (CNC Aluminum) featuring 75% Full CNC Aluminum Body, Hot-Swappable PCB, QMK/VIA Programmable Knob. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Keychron Q1 Pro wireless mechanical keyboard programmer keyboard",
+        "canonicalPath": "/products/sb-per-001-keychron-q1-pro-qmk-via-wireless-custom-mechanic"
+      },
+      "geoSummary": "Keychron Q1 Pro QMK/VIA Wireless Custom Mechanical Keyboard (CNC Aluminum) sits in Input & Peripherals (Keyboards) and is engineered for Developer's Dream, AI Workforce. Core specifications include 75% Full CNC Aluminum Body, Hot-Swappable PCB, QMK/VIA Programmable Knob.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Keychron Q1 Pro QMK/VIA Wireless Custom Mechanical Keyboard (CNC Aluminum)?",
+          "answer": "Keychron Q1 Pro QMK/VIA Wireless Custom Mechanical Keyboard (CNC Aluminum) delivers 75% Full CNC Aluminum Body, Hot-Swappable PCB, QMK/VIA Programmable Knob."
+        },
+        {
+          "question": "Which custom builds pair best with the Keychron Q1 Pro QMK/VIA Wireless Custom Mechanical Keyboard (CNC Aluminum)?",
+          "answer": "It integrates directly with Developer's Dream, AI Workforce and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-PER-002",
+      "sku": "SB-PER-002",
+      "slug": "sb-per-002-logitech-mx-master-3s-performance-wireless-mouse",
+      "name": "Logitech MX Master 3S Performance Wireless Mouse (8K DPI, Quiet Clicks, MagSpeed)",
+      "brand": "Logitech",
+      "category": "Input & Peripherals",
+      "categorySlug": "input-peripherals",
+      "subcategory": "Mice & Pointing Devices",
+      "swapGroup": "mouse_input",
+      "builds": [
+        "Developer's Dream",
+        "Graphic Designer"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 99,
+      "priceGbp": 78,
+      "priceKes": 12771,
+      "stockQty": 54,
+      "relatedAddOnSkus": [
+        "SB-PER-001",
+        "SB-SYS-002"
+      ],
+      "keySpecs": [
+        "8,000 DPI Darkfield Sensor",
+        "Electromagnetic MagSpeed Wheel",
+        "3-Device Flow Switch"
+      ],
+      "imageUrl": "/assets/products/sb-per-002.webp",
+      "isActive": true,
+      "seo": {
+        "title": "Logitech MX Master 3S Performance Wireless Mouse (8K DPI, Quiet Clicks, MagSpeed) | Space Builds",
+        "description": "Logitech MX Master 3S Performance Wireless Mouse (8K DPI, Quiet Clicks, MagSpeed) featuring 8,000 DPI Darkfield Sensor, Electromagnetic MagSpeed Wheel, 3-Device Flow Switch. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Logitech MX Master 3S wireless ergonomic productivity mouse",
+        "canonicalPath": "/products/sb-per-002-logitech-mx-master-3s-performance-wireless-mouse"
+      },
+      "geoSummary": "Logitech MX Master 3S Performance Wireless Mouse (8K DPI, Quiet Clicks, MagSpeed) sits in Input & Peripherals (Mice & Pointing Devices) and is engineered for Developer's Dream, Graphic Designer. Core specifications include 8,000 DPI Darkfield Sensor, Electromagnetic MagSpeed Wheel, 3-Device Flow Switch.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Logitech MX Master 3S Performance Wireless Mouse (8K DPI, Quiet Clicks, MagSpeed)?",
+          "answer": "Logitech MX Master 3S Performance Wireless Mouse (8K DPI, Quiet Clicks, MagSpeed) delivers 8,000 DPI Darkfield Sensor, Electromagnetic MagSpeed Wheel, 3-Device Flow Switch."
+        },
+        {
+          "question": "Which custom builds pair best with the Logitech MX Master 3S Performance Wireless Mouse (8K DPI, Quiet Clicks, MagSpeed)?",
+          "answer": "It integrates directly with Developer's Dream, Graphic Designer and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-PER-003",
+      "sku": "SB-PER-003",
+      "slug": "sb-per-003-wooting-60he-rapid-trigger-hall-effect-gaming-ke",
+      "name": "Wooting 60HE+ Rapid-Trigger Hall-Effect Gaming Keyboard (8000Hz Polling)",
+      "brand": "Wooting",
+      "category": "Input & Peripherals",
+      "categorySlug": "input-peripherals",
+      "subcategory": "Keyboards",
+      "swapGroup": "keyboard_input",
+      "builds": [
+        "Gamer Setup"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 189,
+      "priceGbp": 149,
+      "priceKes": 24381,
+      "stockQty": 26,
+      "relatedAddOnSkus": [
+        "SB-PER-004",
+        "SB-MON-001"
+      ],
+      "keySpecs": [
+        "Lekker Magnetic Hall-Effect Switches",
+        "0.1mm Rapid Trigger Actuation",
+        "USB-C Braided"
+      ],
+      "imageUrl": "/assets/products/sb-per-003.webp",
+      "isActive": true,
+      "seo": {
+        "title": "Wooting 60HE+ Rapid-Trigger Hall-Effect Gaming Keyboard (8000Hz Polling) | Space Builds",
+        "description": "Wooting 60HE+ Rapid-Trigger Hall-Effect Gaming Keyboard (8000Hz Polling) featuring Lekker Magnetic Hall-Effect Switches, 0.1mm Rapid Trigger Actuation, USB-C Braided. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Wooting 60HE+ rapid trigger magnetic esports gaming keyboard",
+        "canonicalPath": "/products/sb-per-003-wooting-60he-rapid-trigger-hall-effect-gaming-ke"
+      },
+      "geoSummary": "Wooting 60HE+ Rapid-Trigger Hall-Effect Gaming Keyboard (8000Hz Polling) sits in Input & Peripherals (Keyboards) and is engineered for Gamer Setup. Core specifications include Lekker Magnetic Hall-Effect Switches, 0.1mm Rapid Trigger Actuation, USB-C Braided.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Wooting 60HE+ Rapid-Trigger Hall-Effect Gaming Keyboard (8000Hz Polling)?",
+          "answer": "Wooting 60HE+ Rapid-Trigger Hall-Effect Gaming Keyboard (8000Hz Polling) delivers Lekker Magnetic Hall-Effect Switches, 0.1mm Rapid Trigger Actuation, USB-C Braided."
+        },
+        {
+          "question": "Which custom builds pair best with the Wooting 60HE+ Rapid-Trigger Hall-Effect Gaming Keyboard (8000Hz Polling)?",
+          "answer": "It integrates directly with Gamer Setup and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-PER-004",
+      "sku": "SB-PER-004",
+      "slug": "sb-per-004-logitech-g-pro-x-superlight-2-lightspeed-wireles",
+      "name": "Logitech G Pro X Superlight 2 Lightspeed Wireless Gaming Mouse (60g, HERO 2)",
+      "brand": "Logitech",
+      "category": "Input & Peripherals",
+      "categorySlug": "input-peripherals",
+      "subcategory": "Mice & Pointing Devices",
+      "swapGroup": "mouse_input",
+      "builds": [
+        "Gamer Setup"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 159,
+      "priceGbp": 126,
+      "priceKes": 20511,
+      "stockQty": 33,
+      "relatedAddOnSkus": [
+        "SB-PER-003",
+        "SB-MON-001"
+      ],
+      "keySpecs": [
+        "60g Ultralight Chassis",
+        "HERO 2 44K Sensor",
+        "4KHz Wireless Polling",
+        "95h Battery"
+      ],
+      "imageUrl": "/assets/products/sb-per-004.webp",
+      "isActive": true,
+      "seo": {
+        "title": "Logitech G Pro X Superlight 2 Lightspeed Wireless Gaming Mouse (60g, HERO 2) | Space Builds",
+        "description": "Logitech G Pro X Superlight 2 Lightspeed Wireless Gaming Mouse (60g, HERO 2) featuring 60g Ultralight Chassis, HERO 2 44K Sensor, 4KHz Wireless Polling. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Logitech G Pro X Superlight 2 wireless esports mouse 60g",
+        "canonicalPath": "/products/sb-per-004-logitech-g-pro-x-superlight-2-lightspeed-wireles"
+      },
+      "geoSummary": "Logitech G Pro X Superlight 2 Lightspeed Wireless Gaming Mouse (60g, HERO 2) sits in Input & Peripherals (Mice & Pointing Devices) and is engineered for Gamer Setup. Core specifications include 60g Ultralight Chassis, HERO 2 44K Sensor, 4KHz Wireless Polling, 95h Battery.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Logitech G Pro X Superlight 2 Lightspeed Wireless Gaming Mouse (60g, HERO 2)?",
+          "answer": "Logitech G Pro X Superlight 2 Lightspeed Wireless Gaming Mouse (60g, HERO 2) delivers 60g Ultralight Chassis, HERO 2 44K Sensor, 4KHz Wireless Polling, 95h Battery."
+        },
+        {
+          "question": "Which custom builds pair best with the Logitech G Pro X Superlight 2 Lightspeed Wireless Gaming Mouse (60g, HERO 2)?",
+          "answer": "It integrates directly with Gamer Setup and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-PER-005",
+      "sku": "SB-PER-005",
+      "slug": "sb-per-005-logitech-mx-keys-s-wireless-illuminated-keyboard",
+      "name": "Logitech MX Keys S Wireless Illuminated Keyboard & Precision Productivity Combo",
+      "brand": "Logitech",
+      "category": "Input & Peripherals",
+      "categorySlug": "input-peripherals",
+      "subcategory": "Keyboards",
+      "swapGroup": "keyboard_input",
+      "builds": [
+        "Home Office Setup"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 119,
+      "priceGbp": 94,
+      "priceKes": 15351,
+      "stockQty": 60,
+      "relatedAddOnSkus": [
+        "SB-SYS-003",
+        "SB-MON-004"
+      ],
+      "keySpecs": [
+        "Low-Profile Scissor Keys",
+        "Smart Backlighting",
+        "Logi Bolt + Bluetooth Multi-Host"
+      ],
+      "imageUrl": "/assets/products/sb-per-005.webp",
+      "isActive": true,
+      "seo": {
+        "title": "Logitech MX Keys S Wireless Illuminated Keyboard & Precision Productivity Combo | Space Builds",
+        "description": "Logitech MX Keys S Wireless Illuminated Keyboard & Precision Productivity Combo featuring Low-Profile Scissor Keys, Smart Backlighting, Logi Bolt + Bluetooth Multi-Host. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Logitech MX Keys S quiet wireless office keyboard home office",
+        "canonicalPath": "/products/sb-per-005-logitech-mx-keys-s-wireless-illuminated-keyboard"
+      },
+      "geoSummary": "Logitech MX Keys S Wireless Illuminated Keyboard & Precision Productivity Combo sits in Input & Peripherals (Keyboards) and is engineered for Home Office Setup. Core specifications include Low-Profile Scissor Keys, Smart Backlighting, Logi Bolt + Bluetooth Multi-Host.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Logitech MX Keys S Wireless Illuminated Keyboard & Precision Productivity Combo?",
+          "answer": "Logitech MX Keys S Wireless Illuminated Keyboard & Precision Productivity Combo delivers Low-Profile Scissor Keys, Smart Backlighting, Logi Bolt + Bluetooth Multi-Host."
+        },
+        {
+          "question": "Which custom builds pair best with the Logitech MX Keys S Wireless Illuminated Keyboard & Precision Productivity Combo?",
+          "answer": "It integrates directly with Home Office Setup and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-PER-006",
+      "sku": "SB-PER-006",
+      "slug": "sb-per-006-wacom-cintiq-16-creative-pen-display-full-hd-ips",
+      "name": "Wacom Cintiq 16 Creative Pen Display (Full HD IPS, Pro Pen 2, 8,192 Levels)",
+      "brand": "Wacom",
+      "category": "Input & Peripherals",
+      "categorySlug": "input-peripherals",
+      "subcategory": "Drawing Tablets & Pen Displays",
+      "swapGroup": "drawing_tablet",
+      "builds": [
+        "Graphic Designer"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 649,
+      "priceGbp": 513,
+      "priceKes": 83721,
+      "stockQty": 17,
+      "relatedAddOnSkus": [
+        "SB-MON-003",
+        "SB-SYS-006"
+      ],
+      "keySpecs": [
+        "15.6-inch Anti-Glare FHD Display",
+        "Wacom Pro Pen 2 (8,192 Pressure Levels)",
+        "Fold-Out Legs"
+      ],
+      "imageUrl": "/assets/products/sb-per-006.webp",
+      "isActive": true,
+      "seo": {
+        "title": "Wacom Cintiq 16 Creative Pen Display (Full HD IPS, Pro Pen 2, 8,192 Levels) | Space Builds",
+        "description": "Wacom Cintiq 16 Creative Pen Display (Full HD IPS, Pro Pen 2, 8,192 Levels) featuring 15.6-inch Anti-Glare FHD Display, Wacom Pro Pen 2 (8,192 Pressure Levels), Fold-Out Legs. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Wacom Cintiq 16 drawing pen display graphic designer tablet",
+        "canonicalPath": "/products/sb-per-006-wacom-cintiq-16-creative-pen-display-full-hd-ips"
+      },
+      "geoSummary": "Wacom Cintiq 16 Creative Pen Display (Full HD IPS, Pro Pen 2, 8,192 Levels) sits in Input & Peripherals (Drawing Tablets & Pen Displays) and is engineered for Graphic Designer. Core specifications include 15.6-inch Anti-Glare FHD Display, Wacom Pro Pen 2 (8,192 Pressure Levels), Fold-Out Legs.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Wacom Cintiq 16 Creative Pen Display (Full HD IPS, Pro Pen 2, 8,192 Levels)?",
+          "answer": "Wacom Cintiq 16 Creative Pen Display (Full HD IPS, Pro Pen 2, 8,192 Levels) delivers 15.6-inch Anti-Glare FHD Display, Wacom Pro Pen 2 (8,192 Pressure Levels), Fold-Out Legs."
+        },
+        {
+          "question": "Which custom builds pair best with the Wacom Cintiq 16 Creative Pen Display (Full HD IPS, Pro Pen 2, 8,192 Levels)?",
+          "answer": "It integrates directly with Graphic Designer and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-AUD-001",
+      "sku": "SB-AUD-001",
+      "slug": "sb-aud-001-logitech-brio-4k-ultra-hd-pro-streaming-webcam-h",
+      "name": "Logitech Brio 4K Ultra HD Pro Streaming Webcam (HDR, RightLight 3, Windows Hello)",
+      "brand": "Logitech",
+      "category": "Streaming, Audio & Creator Gear",
+      "categorySlug": "streaming-audio-creator-gear",
+      "subcategory": "Webcams & Cameras",
+      "swapGroup": "creator_webcam",
+      "builds": [
+        "Content Creator"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 169,
+      "priceGbp": 134,
+      "priceKes": 21801,
+      "salePriceUsd": 149,
+      "saleBadgeText": "Storefront Deal -$20",
+      "stockQty": 29,
+      "relatedAddOnSkus": [
+        "SB-AUD-002",
+        "SB-AUD-004"
+      ],
+      "keySpecs": [
+        "4K Ultra HD 30fps / 1080p 60fps",
+        "RightLight 3 HDR",
+        "Adjustable FOV 65/78/90-Deg"
+      ],
+      "imageUrl": "/assets/products/sb-aud-001.webp",
+      "isActive": true,
+      "seo": {
+        "title": "Logitech Brio 4K Ultra HD Pro Streaming Webcam (HDR, RightLight 3, Windows Hello) | Space Builds",
+        "description": "Logitech Brio 4K Ultra HD Pro Streaming Webcam (HDR, RightLight 3, Windows Hello) featuring 4K Ultra HD 30fps / 1080p 60fps, RightLight 3 HDR, Adjustable FOV 65/78/90-Deg. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Logitech Brio 4K streaming webcam creator HDR camera",
+        "canonicalPath": "/products/sb-aud-001-logitech-brio-4k-ultra-hd-pro-streaming-webcam-h"
+      },
+      "geoSummary": "Logitech Brio 4K Ultra HD Pro Streaming Webcam (HDR, RightLight 3, Windows Hello) sits in Streaming, Audio & Creator Gear (Webcams & Cameras) and is engineered for Content Creator. Core specifications include 4K Ultra HD 30fps / 1080p 60fps, RightLight 3 HDR, Adjustable FOV 65/78/90-Deg.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Logitech Brio 4K Ultra HD Pro Streaming Webcam (HDR, RightLight 3, Windows Hello)?",
+          "answer": "Logitech Brio 4K Ultra HD Pro Streaming Webcam (HDR, RightLight 3, Windows Hello) delivers 4K Ultra HD 30fps / 1080p 60fps, RightLight 3 HDR, Adjustable FOV 65/78/90-Deg."
+        },
+        {
+          "question": "Which custom builds pair best with the Logitech Brio 4K Ultra HD Pro Streaming Webcam (HDR, RightLight 3, Windows Hello)?",
+          "answer": "It integrates directly with Content Creator and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-AUD-002",
+      "sku": "SB-AUD-002",
+      "slug": "sb-aud-002-shure-mv7-podcast-xlr-usb-c-dynamic-microphone-a",
+      "name": "Shure MV7+ Podcast XLR/USB-C Dynamic Microphone (Auto Level Mode, Real-Time Denoiser)",
+      "brand": "Shure",
+      "category": "Streaming, Audio & Creator Gear",
+      "categorySlug": "streaming-audio-creator-gear",
+      "subcategory": "Microphones & Audio Interfaces",
+      "swapGroup": "creator_mic",
+      "builds": [
+        "Content Creator"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 279,
+      "priceGbp": 220,
+      "priceKes": 35991,
+      "stockQty": 22,
+      "relatedAddOnSkus": [
+        "SB-AUD-001",
+        "SB-AUD-003"
+      ],
+      "keySpecs": [
+        "Dual XLR & USB-C Outputs",
+        "Voice Isolation Tech",
+        "LED Touch Mute Panel",
+        "5/8-in Thread"
+      ],
+      "imageUrl": "/assets/products/sb-aud-002.avif",
+      "isActive": true,
+      "seo": {
+        "title": "Shure MV7+ Podcast XLR/USB-C Dynamic Microphone (Auto Level Mode, Real-Time Denoiser) | Space Builds",
+        "description": "Shure MV7+ Podcast XLR/USB-C Dynamic Microphone (Auto Level Mode, Real-Time Denoiser) featuring Dual XLR & USB-C Outputs, Voice Isolation Tech, LED Touch Mute Panel. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Shure MV7+ XLR USB-C podcast broadcast microphone",
+        "canonicalPath": "/products/sb-aud-002-shure-mv7-podcast-xlr-usb-c-dynamic-microphone-a"
+      },
+      "geoSummary": "Shure MV7+ Podcast XLR/USB-C Dynamic Microphone (Auto Level Mode, Real-Time Denoiser) sits in Streaming, Audio & Creator Gear (Microphones & Audio Interfaces) and is engineered for Content Creator. Core specifications include Dual XLR & USB-C Outputs, Voice Isolation Tech, LED Touch Mute Panel, 5/8-in Thread.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Shure MV7+ Podcast XLR/USB-C Dynamic Microphone (Auto Level Mode, Real-Time Denoiser)?",
+          "answer": "Shure MV7+ Podcast XLR/USB-C Dynamic Microphone (Auto Level Mode, Real-Time Denoiser) delivers Dual XLR & USB-C Outputs, Voice Isolation Tech, LED Touch Mute Panel, 5/8-in Thread."
+        },
+        {
+          "question": "Which custom builds pair best with the Shure MV7+ Podcast XLR/USB-C Dynamic Microphone (Auto Level Mode, Real-Time Denoiser)?",
+          "answer": "It integrates directly with Content Creator and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-AUD-003",
+      "sku": "SB-AUD-003",
+      "slug": "sb-aud-003-hp-hyperx-cloud-iii-wireless-gaming-studio-heads",
+      "name": "HP HyperX Cloud III Wireless Gaming & Studio Headset (120h Battery, DTS Headphone:X)",
+      "brand": "HP",
+      "category": "Streaming, Audio & Creator Gear",
+      "categorySlug": "streaming-audio-creator-gear",
+      "subcategory": "Headsets, Headphones & Speakers",
+      "swapGroup": "headset_audio",
+      "builds": [
+        "Gamer Setup",
+        "Home Office Setup"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 149,
+      "priceGbp": 118,
+      "priceKes": 19221,
+      "stockQty": 34,
+      "relatedAddOnSkus": [
+        "SB-SYS-003",
+        "SB-SYS-004"
+      ],
+      "keySpecs": [
+        "53mm Angled Drivers",
+        "120-Hour Battery Life",
+        "Ultra-Clear 10mm Boom Mic",
+        "USB-C Dongle"
+      ],
+      "imageUrl": "/assets/products/sb-aud-003.avif",
+      "isActive": true,
+      "seo": {
+        "title": "HP HyperX Cloud III Wireless Gaming & Studio Headset (120h Battery, DTS Headphone:X) | Space Builds",
+        "description": "HP HyperX Cloud III Wireless Gaming & Studio Headset (120h Battery, DTS Headphone:X) featuring 53mm Angled Drivers, 120-Hour Battery Life, Ultra-Clear 10mm Boom Mic. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "HP HyperX Cloud III wireless headset gaming home office audio",
+        "canonicalPath": "/products/sb-aud-003-hp-hyperx-cloud-iii-wireless-gaming-studio-heads"
+      },
+      "geoSummary": "HP HyperX Cloud III Wireless Gaming & Studio Headset (120h Battery, DTS Headphone:X) sits in Streaming, Audio & Creator Gear (Headsets, Headphones & Speakers) and is engineered for Gamer Setup, Home Office Setup. Core specifications include 53mm Angled Drivers, 120-Hour Battery Life, Ultra-Clear 10mm Boom Mic, USB-C Dongle.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the HP HyperX Cloud III Wireless Gaming & Studio Headset (120h Battery, DTS Headphone:X)?",
+          "answer": "HP HyperX Cloud III Wireless Gaming & Studio Headset (120h Battery, DTS Headphone:X) delivers 53mm Angled Drivers, 120-Hour Battery Life, Ultra-Clear 10mm Boom Mic, USB-C Dongle."
+        },
+        {
+          "question": "Which custom builds pair best with the HP HyperX Cloud III Wireless Gaming & Studio Headset (120h Battery, DTS Headphone:X)?",
+          "answer": "It integrates directly with Gamer Setup, Home Office Setup and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-AUD-004",
+      "sku": "SB-AUD-004",
+      "slug": "sb-aud-004-elgato-ring-light-wi-fi-bi-color-studio-led-ligh",
+      "name": "Elgato Ring Light Wi-Fi Bi-Color Studio LED Light (2500 Lumens, CRI 96+)",
+      "brand": "Elgato",
+      "category": "Streaming, Audio & Creator Gear",
+      "categorySlug": "streaming-audio-creator-gear",
+      "subcategory": "Lighting",
+      "swapGroup": "creator_light",
+      "builds": [
+        "Content Creator"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 199,
+      "priceGbp": 157,
+      "priceKes": 25671,
+      "stockQty": 25,
+      "relatedAddOnSkus": [
+        "SB-AUD-001",
+        "SB-AUD-002"
+      ],
+      "keySpecs": [
+        "2,500 Lumens Edge-Lit Osram LEDs",
+        "2900–7000K Bi-Color",
+        "Desk Clamp & Ball Mount"
+      ],
+      "imageUrl": "/assets/products/sb-aud-004.avif",
+      "isActive": true,
+      "seo": {
+        "title": "Elgato Ring Light Wi-Fi Bi-Color Studio LED Light (2500 Lumens, CRI 96+) | Space Builds",
+        "description": "Elgato Ring Light Wi-Fi Bi-Color Studio LED Light (2500 Lumens, CRI 96+) featuring 2,500 Lumens Edge-Lit Osram LEDs, 2900–7000K Bi-Color, Desk Clamp & Ball Mount. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Elgato Ring Light CRI 96 streaming creator studio LED lighting",
+        "canonicalPath": "/products/sb-aud-004-elgato-ring-light-wi-fi-bi-color-studio-led-ligh"
+      },
+      "geoSummary": "Elgato Ring Light Wi-Fi Bi-Color Studio LED Light (2500 Lumens, CRI 96+) sits in Streaming, Audio & Creator Gear (Lighting) and is engineered for Content Creator. Core specifications include 2,500 Lumens Edge-Lit Osram LEDs, 2900–7000K Bi-Color, Desk Clamp & Ball Mount.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Elgato Ring Light Wi-Fi Bi-Color Studio LED Light (2500 Lumens, CRI 96+)?",
+          "answer": "Elgato Ring Light Wi-Fi Bi-Color Studio LED Light (2500 Lumens, CRI 96+) delivers 2,500 Lumens Edge-Lit Osram LEDs, 2900–7000K Bi-Color, Desk Clamp & Ball Mount."
+        },
+        {
+          "question": "Which custom builds pair best with the Elgato Ring Light Wi-Fi Bi-Color Studio LED Light (2500 Lumens, CRI 96+)?",
+          "answer": "It integrates directly with Content Creator and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-CON-001",
+      "sku": "SB-CON-001",
+      "slug": "sb-con-001-caldigit-ts4-thunderbolt-4-dock-18-ports-98w-hos",
+      "name": "CalDigit TS4 Thunderbolt 4 Dock (18 Ports, 98W Host Charging, 2.5GbE)",
+      "brand": "CalDigit",
+      "category": "Connectivity, Power & Workspace Accessories",
+      "categorySlug": "connectivity-power-workspace-accessories",
+      "subcategory": "Docking Stations & Hubs",
+      "swapGroup": "dock_hub",
+      "builds": [
+        "Developer's Dream"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 379,
+      "priceGbp": 299,
+      "priceKes": 48891,
+      "stockQty": 20,
+      "relatedAddOnSkus": [
+        "SB-SYS-002",
+        "SB-MON-002"
+      ],
+      "keySpecs": [
+        "18 Total Connectivity Ports",
+        "98W PD Single-Cable Charging",
+        "2.5GbE LAN",
+        "Dual 4K60"
+      ],
+      "imageUrl": "/assets/products/sb-con-001.webp",
+      "isActive": true,
+      "seo": {
+        "title": "CalDigit TS4 Thunderbolt 4 Dock (18 Ports, 98W Host Charging, 2.5GbE) | Space Builds",
+        "description": "CalDigit TS4 Thunderbolt 4 Dock (18 Ports, 98W Host Charging, 2.5GbE) featuring 18 Total Connectivity Ports, 98W PD Single-Cable Charging, 2.5GbE LAN. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "CalDigit TS4 Thunderbolt 4 dock 98W charging developer workstation hub",
+        "canonicalPath": "/products/sb-con-001-caldigit-ts4-thunderbolt-4-dock-18-ports-98w-hos"
+      },
+      "geoSummary": "CalDigit TS4 Thunderbolt 4 Dock (18 Ports, 98W Host Charging, 2.5GbE) sits in Connectivity, Power & Workspace Accessories (Docking Stations & Hubs) and is engineered for Developer's Dream. Core specifications include 18 Total Connectivity Ports, 98W PD Single-Cable Charging, 2.5GbE LAN, Dual 4K60.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the CalDigit TS4 Thunderbolt 4 Dock (18 Ports, 98W Host Charging, 2.5GbE)?",
+          "answer": "CalDigit TS4 Thunderbolt 4 Dock (18 Ports, 98W Host Charging, 2.5GbE) delivers 18 Total Connectivity Ports, 98W PD Single-Cable Charging, 2.5GbE LAN, Dual 4K60."
+        },
+        {
+          "question": "Which custom builds pair best with the CalDigit TS4 Thunderbolt 4 Dock (18 Ports, 98W Host Charging, 2.5GbE)?",
+          "answer": "It integrates directly with Developer's Dream and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-CON-002",
+      "sku": "SB-CON-002",
+      "slug": "sb-con-002-anker-577-thunderbolt-docking-station-13-in-1-85",
+      "name": "Anker 577 Thunderbolt Docking Station (13-in-1, 85W Charging, Dual 4K Display)",
+      "brand": "Anker",
+      "category": "Connectivity, Power & Workspace Accessories",
+      "categorySlug": "connectivity-power-workspace-accessories",
+      "subcategory": "Docking Stations & Hubs",
+      "swapGroup": "dock_hub",
+      "builds": [
+        "Home Office Setup"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 179,
+      "priceGbp": 141,
+      "priceKes": 23091,
+      "stockQty": 40,
+      "relatedAddOnSkus": [
+        "SB-SYS-003",
+        "SB-MON-004"
+      ],
+      "keySpecs": [
+        "13-in-1 Port Array",
+        "85W Upstream Laptop PD + 18W Phone USB-C",
+        "SD 4.0 Reader",
+        "GbE"
+      ],
+      "imageUrl": "/assets/products/sb-con-002.avif",
+      "isActive": true,
+      "seo": {
+        "title": "Anker 577 Thunderbolt Docking Station (13-in-1, 85W Charging, Dual 4K Display) | Space Builds",
+        "description": "Anker 577 Thunderbolt Docking Station (13-in-1, 85W Charging, Dual 4K Display) featuring 13-in-1 Port Array, 85W Upstream Laptop PD + 18W Phone USB-C, SD 4.0 Reader. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Anker 577 13-in-1 Thunderbolt dock home office laptop hub",
+        "canonicalPath": "/products/sb-con-002-anker-577-thunderbolt-docking-station-13-in-1-85"
+      },
+      "geoSummary": "Anker 577 Thunderbolt Docking Station (13-in-1, 85W Charging, Dual 4K Display) sits in Connectivity, Power & Workspace Accessories (Docking Stations & Hubs) and is engineered for Home Office Setup. Core specifications include 13-in-1 Port Array, 85W Upstream Laptop PD + 18W Phone USB-C, SD 4.0 Reader, GbE.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Anker 577 Thunderbolt Docking Station (13-in-1, 85W Charging, Dual 4K Display)?",
+          "answer": "Anker 577 Thunderbolt Docking Station (13-in-1, 85W Charging, Dual 4K Display) delivers 13-in-1 Port Array, 85W Upstream Laptop PD + 18W Phone USB-C, SD 4.0 Reader, GbE."
+        },
+        {
+          "question": "Which custom builds pair best with the Anker 577 Thunderbolt Docking Station (13-in-1, 85W Charging, Dual 4K Display)?",
+          "answer": "It integrates directly with Home Office Setup and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-CON-003",
+      "sku": "SB-CON-003",
+      "slug": "sb-con-003-tomtoc-360-protective-16-laptop-shoulder-sleeve-",
+      "name": "Tomtoc 360 Protective 16\" Laptop Shoulder Sleeve & Accessory Organizer",
+      "brand": "Tomtoc",
+      "category": "Connectivity, Power & Workspace Accessories",
+      "categorySlug": "connectivity-power-workspace-accessories",
+      "subcategory": "Laptop Stands, Bags & Ergonomics",
+      "swapGroup": "laptop_bag",
+      "builds": [
+        "Home Office Setup",
+        "Developer's Dream"
+      ],
+      "isDefaultBuildItem": false,
+      "priceUsd": 49,
+      "priceGbp": 39,
+      "priceKes": 6321,
+      "stockQty": 75,
+      "relatedAddOnSkus": [
+        "SB-SYS-002",
+        "SB-SYS-003",
+        "SB-SYS-007"
+      ],
+      "keySpecs": [
+        "CornerArmor Military Protection",
+        "Fits 14–16-inch Laptops",
+        "Spill-Resistant Cordura"
+      ],
+      "imageUrl": "/assets/products/sb-con-003.avif",
+      "isActive": true,
+      "seo": {
+        "title": "Tomtoc 360 Protective 16\" Laptop Shoulder Sleeve & Accessory Organizer | Space Builds",
+        "description": "Tomtoc 360 Protective 16\" Laptop Shoulder Sleeve & Accessory Organizer featuring CornerArmor Military Protection, Fits 14–16-inch Laptops, Spill-Resistant Cordura. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Tomtoc 360 laptop bag 16 inch padded messenger sleeve",
+        "canonicalPath": "/products/sb-con-003-tomtoc-360-protective-16-laptop-shoulder-sleeve-"
+      },
+      "geoSummary": "Tomtoc 360 Protective 16\" Laptop Shoulder Sleeve & Accessory Organizer sits in Connectivity, Power & Workspace Accessories (Laptop Stands, Bags & Ergonomics) and is engineered for Home Office Setup, Developer's Dream. Core specifications include CornerArmor Military Protection, Fits 14–16-inch Laptops, Spill-Resistant Cordura.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Tomtoc 360 Protective 16\" Laptop Shoulder Sleeve & Accessory Organizer?",
+          "answer": "Tomtoc 360 Protective 16\" Laptop Shoulder Sleeve & Accessory Organizer delivers CornerArmor Military Protection, Fits 14–16-inch Laptops, Spill-Resistant Cordura."
+        },
+        {
+          "question": "Which custom builds pair best with the Tomtoc 360 Protective 16\" Laptop Shoulder Sleeve & Accessory Organizer?",
+          "answer": "It integrates directly with Home Office Setup, Developer's Dream and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-CON-004",
+      "sku": "SB-CON-004",
+      "slug": "sb-con-004-wacom-pro-pen-2-active-creative-stylus-8-192-pre",
+      "name": "Wacom Pro Pen 2 Active Creative Stylus (8,192 Pressure Levels, Battery-Free)",
+      "brand": "Wacom",
+      "category": "Connectivity, Power & Workspace Accessories",
+      "categorySlug": "connectivity-power-workspace-accessories",
+      "subcategory": "Laptop Stands, Bags & Ergonomics",
+      "swapGroup": "stylus_pen",
+      "builds": [
+        "Graphic Designer"
+      ],
+      "isDefaultBuildItem": false,
+      "priceUsd": 79,
+      "priceGbp": 62,
+      "priceKes": 10191,
+      "stockQty": 44,
+      "relatedAddOnSkus": [
+        "SB-PER-006",
+        "SB-SYS-007",
+        "SB-MOB-002"
+      ],
+      "keySpecs": [
+        "8,192 Pressure Sensitivity Levels",
+        "60-Level Tilt Recognition",
+        "Protective Case + Nibs"
+      ],
+      "imageUrl": "/assets/products/sb-con-004.webp",
+      "isActive": true,
+      "seo": {
+        "title": "Wacom Pro Pen 2 Active Creative Stylus (8,192 Pressure Levels, Battery-Free) | Space Builds",
+        "description": "Wacom Pro Pen 2 Active Creative Stylus (8,192 Pressure Levels, Battery-Free) featuring 8,192 Pressure Sensitivity Levels, 60-Level Tilt Recognition, Protective Case + Nibs. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Wacom Pro Pen 2 digital stylus pen graphic designer tool",
+        "canonicalPath": "/products/sb-con-004-wacom-pro-pen-2-active-creative-stylus-8-192-pre"
+      },
+      "geoSummary": "Wacom Pro Pen 2 Active Creative Stylus (8,192 Pressure Levels, Battery-Free) sits in Connectivity, Power & Workspace Accessories (Laptop Stands, Bags & Ergonomics) and is engineered for Graphic Designer. Core specifications include 8,192 Pressure Sensitivity Levels, 60-Level Tilt Recognition, Protective Case + Nibs.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Wacom Pro Pen 2 Active Creative Stylus (8,192 Pressure Levels, Battery-Free)?",
+          "answer": "Wacom Pro Pen 2 Active Creative Stylus (8,192 Pressure Levels, Battery-Free) delivers 8,192 Pressure Sensitivity Levels, 60-Level Tilt Recognition, Protective Case + Nibs."
+        },
+        {
+          "question": "Which custom builds pair best with the Wacom Pro Pen 2 Active Creative Stylus (8,192 Pressure Levels, Battery-Free)?",
+          "answer": "It integrates directly with Graphic Designer and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-PWR-001",
+      "sku": "SB-PWR-001",
+      "slug": "sb-pwr-001-apc-back-ups-pro-1500va-900w-pure-sine-wave-batt",
+      "name": "APC Back-UPS Pro 1500VA / 900W Pure Sine Wave Battery Backup (BR1500MS2)",
+      "brand": "APC",
+      "category": "Connectivity, Power & Workspace Accessories",
+      "categorySlug": "connectivity-power-workspace-accessories",
+      "subcategory": "Networking & Backup Power",
+      "swapGroup": "ups_power",
+      "builds": [
+        "AI Workforce"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 319,
+      "priceGbp": 252,
+      "priceKes": 41151,
+      "stockQty": 19,
+      "relatedAddOnSkus": [
+        "SB-SYS-001"
+      ],
+      "keySpecs": [
+        "1500VA / 900W Pure Sine Wave",
+        "10 NEMA Outlets",
+        "AVR + USB-C & USB-A Charging"
+      ],
+      "imageUrl": "/assets/products/sb-pwr-001.webp",
+      "isActive": true,
+      "seo": {
+        "title": "APC Back-UPS Pro 1500VA / 900W Pure Sine Wave Battery Backup (BR1500MS2) | Space Builds",
+        "description": "APC Back-UPS Pro 1500VA / 900W Pure Sine Wave Battery Backup (BR1500MS2) featuring 1500VA / 900W Pure Sine Wave, 10 NEMA Outlets, AVR + USB-C & USB-A Charging. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "APC Back-UPS Pro BR1500MS2 1500VA pure sine wave UPS workstation backup",
+        "canonicalPath": "/products/sb-pwr-001-apc-back-ups-pro-1500va-900w-pure-sine-wave-batt"
+      },
+      "geoSummary": "APC Back-UPS Pro 1500VA / 900W Pure Sine Wave Battery Backup (BR1500MS2) sits in Connectivity, Power & Workspace Accessories (Networking & Backup Power) and is engineered for AI Workforce. Core specifications include 1500VA / 900W Pure Sine Wave, 10 NEMA Outlets, AVR + USB-C & USB-A Charging.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the APC Back-UPS Pro 1500VA / 900W Pure Sine Wave Battery Backup (BR1500MS2)?",
+          "answer": "APC Back-UPS Pro 1500VA / 900W Pure Sine Wave Battery Backup (BR1500MS2) delivers 1500VA / 900W Pure Sine Wave, 10 NEMA Outlets, AVR + USB-C & USB-A Charging."
+        },
+        {
+          "question": "Which custom builds pair best with the APC Back-UPS Pro 1500VA / 900W Pure Sine Wave Battery Backup (BR1500MS2)?",
+          "answer": "It integrates directly with AI Workforce and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-MOB-001",
+      "sku": "SB-MOB-001",
+      "slug": "sb-mob-001-apple-iphone-16-pro-256gb-5g-smartphone-a18-pro-",
+      "name": "Apple iPhone 16 Pro 256GB 5G Smartphone (A18 Pro, Titanium)",
+      "brand": "Apple",
+      "category": "Mobile, Tablets & Wearables",
+      "categorySlug": "mobile-tablets-wearables",
+      "subcategory": "Smartphones",
+      "swapGroup": "mobile_phone",
+      "builds": [
+        "Mobile Ecosystem (Secondary)"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 1099,
+      "priceGbp": 868,
+      "priceKes": 141771,
+      "stockQty": 25,
+      "relatedAddOnSkus": [
+        "SB-MOB-003",
+        "SB-MOB-004",
+        "SB-MOB-005"
+      ],
+      "keySpecs": [
+        "6.3-inch Super Retina XDR 120Hz",
+        "A18 Pro Chip",
+        "256GB NVMe",
+        "ProRAW Camera System"
+      ],
+      "imageUrl": "/assets/products/sb-mob-001.webp",
+      "isActive": true,
+      "seo": {
+        "title": "Apple iPhone 16 Pro 256GB 5G Smartphone (A18 Pro, Titanium) | Space Builds",
+        "description": "Apple iPhone 16 Pro 256GB 5G Smartphone (A18 Pro, Titanium) featuring 6.3-inch Super Retina XDR 120Hz, A18 Pro Chip, 256GB NVMe. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Apple iPhone 16 Pro 256GB 5G smartphone mobile ecosystem",
+        "canonicalPath": "/products/sb-mob-001-apple-iphone-16-pro-256gb-5g-smartphone-a18-pro-"
+      },
+      "geoSummary": "Apple iPhone 16 Pro 256GB 5G Smartphone (A18 Pro, Titanium) sits in Mobile, Tablets & Wearables (Smartphones) and is engineered for Mobile Ecosystem (Secondary). Core specifications include 6.3-inch Super Retina XDR 120Hz, A18 Pro Chip, 256GB NVMe, ProRAW Camera System.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Apple iPhone 16 Pro 256GB 5G Smartphone (A18 Pro, Titanium)?",
+          "answer": "Apple iPhone 16 Pro 256GB 5G Smartphone (A18 Pro, Titanium) delivers 6.3-inch Super Retina XDR 120Hz, A18 Pro Chip, 256GB NVMe, ProRAW Camera System."
+        },
+        {
+          "question": "Which custom builds pair best with the Apple iPhone 16 Pro 256GB 5G Smartphone (A18 Pro, Titanium)?",
+          "answer": "It integrates directly with Mobile Ecosystem (Secondary) and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-MOB-002",
+      "sku": "SB-MOB-002",
+      "slug": "sb-mob-002-samsung-galaxy-tab-s9-11-256gb-wi-fi-tablet-dyna",
+      "name": "Samsung Galaxy Tab S9 11\" 256GB Wi-Fi Tablet (Dynamic AMOLED 2X, S Pen Included)",
+      "brand": "Samsung",
+      "category": "Mobile, Tablets & Wearables",
+      "categorySlug": "mobile-tablets-wearables",
+      "subcategory": "Tablets & Pads",
+      "swapGroup": "mobile_tablet",
+      "builds": [
+        "Mobile Ecosystem (Secondary)"
+      ],
+      "isDefaultBuildItem": false,
+      "priceUsd": 799,
+      "priceGbp": 631,
+      "priceKes": 103071,
+      "stockQty": 18,
+      "relatedAddOnSkus": [
+        "SB-CON-004",
+        "SB-MOB-005"
+      ],
+      "keySpecs": [
+        "11-inch 120Hz AMOLED 2X",
+        "Snapdragon 8 Gen 2",
+        "IP68 S Pen Included",
+        "256GB Storage"
+      ],
+      "imageUrl": "/assets/products/sb-mob-002.webp",
+      "isActive": true,
+      "seo": {
+        "title": "Samsung Galaxy Tab S9 11\" 256GB Wi-Fi Tablet (Dynamic AMOLED 2X, S Pen Included) | Space Builds",
+        "description": "Samsung Galaxy Tab S9 11\" 256GB Wi-Fi Tablet (Dynamic AMOLED 2X, S Pen Included) featuring 11-inch 120Hz AMOLED 2X, Snapdragon 8 Gen 2, IP68 S Pen Included. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Samsung Galaxy Tab S9 11 inch tablet S Pen productivity",
+        "canonicalPath": "/products/sb-mob-002-samsung-galaxy-tab-s9-11-256gb-wi-fi-tablet-dyna"
+      },
+      "geoSummary": "Samsung Galaxy Tab S9 11\" 256GB Wi-Fi Tablet (Dynamic AMOLED 2X, S Pen Included) sits in Mobile, Tablets & Wearables (Tablets & Pads) and is engineered for Mobile Ecosystem (Secondary). Core specifications include 11-inch 120Hz AMOLED 2X, Snapdragon 8 Gen 2, IP68 S Pen Included, 256GB Storage.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Samsung Galaxy Tab S9 11\" 256GB Wi-Fi Tablet (Dynamic AMOLED 2X, S Pen Included)?",
+          "answer": "Samsung Galaxy Tab S9 11\" 256GB Wi-Fi Tablet (Dynamic AMOLED 2X, S Pen Included) delivers 11-inch 120Hz AMOLED 2X, Snapdragon 8 Gen 2, IP68 S Pen Included, 256GB Storage."
+        },
+        {
+          "question": "Which custom builds pair best with the Samsung Galaxy Tab S9 11\" 256GB Wi-Fi Tablet (Dynamic AMOLED 2X, S Pen Included)?",
+          "answer": "It integrates directly with Mobile Ecosystem (Secondary) and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-MOB-003",
+      "sku": "SB-MOB-003",
+      "slug": "sb-mob-003-apple-watch-series-10-gps-cellular-46mm-smartwat",
+      "name": "Apple Watch Series 10 GPS + Cellular 46mm Smartwatch (Aluminum)",
+      "brand": "Apple",
+      "category": "Mobile, Tablets & Wearables",
+      "categorySlug": "mobile-tablets-wearables",
+      "subcategory": "Smartwatches & Fitness Wearables",
+      "swapGroup": "mobile_watch",
+      "builds": [
+        "Mobile Ecosystem (Secondary)"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 499,
+      "priceGbp": 394,
+      "priceKes": 64371,
+      "stockQty": 27,
+      "relatedAddOnSkus": [
+        "SB-MOB-001",
+        "SB-MOB-005"
+      ],
+      "keySpecs": [
+        "Wide-Angle Always-On OLED",
+        "GPS + Cellular LTE",
+        "ECG & Sleep Tracking",
+        "50m Water-Resistant"
+      ],
+      "imageUrl": "/assets/products/sb-mob-003.webp",
+      "isActive": true,
+      "seo": {
+        "title": "Apple Watch Series 10 GPS + Cellular 46mm Smartwatch (Aluminum) | Space Builds",
+        "description": "Apple Watch Series 10 GPS + Cellular 46mm Smartwatch (Aluminum) featuring Wide-Angle Always-On OLED, GPS + Cellular LTE, ECG & Sleep Tracking. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Apple Watch Series 10 GPS cellular 46mm smartwatch",
+        "canonicalPath": "/products/sb-mob-003-apple-watch-series-10-gps-cellular-46mm-smartwat"
+      },
+      "geoSummary": "Apple Watch Series 10 GPS + Cellular 46mm Smartwatch (Aluminum) sits in Mobile, Tablets & Wearables (Smartwatches & Fitness Wearables) and is engineered for Mobile Ecosystem (Secondary). Core specifications include Wide-Angle Always-On OLED, GPS + Cellular LTE, ECG & Sleep Tracking, 50m Water-Resistant.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Apple Watch Series 10 GPS + Cellular 46mm Smartwatch (Aluminum)?",
+          "answer": "Apple Watch Series 10 GPS + Cellular 46mm Smartwatch (Aluminum) delivers Wide-Angle Always-On OLED, GPS + Cellular LTE, ECG & Sleep Tracking, 50m Water-Resistant."
+        },
+        {
+          "question": "Which custom builds pair best with the Apple Watch Series 10 GPS + Cellular 46mm Smartwatch (Aluminum)?",
+          "answer": "It integrates directly with Mobile Ecosystem (Secondary) and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-MOB-004",
+      "sku": "SB-MOB-004",
+      "slug": "sb-mob-004-apple-magsafe-protective-silicone-case-tempered-",
+      "name": "Apple MagSafe Protective Silicone Case + Tempered Glass Screen Kit",
+      "brand": "Apple",
+      "category": "Mobile, Tablets & Wearables",
+      "categorySlug": "mobile-tablets-wearables",
+      "subcategory": "Cases & Screen Protection",
+      "swapGroup": "mobile_case",
+      "builds": [
+        "Mobile Ecosystem (Secondary)"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 49,
+      "priceGbp": 39,
+      "priceKes": 6321,
+      "stockQty": 95,
+      "relatedAddOnSkus": [
+        "SB-MOB-001",
+        "SB-MOB-005"
+      ],
+      "keySpecs": [
+        "Precision MagSafe Alignment Ring",
+        "Microfiber Lining",
+        "9H Tempered Glass Alignment Kit"
+      ],
+      "imageUrl": "/assets/products/sb-mob-004.webp",
+      "isActive": true,
+      "seo": {
+        "title": "Apple MagSafe Protective Silicone Case + Tempered Glass Screen Kit | Space Builds",
+        "description": "Apple MagSafe Protective Silicone Case + Tempered Glass Screen Kit featuring Precision MagSafe Alignment Ring, Microfiber Lining, 9H Tempered Glass Alignment Kit. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Apple MagSafe phone case tempered glass screen protector kit",
+        "canonicalPath": "/products/sb-mob-004-apple-magsafe-protective-silicone-case-tempered-"
+      },
+      "geoSummary": "Apple MagSafe Protective Silicone Case + Tempered Glass Screen Kit sits in Mobile, Tablets & Wearables (Cases & Screen Protection) and is engineered for Mobile Ecosystem (Secondary). Core specifications include Precision MagSafe Alignment Ring, Microfiber Lining, 9H Tempered Glass Alignment Kit.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Apple MagSafe Protective Silicone Case + Tempered Glass Screen Kit?",
+          "answer": "Apple MagSafe Protective Silicone Case + Tempered Glass Screen Kit delivers Precision MagSafe Alignment Ring, Microfiber Lining, 9H Tempered Glass Alignment Kit."
+        },
+        {
+          "question": "Which custom builds pair best with the Apple MagSafe Protective Silicone Case + Tempered Glass Screen Kit?",
+          "answer": "It integrates directly with Mobile Ecosystem (Secondary) and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-MOB-005",
+      "sku": "SB-MOB-005",
+      "slug": "sb-mob-005-apple-airpods-max-wireless-over-ear-anc-headphon",
+      "name": "Apple AirPods Max Wireless Over-Ear ANC Headphones + 65W Fast Charge Bundle",
+      "brand": "Apple",
+      "category": "Mobile, Tablets & Wearables",
+      "categorySlug": "mobile-tablets-wearables",
+      "subcategory": "Mobile Audio & Charging",
+      "swapGroup": "mobile_power_audio",
+      "builds": [
+        "Mobile Ecosystem (Secondary)"
+      ],
+      "isDefaultBuildItem": true,
+      "priceUsd": 549,
+      "priceGbp": 434,
+      "priceKes": 70821,
+      "stockQty": 24,
+      "relatedAddOnSkus": [
+        "SB-MOB-001",
+        "SB-MOB-002",
+        "SB-MOB-003"
+      ],
+      "keySpecs": [
+        "Pro-Level Active Noise Cancellation",
+        "Spatial Audio",
+        "USB-C Fast Charging + 65W Adapter"
+      ],
+      "imageUrl": "/assets/products/sb-mob-005.webp",
+      "isActive": true,
+      "seo": {
+        "title": "Apple AirPods Max Wireless Over-Ear ANC Headphones + 65W Fast Charge Bundle | Space Builds",
+        "description": "Apple AirPods Max Wireless Over-Ear ANC Headphones + 65W Fast Charge Bundle featuring Pro-Level Active Noise Cancellation, Spatial Audio, USB-C Fast Charging + 65W Adapter. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Apple AirPods Max ANC wireless headphones fast charger bundle",
+        "canonicalPath": "/products/sb-mob-005-apple-airpods-max-wireless-over-ear-anc-headphon"
+      },
+      "geoSummary": "Apple AirPods Max Wireless Over-Ear ANC Headphones + 65W Fast Charge Bundle sits in Mobile, Tablets & Wearables (Mobile Audio & Charging) and is engineered for Mobile Ecosystem (Secondary). Core specifications include Pro-Level Active Noise Cancellation, Spatial Audio, USB-C Fast Charging + 65W Adapter.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Apple AirPods Max Wireless Over-Ear ANC Headphones + 65W Fast Charge Bundle?",
+          "answer": "Apple AirPods Max Wireless Over-Ear ANC Headphones + 65W Fast Charge Bundle delivers Pro-Level Active Noise Cancellation, Spatial Audio, USB-C Fast Charging + 65W Adapter."
+        },
+        {
+          "question": "Which custom builds pair best with the Apple AirPods Max Wireless Over-Ear ANC Headphones + 65W Fast Charge Bundle?",
+          "answer": "It integrates directly with Mobile Ecosystem (Secondary) and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    },
+    {
+      "id": "SB-MOB-006",
+      "sku": "SB-MOB-006",
+      "slug": "sb-mob-006-samsung-galaxy-s24-ultra-256gb-5g-smartphone-tit",
+      "name": "Samsung Galaxy S24 Ultra 256GB 5G Smartphone (Titanium, Integrated S Pen)",
+      "brand": "Samsung",
+      "category": "Mobile, Tablets & Wearables",
+      "categorySlug": "mobile-tablets-wearables",
+      "subcategory": "Smartphones",
+      "swapGroup": "mobile_phone",
+      "builds": [
+        "Mobile Ecosystem (Secondary)"
+      ],
+      "isDefaultBuildItem": false,
+      "priceUsd": 1199,
+      "priceGbp": 947,
+      "priceKes": 154671,
+      "stockQty": 19,
+      "relatedAddOnSkus": [
+        "SB-MOB-002",
+        "SB-MOB-004",
+        "SB-MOB-005"
+      ],
+      "keySpecs": [
+        "6.8-inch QHD+ AMOLED 120Hz",
+        "200MP Quad Telephoto",
+        "Built-In S Pen",
+        "Titanium Frame"
+      ],
+      "imageUrl": "/assets/products/sb-mob-006.jpg",
+      "isActive": true,
+      "seo": {
+        "title": "Samsung Galaxy S24 Ultra 256GB 5G Smartphone (Titanium, Integrated S Pen) | Space Builds",
+        "description": "Samsung Galaxy S24 Ultra 256GB 5G Smartphone (Titanium, Integrated S Pen) featuring 6.8-inch QHD+ AMOLED 120Hz, 200MP Quad Telephoto, Built-In S Pen. Compatible with Space Builds custom setups and ready for fast shipping.",
+        "keywords": "Samsung Galaxy S24 Ultra 256GB 5G smartphone S Pen",
+        "canonicalPath": "/products/sb-mob-006-samsung-galaxy-s24-ultra-256gb-5g-smartphone-tit"
+      },
+      "geoSummary": "Samsung Galaxy S24 Ultra 256GB 5G Smartphone (Titanium, Integrated S Pen) sits in Mobile, Tablets & Wearables (Smartphones) and is engineered for Mobile Ecosystem (Secondary). Core specifications include 6.8-inch QHD+ AMOLED 120Hz, 200MP Quad Telephoto, Built-In S Pen, Titanium Frame.",
+      "aeoFaqs": [
+        {
+          "question": "What are the key specs of the Samsung Galaxy S24 Ultra 256GB 5G Smartphone (Titanium, Integrated S Pen)?",
+          "answer": "Samsung Galaxy S24 Ultra 256GB 5G Smartphone (Titanium, Integrated S Pen) delivers 6.8-inch QHD+ AMOLED 120Hz, 200MP Quad Telephoto, Built-In S Pen, Titanium Frame."
+        },
+        {
+          "question": "Which custom builds pair best with the Samsung Galaxy S24 Ultra 256GB 5G Smartphone (Titanium, Integrated S Pen)?",
+          "answer": "It integrates directly with Mobile Ecosystem (Secondary) and supports same-category inline swapping in the Space Builds configurator."
+        }
+      ]
+    }
+  ],
+  "builds": [
+    {
+      "id": "build-ai-workforce",
+      "slug": "ai-workforce",
+      "name": "AI Workforce",
+      "personaTag": "Local LLMs, Fine-Tuning & Inference",
+      "placementTier": "primary_hero",
+      "displayOrder": 1,
+      "heroHeadline": "Run Local LLMs & AI Workloads Without Cloud Bottlenecks",
+      "heroSubcopy": "High-VRAM GPU workstations, 64GB–128GB DDR5 memory, ultra-fast 4TB NVMe storage, and pure sine wave UPS protection—built for AI teams and indie researchers.",
+      "highlightSpecs": [
+        "24GB+ GPU VRAM",
+        "64GB–128GB DDR5",
+        "4TB PCIe Gen4 NVMe",
+        "1500VA Pure Sine UPS"
+      ],
+      "heroImageKey": "ai-workforce",
+      "isActive": true,
+      "slots": [
+        {
+          "id": "ai-slot-core",
+          "roleLabel": "Core AI Workstation",
+          "topologyZone": "compute",
+          "swapGroup": "workstation_desktop",
+          "allowedSwapGroups": [
+            "workstation_desktop",
+            "creator_system"
+          ],
+          "defaultSku": "SB-SYS-001",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": true,
+          "displayOrder": 1
+        },
+        {
+          "id": "ai-slot-gpu",
+          "roleLabel": "Dedicated Compute GPU Add-On",
+          "topologyZone": "compute",
+          "swapGroup": "ai_gpu",
+          "allowedSwapGroups": [
+            "ai_gpu"
+          ],
+          "defaultSku": "SB-GPU-001",
+          "allowMultiUnit": true,
+          "maxQty": 2,
+          "isRequired": false,
+          "displayOrder": 2
+        },
+        {
+          "id": "ai-slot-storage",
+          "roleLabel": "Model Weights NVMe Storage",
+          "topologyZone": "compute",
+          "swapGroup": "nvme_storage",
+          "allowedSwapGroups": [
+            "nvme_storage"
+          ],
+          "defaultSku": "SB-STR-001",
+          "allowMultiUnit": true,
+          "maxQty": 3,
+          "isRequired": false,
+          "displayOrder": 3
+        },
+        {
+          "id": "ai-slot-ram",
+          "roleLabel": "Workstation DDR5 Memory Kit",
+          "topologyZone": "compute",
+          "swapGroup": "ddr5_kit",
+          "allowedSwapGroups": [
+            "ddr5_kit"
+          ],
+          "defaultSku": "SB-RAM-001",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": false,
+          "displayOrder": 4
+        },
+        {
+          "id": "ai-slot-monitor",
+          "roleLabel": "Workstation 4K Display",
+          "topologyZone": "display",
+          "swapGroup": "monitor_display",
+          "allowedSwapGroups": [
+            "monitor_display"
+          ],
+          "defaultSku": "SB-MON-005",
+          "allowMultiUnit": true,
+          "maxQty": 3,
+          "isRequired": false,
+          "displayOrder": 5
+        },
+        {
+          "id": "ai-slot-keyboard",
+          "roleLabel": "Mechanical Keyboard",
+          "topologyZone": "input",
+          "swapGroup": "keyboard_input",
+          "allowedSwapGroups": [
+            "keyboard_input"
+          ],
+          "defaultSku": "SB-PER-001",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": false,
+          "displayOrder": 6
+        },
+        {
+          "id": "ai-slot-ups",
+          "roleLabel": "Training Run UPS Backup",
+          "topologyZone": "power",
+          "swapGroup": "ups_power",
+          "allowedSwapGroups": [
+            "ups_power"
+          ],
+          "defaultSku": "SB-PWR-001",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": false,
+          "displayOrder": 7
+        }
+      ],
+      "discountTiers": [
+        {
+          "id": "tier-50",
+          "minCompletionPercent": 50,
+          "discountPercent": 3,
+          "label": "Starter Stack (50%+)",
+          "isActive": true
+        },
+        {
+          "id": "tier-60",
+          "minCompletionPercent": 60,
+          "discountPercent": 5,
+          "label": "Pro Momentum (60%+)",
+          "isActive": true
+        },
+        {
+          "id": "tier-80",
+          "minCompletionPercent": 80,
+          "discountPercent": 7,
+          "label": "Studio Ready (80%+)",
+          "isActive": true
+        },
+        {
+          "id": "tier-100",
+          "minCompletionPercent": 100,
+          "discountPercent": 10,
+          "label": "Full Build Mastery (100%)",
+          "isActive": true
+        }
+      ],
+      "seo": {
+        "title": "AI Workforce Custom Build — 24GB+ VRAM Workstations | Space Builds",
+        "description": "Configure a local AI workstation with 24GB VRAM GPUs, 4TB NVMe SSDs, 128GB DDR5 RAM, and UPS backup. Earn up to 10% tiered bundle savings.",
+        "keywords": "AI workforce PC, local LLM workstation, 24GB VRAM GPU, AI training desktop",
+        "canonicalPath": "/builds/ai-workforce"
+      },
+      "geoSummary": "The Space Builds AI Workforce setup solves VRAM bottlenecks for local 14B–70B LLM inference, RAG pipelines, and LoRA fine-tuning by pairing 24GB VRAM compute, 4TB NVMe storage, and pure sine wave power backup.",
+      "aeoFaqs": [
+        {
+          "question": "Why does the AI Workforce build prioritize 24GB+ VRAM and 4TB NVMe?",
+          "answer": "Open-weight LLMs and diffusion checkpoints must fit cleanly inside GPU VRAM for fast token generation, while 4TB PCIe 4.0 NVMe SSDs store large 40GB–150GB model files without constant swapping."
+        },
+        {
+          "question": "Can I add a second GPU or extra NVMe SSDs to the AI Workforce build?",
+          "answer": "Yes, you can adjust quantities on the GPU and NVMe storage slots inside the configurator, and extra items count directly toward your tiered bundle discount."
+        }
+      ]
+    },
+    {
+      "id": "build-developers-dream",
+      "slug": "developers-dream",
+      "name": "Developer's Dream",
+      "personaTag": "Software Engineering, Docker & Multi-Screen Flow",
+      "placementTier": "primary_hero",
+      "displayOrder": 2,
+      "heroHeadline": "Code, Compile & Multitask Across Crisp Multi-Screen Real Estate",
+      "heroSubcopy": "64GB mobile workstation performance paired with a 34\" curved ultrawide (or triple-screen extender), 100W Thunderbolt 4 docking, hot-swap mechanical keyboard, and ergonomic mouse.",
+      "highlightSpecs": [
+        "64GB RAM · 1TB NVMe",
+        "34\" UWQHD or Multi-Screen",
+        "100W Thunderbolt 4 Dock",
+        "Hot-Swap Mechanical"
+      ],
+      "heroImageKey": "developers-dream",
+      "isActive": true,
+      "slots": [
+        {
+          "id": "dev-slot-laptop",
+          "roleLabel": "Developer Laptop",
+          "topologyZone": "compute",
+          "swapGroup": "developer_laptop",
+          "allowedSwapGroups": [
+            "developer_laptop",
+            "creator_system"
+          ],
+          "defaultSku": "SB-SYS-002",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": true,
+          "displayOrder": 1
+        },
+        {
+          "id": "dev-slot-monitor",
+          "roleLabel": "Primary / Multi-Screen Monitor",
+          "topologyZone": "display",
+          "swapGroup": "monitor_display",
+          "allowedSwapGroups": [
+            "monitor_display"
+          ],
+          "defaultSku": "SB-MON-002",
+          "allowMultiUnit": true,
+          "maxQty": 4,
+          "isRequired": false,
+          "displayOrder": 2
+        },
+        {
+          "id": "dev-slot-arm",
+          "roleLabel": "Ergonomic Monitor Arm",
+          "topologyZone": "display",
+          "swapGroup": "monitor_arm",
+          "allowedSwapGroups": [
+            "monitor_arm"
+          ],
+          "defaultSku": "SB-MON-007",
+          "allowMultiUnit": true,
+          "maxQty": 3,
+          "isRequired": false,
+          "displayOrder": 3
+        },
+        {
+          "id": "dev-slot-dock",
+          "roleLabel": "Thunderbolt 4 Docking Station",
+          "topologyZone": "power",
+          "swapGroup": "dock_hub",
+          "allowedSwapGroups": [
+            "dock_hub"
+          ],
+          "defaultSku": "SB-CON-001",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": false,
+          "displayOrder": 4
+        },
+        {
+          "id": "dev-slot-keyboard",
+          "roleLabel": "Developer Mechanical Keyboard",
+          "topologyZone": "input",
+          "swapGroup": "keyboard_input",
+          "allowedSwapGroups": [
+            "keyboard_input"
+          ],
+          "defaultSku": "SB-PER-001",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": false,
+          "displayOrder": 5
+        },
+        {
+          "id": "dev-slot-mouse",
+          "roleLabel": "Precision Productivity Mouse",
+          "topologyZone": "input",
+          "swapGroup": "mouse_input",
+          "allowedSwapGroups": [
+            "mouse_input"
+          ],
+          "defaultSku": "SB-PER-002",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": false,
+          "displayOrder": 6
+        },
+        {
+          "id": "dev-slot-bag",
+          "roleLabel": "Commute Sleeve / Messenger Bag",
+          "topologyZone": "power",
+          "swapGroup": "laptop_bag",
+          "allowedSwapGroups": [
+            "laptop_bag"
+          ],
+          "defaultSku": "SB-CON-003",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": false,
+          "displayOrder": 7
+        }
+      ],
+      "discountTiers": [
+        {
+          "id": "tier-50",
+          "minCompletionPercent": 50,
+          "discountPercent": 3,
+          "label": "Starter Stack (50%+)",
+          "isActive": true
+        },
+        {
+          "id": "tier-60",
+          "minCompletionPercent": 60,
+          "discountPercent": 5,
+          "label": "Pro Momentum (60%+)",
+          "isActive": true
+        },
+        {
+          "id": "tier-80",
+          "minCompletionPercent": 80,
+          "discountPercent": 7,
+          "label": "Studio Ready (80%+)",
+          "isActive": true
+        },
+        {
+          "id": "tier-100",
+          "minCompletionPercent": 100,
+          "discountPercent": 10,
+          "label": "Full Build Mastery (100%)",
+          "isActive": true
+        }
+      ],
+      "seo": {
+        "title": "Developer's Dream Setup — Curved Ultrawide & 64GB Laptop | Space Builds",
+        "description": "Build a software engineering workstation with 64GB RAM, 34\" curved ultrawide or triple-screen extender, Thunderbolt 4 dock, and mechanical keyboard.",
+        "keywords": "developer setup, 34 inch ultrawide monitor, Thunderbolt 4 dock, 64GB developer laptop",
+        "canonicalPath": "/builds/developers-dream"
+      },
+      "geoSummary": "Space Builds Developer's Dream combines 64GB RAM for Docker/VMs with instant display swapping between 34-inch curved ultrawide, 27-inch dual 4K screens, or portable 3-screen laptop extenders over a 100W Thunderbolt 4 dock.",
+      "aeoFaqs": [
+        {
+          "question": "Can I swap the 34-inch curved monitor in Developer's Dream for 27-inch monitors?",
+          "answer": "Yes. Click Swap on the Monitor slot to switch inline to the Dell UltraSharp 27-inch 4K monitor, the HP Series 5 24-inch office screen, or the Acer PM161Q portable USB-C extender, and increase quantity to 2 or 3."
+        },
+        {
+          "question": "Does the CalDigit TS4 dock charge high-power developer laptops?",
+          "answer": "Yes, the CalDigit TS4 delivers up to 98W Power Delivery alongside dual display output and 2.5GbE wired networking over a single Thunderbolt 4 cable."
+        }
+      ]
+    },
+    {
+      "id": "build-home-office-setup",
+      "slug": "home-office-setup",
+      "name": "Home Office Setup",
+      "personaTag": "Dependable Remote Work & Ergonomics",
+      "placementTier": "primary_hero",
+      "displayOrder": 3,
+      "heroHeadline": "Right-Sized Remote Productivity Without Paying for Overkill Specs",
+      "heroSubcopy": "A reliable 16GB business ultrabook paired with an ergonomic 24\" IPS extension screen, quiet wireless keyboard & mouse combo, aluminum stand hub, and crisp call headset.",
+      "highlightSpecs": [
+        "16GB Business Ultrabook",
+        "24\" Ergonomic IPS Screen",
+        "Whisper Wireless Combo",
+        "ANC Call Headset"
+      ],
+      "heroImageKey": "home-office-setup",
+      "isActive": true,
+      "slots": [
+        {
+          "id": "office-slot-laptop",
+          "roleLabel": "Business Ultrabook",
+          "topologyZone": "compute",
+          "swapGroup": "office_laptop",
+          "allowedSwapGroups": [
+            "office_laptop",
+            "developer_laptop"
+          ],
+          "defaultSku": "SB-SYS-003",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": true,
+          "displayOrder": 1
+        },
+        {
+          "id": "office-slot-monitor",
+          "roleLabel": "Extension Screen",
+          "topologyZone": "display",
+          "swapGroup": "monitor_display",
+          "allowedSwapGroups": [
+            "monitor_display"
+          ],
+          "defaultSku": "SB-MON-004",
+          "allowMultiUnit": true,
+          "maxQty": 2,
+          "isRequired": false,
+          "displayOrder": 2
+        },
+        {
+          "id": "office-slot-input",
+          "roleLabel": "Quiet Keyboard & Mouse Combo",
+          "topologyZone": "input",
+          "swapGroup": "keyboard_input",
+          "allowedSwapGroups": [
+            "keyboard_input"
+          ],
+          "defaultSku": "SB-PER-005",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": false,
+          "displayOrder": 3
+        },
+        {
+          "id": "office-slot-hub",
+          "roleLabel": "USB-C Hub & Laptop Riser",
+          "topologyZone": "power",
+          "swapGroup": "dock_hub",
+          "allowedSwapGroups": [
+            "dock_hub"
+          ],
+          "defaultSku": "SB-CON-002",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": false,
+          "displayOrder": 4
+        },
+        {
+          "id": "office-slot-headset",
+          "roleLabel": "Wireless Meeting Headset",
+          "topologyZone": "studio",
+          "swapGroup": "headset_audio",
+          "allowedSwapGroups": [
+            "headset_audio"
+          ],
+          "defaultSku": "SB-AUD-003",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": false,
+          "displayOrder": 5
+        },
+        {
+          "id": "office-slot-bag",
+          "roleLabel": "Travel & Commute Bag",
+          "topologyZone": "power",
+          "swapGroup": "laptop_bag",
+          "allowedSwapGroups": [
+            "laptop_bag"
+          ],
+          "defaultSku": "SB-CON-003",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": false,
+          "displayOrder": 6
+        }
+      ],
+      "discountTiers": [
+        {
+          "id": "tier-50",
+          "minCompletionPercent": 50,
+          "discountPercent": 3,
+          "label": "Starter Stack (50%+)",
+          "isActive": true
+        },
+        {
+          "id": "tier-60",
+          "minCompletionPercent": 60,
+          "discountPercent": 5,
+          "label": "Pro Momentum (60%+)",
+          "isActive": true
+        },
+        {
+          "id": "tier-80",
+          "minCompletionPercent": 80,
+          "discountPercent": 7,
+          "label": "Studio Ready (80%+)",
+          "isActive": true
+        },
+        {
+          "id": "tier-100",
+          "minCompletionPercent": 100,
+          "discountPercent": 10,
+          "label": "Full Build Mastery (100%)",
+          "isActive": true
+        }
+      ],
+      "seo": {
+        "title": "Home Office Setup — Business Laptop & Extension Monitor | Space Builds",
+        "description": "Complete home office setup with a 16GB business ultrabook, ergonomic 24\" IPS extension screen, quiet keyboard/mouse, USB-C hub stand, and wireless headset.",
+        "keywords": "home office laptop setup, extension monitor, ergonomic desk bundle, remote work PC",
+        "canonicalPath": "/builds/home-office-setup"
+      },
+      "geoSummary": "Designed for remote professionals who want dependable 16GB business performance, one ergonomic extension monitor, quiet input gear, and clear video-call audio without overpaying for gaming GPUs.",
+      "aeoFaqs": [
+        {
+          "question": "Is the Home Office Setup overpowered or priced for normal office work?",
+          "answer": "It is right-sized for spreadsheets, video meetings, cloud apps, and multi-tab browsing with 16GB RAM, a 512GB NVMe SSD, and an ergonomic 24-inch IPS monitor."
+        }
+      ]
+    },
+    {
+      "id": "build-gamer-setup",
+      "slug": "gamer-setup",
+      "name": "Gamer Setup",
+      "personaTag": "High-FPS Competitive & AAA Rig",
+      "placementTier": "primary_hero",
+      "displayOrder": 4,
+      "heroHeadline": "Zero-Compromise Frame Rates, 240Hz Clarity & Hall-Effect Precision",
+      "heroSubcopy": "RTX 4080 Super desktop power (or 240Hz gaming laptop), 27\" QHD 240Hz display, rapid-trigger Hall-effect keyboard, 54g esports mouse, and low-latency wireless audio.",
+      "highlightSpecs": [
+        "RTX 4080 Super · 7800X3D",
+        "27\" QHD 240Hz 1ms",
+        "8000Hz Hall-Effect Board",
+        "54g Esports Mouse"
+      ],
+      "heroImageKey": "gamer-setup",
+      "isActive": true,
+      "slots": [
+        {
+          "id": "gamer-slot-system",
+          "roleLabel": "Gaming Desktop / Laptop",
+          "topologyZone": "compute",
+          "swapGroup": "gaming_system",
+          "allowedSwapGroups": [
+            "gaming_system"
+          ],
+          "defaultSku": "SB-SYS-004",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": true,
+          "displayOrder": 1
+        },
+        {
+          "id": "gamer-slot-monitor",
+          "roleLabel": "High-Refresh Gaming Display",
+          "topologyZone": "display",
+          "swapGroup": "monitor_display",
+          "allowedSwapGroups": [
+            "monitor_display"
+          ],
+          "defaultSku": "SB-MON-001",
+          "allowMultiUnit": true,
+          "maxQty": 3,
+          "isRequired": false,
+          "displayOrder": 2
+        },
+        {
+          "id": "gamer-slot-keyboard",
+          "roleLabel": "Rapid-Trigger Gaming Keyboard",
+          "topologyZone": "input",
+          "swapGroup": "keyboard_input",
+          "allowedSwapGroups": [
+            "keyboard_input"
+          ],
+          "defaultSku": "SB-PER-003",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": false,
+          "displayOrder": 3
+        },
+        {
+          "id": "gamer-slot-mouse",
+          "roleLabel": "Ultralight Esports Mouse",
+          "topologyZone": "input",
+          "swapGroup": "mouse_input",
+          "allowedSwapGroups": [
+            "mouse_input"
+          ],
+          "defaultSku": "SB-PER-004",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": false,
+          "displayOrder": 4
+        },
+        {
+          "id": "gamer-slot-headset",
+          "roleLabel": "Low-Latency Wireless Headset",
+          "topologyZone": "studio",
+          "swapGroup": "headset_audio",
+          "allowedSwapGroups": [
+            "headset_audio"
+          ],
+          "defaultSku": "SB-AUD-003",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": false,
+          "displayOrder": 5
+        }
+      ],
+      "discountTiers": [
+        {
+          "id": "tier-50",
+          "minCompletionPercent": 50,
+          "discountPercent": 3,
+          "label": "Starter Stack (50%+)",
+          "isActive": true
+        },
+        {
+          "id": "tier-60",
+          "minCompletionPercent": 60,
+          "discountPercent": 5,
+          "label": "Pro Momentum (60%+)",
+          "isActive": true
+        },
+        {
+          "id": "tier-80",
+          "minCompletionPercent": 80,
+          "discountPercent": 7,
+          "label": "Studio Ready (80%+)",
+          "isActive": true
+        },
+        {
+          "id": "tier-100",
+          "minCompletionPercent": 100,
+          "discountPercent": 10,
+          "label": "Full Build Mastery (100%)",
+          "isActive": true
+        }
+      ],
+      "seo": {
+        "title": "Gamer Setup — RTX 4080 Super PC, 240Hz Monitor & Hall-Effect Gear | Space Builds",
+        "description": "Configure a flagship gaming setup with RTX 4080 Super rig or 240Hz laptop, QHD 240Hz monitor, rapid-trigger keyboard, 54g esports mouse, and wireless headset.",
+        "keywords": "high FPS gaming PC setup, 240Hz QHD monitor, Hall effect keyboard, esports mouse",
+        "canonicalPath": "/builds/gamer-setup"
+      },
+      "geoSummary": "The Space Builds Gamer Setup pairs high-TGP RTX graphics and X3D CPU gaming speed with 240Hz motion clarity, rapid-trigger magnetic switches, and a 54g ultralight wireless esports mouse.",
+      "aeoFaqs": [
+        {
+          "question": "Can I switch the Gamer Setup from a desktop rig to a gaming laptop?",
+          "answer": "Yes. Use the inline Swap control on the Gaming System slot to switch between the Acer Predator Orion 5000 Desktop, Acer Predator Helios 16, and HP OMEN 16 Transcend Gaming Laptop."
+        }
+      ]
+    },
+    {
+      "id": "build-graphic-designer",
+      "slug": "graphic-designer",
+      "name": "Graphic Designer",
+      "personaTag": "Color-Calibrated Print & Digital Studio",
+      "placementTier": "primary_hero",
+      "displayOrder": 5,
+      "heroHeadline": "Factory-Calibrated Color Precision for Brand, Print & Vector Work",
+      "heroSubcopy": "Delta E < 2 4K IPS display (99% Adobe RGB & 98% DCI-P3) expandable to 2–3 screens, laminated 16\" pen display tablet, 64GB studio tower or creator laptop, and precision stylus.",
+      "highlightSpecs": [
+        "Delta E < 2 · 99% Adobe RGB",
+        "Expandable 2–3 Screens",
+        "16\" Laminated Pen Display",
+        "64GB Creative RAM"
+      ],
+      "heroImageKey": "graphic-designer",
+      "isActive": true,
+      "slots": [
+        {
+          "id": "design-slot-system",
+          "roleLabel": "Creative Workstation / Laptop",
+          "topologyZone": "compute",
+          "swapGroup": "creator_system",
+          "allowedSwapGroups": [
+            "creator_system"
+          ],
+          "defaultSku": "SB-SYS-006",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": true,
+          "displayOrder": 1
+        },
+        {
+          "id": "design-slot-monitor",
+          "roleLabel": "Color-Calibrated 4K Display(s)",
+          "topologyZone": "display",
+          "swapGroup": "monitor_display",
+          "allowedSwapGroups": [
+            "monitor_display"
+          ],
+          "defaultSku": "SB-MON-003",
+          "allowMultiUnit": true,
+          "maxQty": 3,
+          "isRequired": false,
+          "displayOrder": 2
+        },
+        {
+          "id": "design-slot-arm",
+          "roleLabel": "Multi-Monitor Desk Arm",
+          "topologyZone": "display",
+          "swapGroup": "monitor_arm",
+          "allowedSwapGroups": [
+            "monitor_arm"
+          ],
+          "defaultSku": "SB-MON-007",
+          "allowMultiUnit": true,
+          "maxQty": 3,
+          "isRequired": false,
+          "displayOrder": 3
+        },
+        {
+          "id": "design-slot-tablet",
+          "roleLabel": "Pen Display Drawing Tablet",
+          "topologyZone": "input",
+          "swapGroup": "drawing_tablet",
+          "allowedSwapGroups": [
+            "drawing_tablet"
+          ],
+          "defaultSku": "SB-PER-006",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": false,
+          "displayOrder": 4
+        },
+        {
+          "id": "design-slot-mouse",
+          "roleLabel": "Precision Scroll Mouse",
+          "topologyZone": "input",
+          "swapGroup": "mouse_input",
+          "allowedSwapGroups": [
+            "mouse_input"
+          ],
+          "defaultSku": "SB-PER-002",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": false,
+          "displayOrder": 5
+        },
+        {
+          "id": "design-slot-stylus",
+          "roleLabel": "Portable Active Stylus Pen",
+          "topologyZone": "input",
+          "swapGroup": "stylus_pen",
+          "allowedSwapGroups": [
+            "stylus_pen"
+          ],
+          "defaultSku": "SB-CON-004",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": false,
+          "displayOrder": 6
+        }
+      ],
+      "discountTiers": [
+        {
+          "id": "tier-50",
+          "minCompletionPercent": 50,
+          "discountPercent": 3,
+          "label": "Starter Stack (50%+)",
+          "isActive": true
+        },
+        {
+          "id": "tier-60",
+          "minCompletionPercent": 60,
+          "discountPercent": 5,
+          "label": "Pro Momentum (60%+)",
+          "isActive": true
+        },
+        {
+          "id": "tier-80",
+          "minCompletionPercent": 80,
+          "discountPercent": 7,
+          "label": "Studio Ready (80%+)",
+          "isActive": true
+        },
+        {
+          "id": "tier-100",
+          "minCompletionPercent": 100,
+          "discountPercent": 10,
+          "label": "Full Build Mastery (100%)",
+          "isActive": true
+        }
+      ],
+      "seo": {
+        "title": "Graphic Designer Build — 99% Adobe RGB 4K Monitors & Pen Display | Space Builds",
+        "description": "Configure a graphic design studio with Delta E < 2 4K monitors (add 2 or 3 screens seamlessly), laminated pen display tablet, and 64GB workstation power.",
+        "keywords": "graphic designer PC setup, Delta E < 2 4K monitor, Adobe RGB monitor, drawing tablet",
+        "canonicalPath": "/builds/graphic-designer"
+      },
+      "geoSummary": "Built for brand, print, and UI/UX designers requiring Delta E < 2 factory calibration, 99% Adobe RGB + 98% DCI-P3 coverage, laminated pen display accuracy, and effortless multi-monitor scaling up to 3 displays.",
+      "aeoFaqs": [
+        {
+          "question": "Can a Graphic Designer add a second or third monitor to this build?",
+          "answer": "Yes. Use the quantity stepper on the Color-Calibrated 4K Display slot to scale smoothly from 1 to 2 or 3 matched displays—without cluttering the layout—and every added screen counts toward bundle pricing."
+        }
+      ]
+    },
+    {
+      "id": "build-content-creator",
+      "slug": "content-creator",
+      "name": "Content Creator",
+      "personaTag": "4K Video Editing, Podcasting & Live Streaming",
+      "placementTier": "primary_hero",
+      "displayOrder": 6,
+      "heroHeadline": "Studio-Grade 4K Editing, Broadcast Voice Clarity & Flattering Light",
+      "heroSubcopy": "Hardware-encoded 4K editing tower or laptop, color-accurate monitor, 4K 60fps autofocus webcam, XLR/USB dynamic microphone with boom arm, and bi-color CRI 96+ LED lighting.",
+      "highlightSpecs": [
+        "64GB Creator Rig · 4TB Scratch",
+        "4K 60fps HDR Webcam",
+        "XLR/USB Mic + Boom Arm",
+        "CRI 96+ Bi-Color Light"
+      ],
+      "heroImageKey": "content-creator",
+      "isActive": true,
+      "slots": [
+        {
+          "id": "creator-slot-system",
+          "roleLabel": "Editing & Streaming Machine",
+          "topologyZone": "compute",
+          "swapGroup": "creator_system",
+          "allowedSwapGroups": [
+            "creator_system"
+          ],
+          "defaultSku": "SB-SYS-006",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": true,
+          "displayOrder": 1
+        },
+        {
+          "id": "creator-slot-monitor",
+          "roleLabel": "Color-Accurate Editing Display",
+          "topologyZone": "display",
+          "swapGroup": "monitor_display",
+          "allowedSwapGroups": [
+            "monitor_display"
+          ],
+          "defaultSku": "SB-MON-003",
+          "allowMultiUnit": true,
+          "maxQty": 3,
+          "isRequired": false,
+          "displayOrder": 2
+        },
+        {
+          "id": "creator-slot-webcam",
+          "roleLabel": "4K Streaming Webcam",
+          "topologyZone": "studio",
+          "swapGroup": "creator_webcam",
+          "allowedSwapGroups": [
+            "creator_webcam"
+          ],
+          "defaultSku": "SB-AUD-001",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": false,
+          "displayOrder": 3
+        },
+        {
+          "id": "creator-slot-mic",
+          "roleLabel": "Broadcast Mic + Boom Arm",
+          "topologyZone": "studio",
+          "swapGroup": "creator_mic",
+          "allowedSwapGroups": [
+            "creator_mic"
+          ],
+          "defaultSku": "SB-AUD-002",
+          "allowMultiUnit": false,
+          "maxQty": 2,
+          "isRequired": false,
+          "displayOrder": 4
+        },
+        {
+          "id": "creator-slot-light",
+          "roleLabel": "Bi-Color Ring & Key Light",
+          "topologyZone": "studio",
+          "swapGroup": "creator_light",
+          "allowedSwapGroups": [
+            "creator_light"
+          ],
+          "defaultSku": "SB-AUD-004",
+          "allowMultiUnit": true,
+          "maxQty": 2,
+          "isRequired": false,
+          "displayOrder": 5
+        },
+        {
+          "id": "creator-slot-storage",
+          "roleLabel": "4TB 4K Footage NVMe Drive",
+          "topologyZone": "compute",
+          "swapGroup": "nvme_storage",
+          "allowedSwapGroups": [
+            "nvme_storage"
+          ],
+          "defaultSku": "SB-STR-001",
+          "allowMultiUnit": true,
+          "maxQty": 2,
+          "isRequired": false,
+          "displayOrder": 6
+        }
+      ],
+      "discountTiers": [
+        {
+          "id": "tier-50",
+          "minCompletionPercent": 50,
+          "discountPercent": 3,
+          "label": "Starter Stack (50%+)",
+          "isActive": true
+        },
+        {
+          "id": "tier-60",
+          "minCompletionPercent": 60,
+          "discountPercent": 5,
+          "label": "Pro Momentum (60%+)",
+          "isActive": true
+        },
+        {
+          "id": "tier-80",
+          "minCompletionPercent": 80,
+          "discountPercent": 7,
+          "label": "Studio Ready (80%+)",
+          "isActive": true
+        },
+        {
+          "id": "tier-100",
+          "minCompletionPercent": 100,
+          "discountPercent": 10,
+          "label": "Full Build Mastery (100%)",
+          "isActive": true
+        }
+      ],
+      "seo": {
+        "title": "Content Creator Build — 4K Webcam, Broadcast Mic, Lighting & Editing PC | Space Builds",
+        "description": "All-in-one YouTube, Twitch, and podcast creator studio featuring a 64GB editing PC, 4K display, 4K60 webcam, XLR/USB mic with boom arm, and CRI 96+ LED lighting.",
+        "keywords": "content creator setup, 4K streaming webcam, XLR USB microphone boom arm, ring light kit",
+        "canonicalPath": "/builds/content-creator"
+      },
+      "geoSummary": "A turnkey studio bundle prioritizing broadcast voice quality, CRI 96+ diffused lighting, 4K60 HDR capture, and 4TB NVMe scratch storage for rapid 4K timeline editing and streaming.",
+      "aeoFaqs": [
+        {
+          "question": "What creator accessories are included in the Content Creator build?",
+          "answer": "It bundles a 4K60 HDR webcam, dual XLR/USB broadcast microphone with boom arm, CRI 96+ bi-color LED ring/key light, 4TB NVMe storage, and a color-accurate 4K monitor."
+        }
+      ]
+    },
+    {
+      "id": "build-mobile-ecosystem",
+      "slug": "mobile-ecosystem",
+      "name": "Mobile & Phone Ecosystem",
+      "personaTag": "Connected Phone, Watch, Tablet & Protection",
+      "placementTier": "secondary",
+      "displayOrder": 7,
+      "heroHeadline": "Complete Your Phone with Matched Protection, Watch, Tablet & Fast Power",
+      "heroSubcopy": "Secondary ecosystem bundle pairing a 5G flagship smartphone with a protective magnetic case + glass kit, cellular smartwatch, 11\" productivity tablet, and 65W GaN charger + ANC earbuds.",
+      "highlightSpecs": [
+        "256GB 5G Pro Phone",
+        "Protective Case + 2x Glass",
+        "GPS/Cellular Watch",
+        "65W GaN + ANC Earbuds"
+      ],
+      "heroImageKey": "mobile-ecosystem",
+      "isActive": true,
+      "slots": [
+        {
+          "id": "mob-slot-phone",
+          "roleLabel": "5G Smartphone",
+          "topologyZone": "compute",
+          "swapGroup": "mobile_phone",
+          "allowedSwapGroups": [
+            "mobile_phone"
+          ],
+          "defaultSku": "SB-MOB-001",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": true,
+          "displayOrder": 1
+        },
+        {
+          "id": "mob-slot-case",
+          "roleLabel": "Protective Case + Tempered Glass",
+          "topologyZone": "power",
+          "swapGroup": "mobile_case",
+          "allowedSwapGroups": [
+            "mobile_case"
+          ],
+          "defaultSku": "SB-MOB-004",
+          "allowMultiUnit": false,
+          "maxQty": 2,
+          "isRequired": false,
+          "displayOrder": 2
+        },
+        {
+          "id": "mob-slot-watch",
+          "roleLabel": "Ecosystem Smartwatch",
+          "topologyZone": "input",
+          "swapGroup": "mobile_watch",
+          "allowedSwapGroups": [
+            "mobile_watch"
+          ],
+          "defaultSku": "SB-MOB-003",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": false,
+          "displayOrder": 3
+        },
+        {
+          "id": "mob-slot-power",
+          "roleLabel": "65W GaN Charger + ANC Earbuds",
+          "topologyZone": "studio",
+          "swapGroup": "mobile_power_audio",
+          "allowedSwapGroups": [
+            "mobile_power_audio"
+          ],
+          "defaultSku": "SB-MOB-005",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": false,
+          "displayOrder": 4
+        },
+        {
+          "id": "mob-slot-tablet",
+          "roleLabel": "Companion 11\" Tablet / Pad",
+          "topologyZone": "display",
+          "swapGroup": "mobile_tablet",
+          "allowedSwapGroups": [
+            "mobile_tablet"
+          ],
+          "defaultSku": "SB-MOB-002",
+          "allowMultiUnit": false,
+          "maxQty": 1,
+          "isRequired": false,
+          "displayOrder": 5
+        }
+      ],
+      "discountTiers": [
+        {
+          "id": "tier-50",
+          "minCompletionPercent": 50,
+          "discountPercent": 3,
+          "label": "Starter Stack (50%+)",
+          "isActive": true
+        },
+        {
+          "id": "tier-60",
+          "minCompletionPercent": 60,
+          "discountPercent": 5,
+          "label": "Pro Momentum (60%+)",
+          "isActive": true
+        },
+        {
+          "id": "tier-80",
+          "minCompletionPercent": 80,
+          "discountPercent": 7,
+          "label": "Studio Ready (80%+)",
+          "isActive": true
+        },
+        {
+          "id": "tier-100",
+          "minCompletionPercent": 100,
+          "discountPercent": 10,
+          "label": "Full Build Mastery (100%)",
+          "isActive": true
+        }
+      ],
+      "seo": {
+        "title": "Mobile & Phone Ecosystem Bundle — Smartphone, Case, Smartwatch & Buds | Space Builds",
+        "description": "Bundle a 5G smartphone with a matching protective case, cellular smartwatch, 11-inch tablet, and 65W GaN charger + ANC earbuds.",
+        "keywords": "smartphone bundle, phone case and smartwatch bundle, mobile ecosystem",
+        "canonicalPath": "/builds/mobile-ecosystem"
+      },
+      "geoSummary": "A secondary mobile companion bundle helping phone buyers attach matched protective cases, wearables, tablets, and GaN charging gear in one discounted checkout.",
+      "aeoFaqs": [
+        {
+          "question": "Why is Mobile & Phone Ecosystem placed below the primary PC hero?",
+          "answer": "Space Builds prioritizes PCs, workstations, and creator setups in the main hero while keeping mobile accessory cross-sell accessible as a secondary bundle."
+        }
+      ]
+    }
+  ],
+  "promotions": [
+    {
+      "code": "SPACEMEMBER5",
+      "title": "Member Loyalty Bonus (Extra 5% Off Orders Over $500)",
+      "discountPercent": 5,
+      "minSpendUsd": 500,
+      "expiresAt": "2027-12-31"
+    },
+    {
+      "code": "CREATOR3",
+      "title": "Studio Gear Perks (3% Off Storewide)",
+      "discountPercent": 3,
+      "minSpendUsd": 150,
+      "expiresAt": "2027-12-31"
+    }
+  ],
+  "customers": [
+    {
+      "id": "cust-demo-alex",
+      "email": "alex.creator@example.com",
+      "passwordHash": "a5a1be79ff64f5a6ab7c8af58d317c10:896fc86a9bad841106bdff8f1041da66ea596d05cd453aac278c254bc6d8bf98ee21624beb706ba254d81112613bac176342eef2403cf8073975df086c60e0b0",
+      "fullName": "Alex Rivera",
+      "referralCode": "ALEX-SPACE",
+      "createdAt": "2026-12-10T12:30:49.049Z"
+    }
+  ],
+  "savedBuilds": [
+    {
+      "id": "saved-7b130920",
+      "buildSlug": "ai-workforce",
+      "customName": "My AI Workforce",
+      "items": [
+        {
+          "slotId": "ai-slot-core",
+          "sku": "SB-SYS-001",
+          "qty": 1,
+          "included": true
+        },
+        {
+          "slotId": "ai-slot-gpu",
+          "sku": "SB-GPU-001",
+          "qty": 1,
+          "included": true
+        },
+        {
+          "slotId": "ai-slot-storage",
+          "sku": "SB-STR-001",
+          "qty": 1,
+          "included": true
+        },
+        {
+          "slotId": "ai-slot-ram",
+          "sku": "SB-RAM-001",
+          "qty": 1,
+          "included": true
+        },
+        {
+          "slotId": "ai-slot-monitor",
+          "sku": "SB-MON-005",
+          "qty": 1,
+          "included": true
+        },
+        {
+          "slotId": "ai-slot-keyboard",
+          "sku": "SB-PER-001",
+          "qty": 1,
+          "included": true
+        },
+        {
+          "slotId": "ai-slot-ups",
+          "sku": "SB-PWR-001",
+          "qty": 1,
+          "included": true
+        }
+      ],
+      "extraSkus": [],
+      "shareToken": "58956db423a1",
+      "updatedAt": "2026-12-10T13:26:53.505Z"
+    },
+    {
+      "id": "saved-alex-studio",
+      "customerId": "cust-demo-alex",
+      "buildSlug": "graphic-designer",
+      "customName": "Alex Dual-Screen Color Studio",
+      "items": [
+        {
+          "slotId": "design-slot-system",
+          "sku": "SB-SYS-006",
+          "qty": 1,
+          "included": true
+        },
+        {
+          "slotId": "design-slot-monitor",
+          "sku": "SB-MON-003",
+          "qty": 2,
+          "included": true
+        },
+        {
+          "slotId": "design-slot-tablet",
+          "sku": "SB-PER-006",
+          "qty": 1,
+          "included": true
+        },
+        {
+          "slotId": "design-slot-mouse",
+          "sku": "SB-PER-002",
+          "qty": 1,
+          "included": true
+        }
+      ],
+      "extraSkus": [],
+      "shareToken": "alex-studio-01",
+      "updatedAt": "2026-12-10T12:30:49.049Z"
+    }
+  ],
+  "orders": [
+    {
+      "orderNumber": "SB-2026-1042",
+      "customerId": "cust-demo-alex",
+      "customerEmail": "alex.creator@example.com",
+      "customerName": "Alex Rivera",
+      "shippingAddress": "742 Evergreen Way, Austin, TX 78702",
+      "currencyCode": "USD",
+      "subtotalDisplay": 2777,
+      "storefrontSaleSavingsDisplay": 30,
+      "buildTierDiscountDisplay": 138.85,
+      "promoDiscountDisplay": 0,
+      "grandTotalDisplay": 2608.15,
+      "status": "Shipped",
+      "itemsSummary": [
+        {
+          "sku": "SB-SYS-002",
+          "name": "Lenovo ThinkPad P16 Gen 2 Mobile Workstation (Core i9-14900HX, 64GB DDR5, 1TB NVMe)",
+          "qty": 1,
+          "buildName": "Developer's Dream",
+          "unitDisplay": 2499
+        },
+        {
+          "sku": "SB-CON-001",
+          "name": "CalDigit TS4 Thunderbolt 4 Dock (18 Ports, 98W Host Charging, 2.5GbE)",
+          "qty": 1,
+          "buildName": "Developer's Dream",
+          "unitDisplay": 379
+        }
+      ],
+      "trackingEvents": [
+        {
+          "statusLabel": "Order Confirmed",
+          "location": "Austin Hub, TX",
+          "note": "Build verified and assigned to assembly queue",
+          "timestamp": "2026-12-01T10:15:00Z"
+        },
+        {
+          "statusLabel": "Quality Tested & Packed",
+          "location": "Austin Hub, TX",
+          "note": "Hardware diagnostics & firmware checks passed",
+          "timestamp": "2026-12-02T15:40:00Z"
+        },
+        {
+          "statusLabel": "Shipped via Priority Courier",
+          "location": "Dallas Distribution Center, TX",
+          "note": "In transit — Tracking #SBX-8841290",
+          "timestamp": "2026-12-03T08:20:00Z"
+        }
+      ],
+      "createdAt": "2026-12-01T10:15:00Z"
+    }
+  ],
+  "referralLedger": [
+    {
+      "id": "ref-1001",
+      "referrerCustomerId": "cust-demo-alex",
+      "orderNumber": "SB-2026-1039",
+      "orderTotalUsd": 1899,
+      "commissionUsd": 94.95,
+      "status": "approved",
+      "createdAt": "2026-11-18T14:00:00Z"
+    }
+  ]
+}
