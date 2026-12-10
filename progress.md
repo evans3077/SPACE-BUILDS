@@ -83,4 +83,10 @@
 2. [x] **Interactive Expandable Retail Spec Sheet (`src/components/ProductDetailView.tsx`):** Added concise key-highlight jump link in the purchase module and an expandable multi-subsystem Technical Specifications & Component Breakdown section with Expand All / Collapse All and Copy Spec Sheet controls.
 3. [x] **Verification:** Compiled, linted (`tsc --noEmit`), restarted dev server, and verified live product specs rendering on port `3000`.
 
+---
 
+## Active Short-Term Plan (Vercel Production Deployment & Serverless Compatibility)
+1. [x] **Plan & Protocol (`progress.md`, `rules.md`):** Document root causes blocking Vercel production rendering (missing `/api` serverless entrypoint, missing `vercel.json` rewrites, read-only FS `EROFS` writes in `server/store.ts`, and silent bootstrap error swallowing in `src/App.tsx`).
+2. [x] **Modularize Express API & Serverless Store (`server/app.ts`, `server.ts`, `server/store.ts`, `api/index.ts`, `vercel.json`, `tsconfig.json`):** Extract Vite-free `createApiApp()`, bundle seed catalog JSON directly with `/tmp` serverless write fallback on Vercel, expose Vercel serverless handler `api/index.ts`, and configure `vercel.json` rewrites + bundled `data/**`.
+3. [x] **Graceful Loading & Error Recovery (`src/App.tsx`):** Surface clear error state and retry button if storefront bootstrap/home requests fail instead of stalling on the loading screen.
+4. [x] **Verification & Close-Out:** Mark items complete in `progress.md`, run `compile_applet` and `lint_applet`, test Vercel handler + API routes locally, restart dev server, and confirm live `200` on port `3000`.

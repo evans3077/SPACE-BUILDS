@@ -22,6 +22,7 @@ import type {
   ThemeKey,
 } from '../src/types';
 import { buildValidatedColorScheme, hashPassword } from './security';
+import bundledSeedCatalog from '../public/assets/aistudio/space_builds_test_catalogs_space_builds_test_catalog_981b43a5.json';
 
 export interface CustomerRecord {
   id: string;
@@ -82,8 +83,16 @@ interface RawSeedCatalog {
   products: RawSeedProduct[];
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
-const DB_PATH = path.join(DATA_DIR, 'space-builds-db.json');
+const IS_SERVERLESS = Boolean(
+  process.env.VERCEL ||
+    process.env.VERCEL_ENV ||
+    process.env.AWS_LAMBDA_FUNCTION_NAME ||
+    process.env.NOW_REGION
+);
+const BUNDLED_DATA_DIR = path.resolve(process.cwd(), 'data');
+const BUNDLED_DB_PATH = path.join(BUNDLED_DATA_DIR, 'space-builds-db.json');
+const RUNTIME_DATA_DIR = IS_SERVERLESS ? '/tmp' : BUNDLED_DATA_DIR;
+const RUNTIME_DB_PATH = path.join(RUNTIME_DATA_DIR, 'space-builds-db.json');
 const SEED_PATH = path.resolve(
   process.cwd(),
   'public/assets/aistudio/space_builds_test_catalogs_space_builds_test_catalog_981b43a5.json'
@@ -112,8 +121,13 @@ function defaultTiers(): BuildDiscountTier[] {
 }
 
 function createInitialSeedDatabase(): SpaceBuildsDatabase {
-  const rawJson = fs.readFileSync(SEED_PATH, 'utf-8');
-  const seed = JSON.parse(rawJson) as RawSeedCatalog;
+  let seed: RawSeedCatalog;
+  if (fs.existsSync(SEED_PATH)) {
+    const rawJson = fs.readFileSync(SEED_PATH, 'utf-8');
+    seed = JSON.parse(rawJson) as RawSeedCatalog;
+  } else {
+    seed = bundledSeedCatalog as unknown as RawSeedCatalog;
+  }
 
   const saleOverrides: Record<string, { saleUsd: number; badge: string }> = {
     'SB-SYS-003': { saleUsd: 999, badge: 'Storefront Deal -$150' },
@@ -1331,9 +1345,11 @@ let cachedDb: SpaceBuildsDatabase | null = null;
 
 export function getDb(): SpaceBuildsDatabase {
   if (cachedDb) return cachedDb;
+  const candidatePaths = Array.from(new Set([RUNTIME_DB_PATH, BUNDLED_DB_PATH]));
   try {
-    if (fs.existsSync(DB_PATH)) {
-      const raw = fs.readFileSync(DB_PATH, 'utf-8');
+    const existingPath = candidatePaths.find((p) => fs.existsSync(p));
+    if (existingPath) {
+      const raw = fs.readFileSync(existingPath, 'utf-8');
       const parsed = JSON.parse(raw) as SpaceBuildsDatabase;
       if (!parsed.storeProfile.discountPrecedence) {
         parsed.storeProfile.discountPrecedence = 'stack_both';
@@ -1428,12 +1444,16 @@ export function getDb(): SpaceBuildsDatabase {
 
 export function saveDb(db: SpaceBuildsDatabase): void {
   cachedDb = db;
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+  try {
+    if (!fs.existsSync(RUNTIME_DATA_DIR)) {
+      fs.mkdirSync(RUNTIME_DATA_DIR, { recursive: true });
+    }
+    const tmpPath = `${RUNTIME_DB_PATH}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(db, null, 2), 'utf-8');
+    fs.renameSync(tmpPath, RUNTIME_DB_PATH);
+  } catch (err) {
+    console.warn('Space Builds DB disk persistence skipped (read-only runtime):', err);
   }
-  const tmpPath = `${DB_PATH}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(db, null, 2), 'utf-8');
-  fs.renameSync(tmpPath, DB_PATH);
 }
 
 export function getCategorySummaries(db: SpaceBuildsDatabase): CategorySummary[] {

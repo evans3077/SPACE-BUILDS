@@ -59,8 +59,10 @@ export const App: React.FC = () => {
   const [capturedReferralCode, setCapturedReferralCode] = React.useState<string>('');
   const [trackOrderParam, setTrackOrderParam] = React.useState<string>('SB-2026-1042');
   const [loadedProduct, setLoadedProduct] = React.useState<Product | null>(null);
+  const [loadError, setLoadError] = React.useState<string>('');
 
   const fetchBootstrapAndHome = React.useCallback(async () => {
+    setLoadError('');
     const [boot, home] = await Promise.all([
       apiRequest<StorefrontBootstrap>('/api/storefront/bootstrap'),
       apiRequest<HomePayload>('/api/storefront/home'),
@@ -73,7 +75,9 @@ export const App: React.FC = () => {
   }, []);
 
   React.useEffect(() => {
-    fetchBootstrapAndHome().catch(() => {});
+    fetchBootstrapAndHome().catch((err) => {
+      setLoadError((err as Error).message || 'Unable to connect to Space Builds API.');
+    });
 
     // Capture ?ref= or ?saved= on initial load
     const params = new URLSearchParams(window.location.search);
@@ -169,8 +173,28 @@ export const App: React.FC = () => {
 
   if (!bootstrap || !homeData) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-sm text-slate-300">
-        Loading Space Builds storefront...
+      <div className="flex min-h-screen items-center justify-center bg-slate-950 px-4 text-center text-sm text-slate-300">
+        {loadError ? (
+          <div className="max-w-md rounded-xl border border-slate-800 bg-slate-900/90 p-6">
+            <h1 className="font-display text-base font-bold text-white">
+              Unable to load Space Builds storefront
+            </h1>
+            <p className="mt-2 text-xs text-slate-400">{loadError}</p>
+            <button
+              type="button"
+              onClick={() => {
+                fetchBootstrapAndHome().catch((err) => {
+                  setLoadError((err as Error).message || 'Unable to connect to Space Builds API.');
+                });
+              }}
+              className="mt-4 inline-flex h-10 items-center justify-center rounded-lg bg-sky-600 px-4 text-xs font-semibold text-white hover:bg-sky-500"
+            >
+              Retry Loading Storefront
+            </button>
+          </div>
+        ) : (
+          <span>Loading Space Builds storefront...</span>
+        )}
       </div>
     );
   }
