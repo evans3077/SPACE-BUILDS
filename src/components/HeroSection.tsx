@@ -159,7 +159,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
     }
     interactionTimerRef.current = window.setTimeout(() => {
       setIsInteracting(false);
-    }, 8000);
+    }, 3200);
   }, []);
 
   React.useEffect(() => {
@@ -238,7 +238,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
 
   React.useEffect(() => {
     if (isAutoPaused || builds.length <= 1) return;
-    const AUTO_SLIDE_INTERVAL_MS = 6500;
+    const AUTO_SLIDE_INTERVAL_MS = 4200;
     const timer = window.setInterval(() => {
       setSelectedSlug((prev) => {
         const idx = builds.findIndex((b) => b.slug === prev);
@@ -305,7 +305,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
     const diff = typeof endX === 'number' ? touchStartX.current - endX : 0;
     resetTouchState();
 
-    if (wasHorizontal && Math.abs(diff) >= 40) {
+    if (wasHorizontal && Math.abs(diff) >= 28) {
       if (diff > 0) {
         selectBuildByIndex(activeBuildIndex + 1);
       } else {
@@ -344,12 +344,12 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
     <section
       className="relative w-full overflow-hidden bg-[var(--bg-hero)] text-[var(--text-hero)]"
       aria-label="Custom Workstation Builds"
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => {
-        setIsHovered(false);
-        setIsInteracting(false);
+      onFocusCapture={(e) => {
+        const target = e.target as HTMLElement | null;
+        if (target?.matches?.(':focus-visible')) {
+          setIsFocusedWithin(true);
+        }
       }}
-      onFocusCapture={() => setIsFocusedWithin(true)}
       onBlurCapture={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
           setIsFocusedWithin(false);
@@ -406,11 +406,11 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                   aria-hidden="true"
                 />
 
-                <div className="relative z-10 mx-auto grid w-full max-w-7xl grid-cols-1 items-center gap-5 px-4 py-5 sm:px-6 sm:py-6 lg:grid-cols-12 lg:gap-8 lg:px-8 lg:py-7">
+                <div className="relative z-10 mx-auto grid w-full max-w-7xl grid-cols-1 items-center gap-5 px-4 py-5 sm:px-6 sm:py-6 lg:grid-cols-12 lg:gap-9 lg:px-8 lg:py-8">
                   {/* Unoccluded Build Hardware Showcase (Top on Mobile, Right Stage on Laptop/Desktop) */}
                   <div className="order-1 lg:order-2 lg:col-span-7">
                     <div
-                      className="relative aspect-[16/9] w-full overflow-hidden border border-white/12 bg-[var(--bg-hero-card)] shadow-2xl lg:aspect-[16/10] lg:max-h-[370px]"
+                      className="relative aspect-[16/9] w-full overflow-hidden border border-white/12 bg-[var(--bg-hero-card)] shadow-2xl lg:aspect-[16/10] lg:max-h-[420px]"
                       style={{
                         borderRadius: 'var(--radius-card)',
                         boxShadow: `0 20px 50px -18px rgba(0, 0, 0, 0.75), 0 0 0 1px ${surface.borderTint}`,
@@ -428,7 +428,8 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                           src={imgSrc}
                           alt={`${build.name} custom workstation hardware`}
                           referrerPolicy="no-referrer"
-                          loading={isCardVisible ? 'eager' : 'lazy'}
+                          loading="eager"
+                          decoding="async"
                           onError={() => setFailedImgs((prev) => ({ ...prev, [build.slug]: true }))}
                           className="h-full w-full object-cover object-center"
                         />
@@ -563,7 +564,14 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
       </div>
 
       {/* Compact Single-Row Persona Switcher Rail */}
-      <div className="border-t border-white/10 bg-[#080c14]">
+      <div
+        className="border-t border-white/10 bg-[#080c14]"
+        onMouseEnter={() => setIsHovered(true)}
+        onMouseLeave={() => {
+          setIsHovered(false);
+          setIsInteracting(false);
+        }}
+      >
         <div className="mx-auto flex max-w-7xl flex-col sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between border-b border-white/10 px-4 py-1 text-[11px] text-slate-400 sm:hidden">
             <span className="font-medium uppercase tracking-wider">Swipe or Pick Build</span>
@@ -620,7 +628,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                   style={
                     isSelected
                       ? {
-                          borderBottomColor: tabSurface.accentColor,
+                          borderBottomColor: 'rgba(255, 255, 255, 0.12)',
                           backgroundColor: tabSurface.tintBg,
                         }
                       : undefined
@@ -645,6 +653,16 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                   <span className="whitespace-nowrap text-xs font-semibold sm:text-[13px]">
                     {build.name}
                   </span>
+                  {isSelected && (
+                    <span
+                      key={isAutoPaused ? `${build.slug}-paused` : `${build.slug}-live`}
+                      className={`pointer-events-none absolute -bottom-[2px] left-0 right-0 h-[2px] ${
+                        isAutoPaused ? '' : 'sb-hero-progress-bar'
+                      }`}
+                      style={{ backgroundColor: tabSurface.accentColor }}
+                      aria-hidden="true"
+                    />
+                  )}
                 </button>
               );
             })}
