@@ -85,8 +85,7 @@
 
 ---
 
-## Active Short-Term Plan (Vercel Production Deployment & Serverless Compatibility)
-1. [x] **Plan & Protocol (`progress.md`, `rules.md`):** Document root causes blocking Vercel production rendering (missing `/api` serverless entrypoint, missing `vercel.json` rewrites, read-only FS `EROFS` writes in `server/store.ts`, and silent bootstrap error swallowing in `src/App.tsx`).
-2. [x] **Modularize Express API & Serverless Store (`server/app.ts`, `server.ts`, `server/store.ts`, `api/index.ts`, `vercel.json`, `tsconfig.json`):** Extract Vite-free `createApiApp()`, bundle seed catalog JSON directly with `/tmp` serverless write fallback on Vercel, expose Vercel serverless handler `api/index.ts`, and configure `vercel.json` rewrites + bundled `data/**`.
-3. [x] **Graceful Loading & Error Recovery (`src/App.tsx`):** Surface clear error state and retry button if storefront bootstrap/home requests fail instead of stalling on the loading screen.
-4. [x] **Verification & Close-Out:** Mark items complete in `progress.md`, run `compile_applet` and `lint_applet`, test Vercel handler + API routes locally, restart dev server, and confirm live `200` on port `3000`.
+## Active Short-Term Plan (Fix Vercel Node 26 Runtime 500 Error)
+1. [x] **Diagnose & Document (`progress.md`):** Confirmed via Vercel dashboard logs (`ERR_MODULE_NOT_FOUND: Cannot find module '/var/task/server/app' imported from /var/task/api/index.js`) plus unattributed `.json` ESM import in `"type": "module"` runtime.
+2. [x] **Self-Contained Vercel Serverless Bundle (`server/seedCatalog.ts`, `server/store.ts`, `server/vercel-entry.ts`, `server/build-vercel.mjs`, `api/index.mjs`, `vercel.json`, `package.json`):** Replaced `.json` ESM import in `server/store.ts` with generated TS seed fallback (`server/seedCatalog.ts`), bundled `api/index.mjs` via `esbuild` during `npm run build` (removing `api/index.ts`), and wrapped lazy handler initialization with diagnostic error handling.
+3. [x] **Verify Build, Lint & Pure Node Execution:** Verified `compile_applet`, `lint_applet` (`tsc --noEmit`), direct `VERCEL=1 node` execution of `api/index.mjs` (both with `data/` and cold-start seed fallback), and live local server on port 3000.

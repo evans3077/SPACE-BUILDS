@@ -22,7 +22,7 @@ import type {
   ThemeKey,
 } from '../src/types';
 import { buildValidatedColorScheme, hashPassword } from './security';
-import bundledSeedCatalog from '../public/assets/aistudio/space_builds_test_catalogs_space_builds_test_catalog_981b43a5.json';
+import { SEED_CATALOG } from './seedCatalog';
 
 export interface CustomerRecord {
   id: string;
@@ -126,7 +126,7 @@ function createInitialSeedDatabase(): SpaceBuildsDatabase {
     const rawJson = fs.readFileSync(SEED_PATH, 'utf-8');
     seed = JSON.parse(rawJson) as RawSeedCatalog;
   } else {
-    seed = bundledSeedCatalog as unknown as RawSeedCatalog;
+    seed = SEED_CATALOG as unknown as RawSeedCatalog;
   }
 
   const saleOverrides: Record<string, { saleUsd: number; badge: string }> = {
