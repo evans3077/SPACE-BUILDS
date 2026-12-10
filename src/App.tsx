@@ -1,4 +1,5 @@
 import React from 'react';
+import { SpeedInsights } from '@vercel/speed-insights/react';
 import type {
   CartQuoteBuildGroupInput,
   CartQuoteLineInput,
@@ -272,6 +273,7 @@ export const App: React.FC = () => {
 
   return (
     <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <SpeedInsights />
       <ClientSeoAndAnalytics
         activeTheme={bootstrap.activeTheme}
         brandColors={bootstrap.brandColors}
