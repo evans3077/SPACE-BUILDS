@@ -401,54 +401,52 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                 <div
                   className="pointer-events-none absolute inset-0"
                   style={{
-                    background: `radial-gradient(680px circle at 72% 45%, ${surface.glowBg}, transparent 68%)`,
+                    background: `radial-gradient(640px circle at 24% 50%, ${surface.glowBg}, transparent 68%)`,
                   }}
                   aria-hidden="true"
                 />
 
-                <div className="relative z-10 mx-auto grid w-full max-w-7xl grid-cols-1 items-center gap-5 px-4 py-5 sm:px-6 sm:py-6 lg:grid-cols-12 lg:gap-9 lg:px-8 lg:py-8">
-                  {/* Unoccluded Build Hardware Showcase (Top on Mobile, Right Stage on Laptop/Desktop) */}
-                  <div className="order-1 lg:order-2 lg:col-span-7">
+                {/* Edge-to-Edge Hardware Photography (Full-Width Flush Top on Mobile, Flush Top/Bottom/Right on Laptop & Desktop) */}
+                <div className="relative aspect-[16/10] w-full overflow-hidden bg-[var(--bg-hero-card)] sm:aspect-[16/9] lg:absolute lg:inset-y-0 lg:right-0 lg:aspect-auto lg:w-[58%] xl:w-[57%]">
+                  {failedImgs[build.slug] || !imgSrc ? (
                     <div
-                      className="relative aspect-[16/9] w-full overflow-hidden border border-white/12 bg-[var(--bg-hero-card)] shadow-2xl lg:aspect-[16/10] lg:max-h-[420px]"
-                      style={{
-                        borderRadius: 'var(--radius-card)',
-                        boxShadow: `0 20px 50px -18px rgba(0, 0, 0, 0.75), 0 0 0 1px ${surface.borderTint}`,
-                      }}
+                      className="flex h-full w-full items-center justify-center bg-[var(--bg-hero-card)]"
+                      aria-hidden="true"
                     >
-                      {failedImgs[build.slug] || !imgSrc ? (
-                        <div
-                          className="flex h-full w-full items-center justify-center bg-[var(--bg-hero-card)]"
-                          aria-hidden="true"
-                        >
-                          <Cpu className="h-14 w-14 text-[var(--brand-accent)]/40" strokeWidth={1.4} />
-                        </div>
-                      ) : (
-                        <img
-                          src={imgSrc}
-                          alt={`${build.name} custom workstation hardware`}
-                          referrerPolicy="no-referrer"
-                          loading="eager"
-                          decoding="async"
-                          onError={() => setFailedImgs((prev) => ({ ...prev, [build.slug]: true }))}
-                          className="h-full w-full object-cover object-center"
-                        />
-                      )}
-                      <div
-                        className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#080c14]/65 to-transparent"
-                        aria-hidden="true"
-                      />
-                      <span
-                        className="pointer-events-none absolute bottom-2.5 right-3 border border-white/15 bg-[#080c14]/80 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-200 backdrop-blur-xs"
-                        style={{ borderRadius: 'var(--radius-button)' }}
-                      >
-                        {build.slots.length} Slots · Category-Locked
-                      </span>
+                      <Cpu className="h-14 w-14 text-[var(--brand-accent)]/40" strokeWidth={1.4} />
                     </div>
-                  </div>
+                  ) : (
+                    <img
+                      src={imgSrc}
+                      alt={`${build.name} custom workstation hardware`}
+                      referrerPolicy="no-referrer"
+                      loading="eager"
+                      decoding="async"
+                      onError={() => setFailedImgs((prev) => ({ ...prev, [build.slug]: true }))}
+                      className="h-full w-full object-cover object-center"
+                    />
+                  )}
+                  {/* Seamless Left-Edge Blend Into Dark Copy Column (Desktop/Laptop) */}
+                  <div
+                    className="pointer-events-none absolute inset-y-0 left-0 hidden w-28 bg-gradient-to-r from-[var(--bg-hero)] via-[var(--bg-hero)]/55 to-transparent lg:block"
+                    aria-hidden="true"
+                  />
+                  {/* Bottom Edge Blend on Mobile & Subtle Corner Contrast Scrim */}
+                  <div
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[var(--bg-hero)] via-[var(--bg-hero)]/45 to-transparent lg:h-16 lg:from-[#080c14]/60 lg:via-transparent"
+                    aria-hidden="true"
+                  />
+                  <span
+                    className="pointer-events-none absolute bottom-3 right-4 border border-white/15 bg-[#080c14]/80 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-200 backdrop-blur-xs"
+                    style={{ borderRadius: 'var(--radius-button)' }}
+                  >
+                    {build.slots.length} Slots · Category-Locked
+                  </span>
+                </div>
 
-                  {/* Clean, Scannable Copy & Conversion Action Column */}
-                  <div className="order-2 min-w-0 lg:order-1 lg:col-span-5">
+                {/* Clean, Scannable Copy & Conversion Action Column */}
+                <div className="relative z-10 mx-auto flex w-full max-w-7xl items-center px-4 pb-5 pt-3 sm:px-6 sm:pb-6 sm:pt-4 lg:min-h-[455px] lg:px-8 lg:py-8 xl:min-h-[490px]">
+                  <div className="w-full min-w-0 lg:w-[44%] lg:pr-8 xl:w-[42%]">
                     <div className="flex flex-wrap items-center gap-2">
                       <span
                         className="inline-flex items-center gap-1.5 border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em]"
