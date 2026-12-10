@@ -129,6 +129,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   onOpenPolicy,
 }) => {
   const [selectedSlug, setSelectedSlug] = React.useState<string>(builds[0]?.slug || '');
+  const hasLoopClones = builds.length > 1;
+  const [trackIndex, setTrackIndex] = React.useState<number>(() => (builds.length > 1 ? 1 : 0));
+  const [disableTrackTransition, setDisableTrackTransition] = React.useState(false);
   const [failedImgs, setFailedImgs] = React.useState<Record<string, boolean>>({});
   const [detailsOpenSlug, setDetailsOpenSlug] = React.useState<string | null>(null);
   const [dragOffsetPx, setDragOffsetPx] = React.useState(0);
@@ -149,6 +152,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   const touchStartY = React.useRef<number | null>(null);
   const touchAxisLocked = React.useRef<'x' | 'y' | null>(null);
   const interactionTimerRef = React.useRef<number | null>(null);
+  const wrapSnapTimerRef = React.useRef<number | null>(null);
   const tablistRef = React.useRef<HTMLDivElement | null>(null);
   const tabButtonRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -167,12 +171,17 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
       if (interactionTimerRef.current) {
         window.clearTimeout(interactionTimerRef.current);
       }
+      if (wrapSnapTimerRef.current) {
+        window.clearTimeout(wrapSnapTimerRef.current);
+      }
     };
   }, []);
 
   React.useEffect(() => {
     if (builds.length > 0 && !builds.some((b) => b.slug === selectedSlug)) {
       setSelectedSlug(builds[0].slug);
+      setDisableTrackTransition(true);
+      setTrackIndex(builds.length > 1 ? 1 : 0);
     }
   }, [builds, selectedSlug]);
 
@@ -196,6 +205,55 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
     () => (activeBuild ? Math.max(0, builds.findIndex((b) => b.slug === activeBuild.slug)) : 0),
     [builds, activeBuild]
   );
+
+  // Re-enable CSS transition smoothly after an invisible clone-to-real snap commits
+  React.useEffect(() => {
+    if (!disableTrackTransition) return;
+    let raf1 = 0;
+    let raf2 = 0;
+    raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        setDisableTrackTransition(false);
+      });
+    });
+    return () => {
+      if (raf1) window.cancelAnimationFrame(raf1);
+      if (raf2) window.cancelAnimationFrame(raf2);
+    };
+  }, [disableTrackTransition]);
+
+  const finalizeWrapSnap = React.useCallback(() => {
+    if (!hasLoopClones) return;
+    if (wrapSnapTimerRef.current) {
+      window.clearTimeout(wrapSnapTimerRef.current);
+      wrapSnapTimerRef.current = null;
+    }
+    if (trackIndex === builds.length + 1) {
+      setDisableTrackTransition(true);
+      setTrackIndex(1);
+    } else if (trackIndex === 0) {
+      setDisableTrackTransition(true);
+      setTrackIndex(builds.length);
+    }
+  }, [hasLoopClones, trackIndex, builds.length]);
+
+  React.useEffect(() => {
+    if (!hasLoopClones) return;
+    if (trackIndex === 0 || trackIndex === builds.length + 1) {
+      if (wrapSnapTimerRef.current) {
+        window.clearTimeout(wrapSnapTimerRef.current);
+      }
+      wrapSnapTimerRef.current = window.setTimeout(() => {
+        finalizeWrapSnap();
+      }, reducedMotion ? 20 : 300);
+      return () => {
+        if (wrapSnapTimerRef.current) {
+          window.clearTimeout(wrapSnapTimerRef.current);
+          wrapSnapTimerRef.current = null;
+        }
+      };
+    }
+  }, [hasLoopClones, trackIndex, builds.length, reducedMotion, finalizeWrapSnap]);
 
   const scrollActiveTabIntoView = React.useCallback(
     (behavior: ScrollBehavior = 'smooth') => {
@@ -236,27 +294,49 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
     reducedMotion ||
     builds.length <= 1;
 
+  const stepToNextRef = React.useRef<() => void>(() => {});
+  stepToNextRef.current = () => {
+    if (builds.length <= 1) return;
+    const nextIdx = (activeBuildIndex + 1) % builds.length;
+    setDisableTrackTransition(false);
+    setTrackIndex(activeBuildIndex === builds.length - 1 ? builds.length + 1 : nextIdx + 1);
+    setSelectedSlug(builds[nextIdx].slug);
+  };
+
   React.useEffect(() => {
     if (isAutoPaused || builds.length <= 1) return;
     const AUTO_SLIDE_INTERVAL_MS = 4200;
     const timer = window.setInterval(() => {
-      setSelectedSlug((prev) => {
-        const idx = builds.findIndex((b) => b.slug === prev);
-        const nextIdx = ((idx === -1 ? 0 : idx) + 1) % builds.length;
-        return builds[nextIdx].slug;
-      });
+      stepToNextRef.current();
     }, AUTO_SLIDE_INTERVAL_MS);
     return () => window.clearInterval(timer);
-  }, [isAutoPaused, builds]);
+  }, [isAutoPaused, builds.length]);
 
   if (!activeBuild) return null;
 
   const selectBuildByIndex = (rawIndex: number) => {
     if (builds.length === 0) return;
     markActiveInteraction();
+    if (builds.length === 1) {
+      setDetailsOpenSlug(null);
+      setSelectedSlug(builds[0].slug);
+      setTrackIndex(0);
+      return;
+    }
+
     const targetIdx = ((rawIndex % builds.length) + builds.length) % builds.length;
     if (targetIdx === activeBuildIndex) return;
+
     setDetailsOpenSlug(null);
+    setDisableTrackTransition(false);
+
+    if (rawIndex >= builds.length || (activeBuildIndex === builds.length - 1 && targetIdx === 0 && builds.length > 2)) {
+      setTrackIndex(builds.length + 1);
+    } else if (rawIndex < 0 || (activeBuildIndex === 0 && targetIdx === builds.length - 1 && builds.length > 2)) {
+      setTrackIndex(0);
+    } else {
+      setTrackIndex(targetIdx + 1);
+    }
     setSelectedSlug(builds[targetIdx].slug);
   };
 
@@ -378,12 +458,44 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
         <div
           className="sb-slide-track"
           style={{
-            transform: `translate3d(calc(-${activeBuildIndex * 100}% + ${dragOffsetPx}px), 0, 0)`,
-            transition: dragOffsetPx !== 0 ? 'none' : undefined,
+            transform: `translate3d(calc(-${trackIndex * 100}% + ${dragOffsetPx}px), 0, 0)`,
+            transition: disableTrackTransition || dragOffsetPx !== 0 ? 'none' : undefined,
+          }}
+          onTransitionEnd={(e) => {
+            if (e.target === e.currentTarget && e.propertyName === 'transform') {
+              finalizeWrapSnap();
+            }
           }}
         >
-          {builds.map((build, idx) => {
-            const isCardVisible = idx === activeBuildIndex;
+          {(hasLoopClones
+            ? [
+                {
+                  build: builds[builds.length - 1],
+                  realIdx: builds.length - 1,
+                  isClone: true,
+                  renderKey: `${builds[builds.length - 1].id}-clone-prev`,
+                },
+                ...builds.map((build, idx) => ({
+                  build,
+                  realIdx: idx,
+                  isClone: false,
+                  renderKey: build.id,
+                })),
+                {
+                  build: builds[0],
+                  realIdx: 0,
+                  isClone: true,
+                  renderKey: `${builds[0].id}-clone-next`,
+                },
+              ]
+            : builds.map((build, idx) => ({
+                build,
+                realIdx: idx,
+                isClone: false,
+                renderKey: build.id,
+              }))
+          ).map(({ build, realIdx, isClone, renderKey }) => {
+            const isCardVisible = !isClone && realIdx === activeBuildIndex;
             const imgSrc =
               HERO_BUILD_IMAGES[build.heroImageKey] || HERO_BUILD_IMAGES['ai-workforce'];
             const snap = computeBuildSnapshot(build, heroProductsBySku, activeCurrency);
@@ -393,7 +505,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
 
             return (
               <article
-                key={build.id}
+                key={renderKey}
                 aria-hidden={!isCardVisible}
                 className="relative w-full shrink-0 overflow-hidden bg-[var(--bg-hero)]"
               >
@@ -418,10 +530,10 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                   ) : (
                     <img
                       src={imgSrc}
-                      alt={`${build.name} custom workstation hardware`}
+                      alt={isClone ? '' : `${build.name} custom workstation hardware`}
                       referrerPolicy="no-referrer"
                       loading="eager"
-                      decoding="async"
+                      decoding="sync"
                       onError={() => setFailedImgs((prev) => ({ ...prev, [build.slug]: true }))}
                       className="h-full w-full object-cover object-center"
                     />
