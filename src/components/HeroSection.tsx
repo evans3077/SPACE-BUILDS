@@ -197,14 +197,34 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
     [builds, activeBuild]
   );
 
+  const scrollActiveTabIntoView = React.useCallback(
+    (behavior: ScrollBehavior = 'smooth') => {
+      const container = tablistRef.current;
+      const btn = tabButtonRefs.current[activeBuildIndex];
+      if (!container || !btn) return;
+      if (container.scrollWidth <= container.clientWidth) return;
+      const targetLeft = btn.offsetLeft - container.clientWidth / 2 + btn.clientWidth / 2;
+      container.scrollTo({
+        left: Math.max(0, targetLeft),
+        behavior: reducedMotion ? 'auto' : behavior,
+      });
+    },
+    [activeBuildIndex, reducedMotion]
+  );
+
+  React.useEffect(() => {
+    scrollActiveTabIntoView('smooth');
+  }, [scrollActiveTabIntoView]);
+
   React.useEffect(() => {
     const container = tablistRef.current;
-    const btn = tabButtonRefs.current[activeBuildIndex];
-    if (!container || !btn) return;
-    if (container.scrollWidth <= container.clientWidth) return;
-    const targetLeft = btn.offsetLeft - container.clientWidth / 2 + btn.clientWidth / 2;
-    container.scrollTo({ left: Math.max(0, targetLeft), behavior: reducedMotion ? 'auto' : 'smooth' });
-  }, [activeBuildIndex, reducedMotion]);
+    if (!container || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      scrollActiveTabIntoView('auto');
+    });
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, [scrollActiveTabIntoView]);
 
   const isAutoPaused =
     isHovered ||
@@ -375,106 +395,106 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               <article
                 key={build.id}
                 aria-hidden={!isCardVisible}
-                className="relative flex min-h-[460px] w-full shrink-0 items-end overflow-hidden bg-[var(--bg-hero)] sm:min-h-[540px] lg:min-h-[590px]"
+                className="relative w-full shrink-0 overflow-hidden bg-[var(--bg-hero)]"
               >
-                {failedImgs[build.slug] || !imgSrc ? (
-                  <div
-                    className="absolute inset-0 flex items-center justify-center bg-[var(--bg-hero-card)]"
-                    aria-hidden="true"
-                  >
-                    <Cpu className="h-14 w-14 text-[var(--brand-accent)]/40" strokeWidth={1.4} />
-                  </div>
-                ) : (
-                  <img
-                    src={imgSrc}
-                    alt={`${build.name} custom workstation hardware`}
-                    referrerPolicy="no-referrer"
-                    loading={isCardVisible ? 'eager' : 'lazy'}
-                    onError={() => setFailedImgs((prev) => ({ ...prev, [build.slug]: true }))}
-                    className="absolute inset-0 h-full w-full object-cover object-center"
-                  />
-                )}
-
-                {/* Atmospheric Contrast Scrim + Subtle Per-Persona Accent Glow */}
-                <div
-                  className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#080c14]/98 via-[#080c14]/84 to-[#080c14]/45 sm:bg-gradient-to-r sm:from-[#080c14]/95 sm:via-[#080c14]/72 sm:to-[#080c14]/20"
-                  aria-hidden="true"
-                />
+                {/* Subtle Per-Persona Ambient Backdrop Glow */}
                 <div
                   className="pointer-events-none absolute inset-0"
                   style={{
-                    background: `radial-gradient(640px circle at 18% 72%, ${surface.glowBg}, transparent 70%)`,
+                    background: `radial-gradient(680px circle at 72% 45%, ${surface.glowBg}, transparent 68%)`,
                   }}
                   aria-hidden="true"
                 />
 
-                {/* Conversion-Focused Persona Framing, Outcome Bullets & Trust Layer */}
-                <div className="relative z-10 mx-auto w-full max-w-7xl px-4 pb-8 pt-10 sm:px-6 sm:pb-12 sm:pt-16 lg:px-8">
-                  <div className="max-w-2xl">
+                <div className="relative z-10 mx-auto grid w-full max-w-7xl grid-cols-1 items-center gap-5 px-4 py-5 sm:px-6 sm:py-6 lg:grid-cols-12 lg:gap-8 lg:px-8 lg:py-7">
+                  {/* Unoccluded Build Hardware Showcase (Top on Mobile, Right Stage on Laptop/Desktop) */}
+                  <div className="order-1 lg:order-2 lg:col-span-7">
+                    <div
+                      className="relative aspect-[16/9] w-full overflow-hidden border border-white/12 bg-[var(--bg-hero-card)] shadow-2xl lg:aspect-[16/10] lg:max-h-[370px]"
+                      style={{
+                        borderRadius: 'var(--radius-card)',
+                        boxShadow: `0 20px 50px -18px rgba(0, 0, 0, 0.75), 0 0 0 1px ${surface.borderTint}`,
+                      }}
+                    >
+                      {failedImgs[build.slug] || !imgSrc ? (
+                        <div
+                          className="flex h-full w-full items-center justify-center bg-[var(--bg-hero-card)]"
+                          aria-hidden="true"
+                        >
+                          <Cpu className="h-14 w-14 text-[var(--brand-accent)]/40" strokeWidth={1.4} />
+                        </div>
+                      ) : (
+                        <img
+                          src={imgSrc}
+                          alt={`${build.name} custom workstation hardware`}
+                          referrerPolicy="no-referrer"
+                          loading={isCardVisible ? 'eager' : 'lazy'}
+                          onError={() => setFailedImgs((prev) => ({ ...prev, [build.slug]: true }))}
+                          className="h-full w-full object-cover object-center"
+                        />
+                      )}
+                      <div
+                        className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#080c14]/65 to-transparent"
+                        aria-hidden="true"
+                      />
+                      <span
+                        className="pointer-events-none absolute bottom-2.5 right-3 border border-white/15 bg-[#080c14]/80 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-200 backdrop-blur-xs"
+                        style={{ borderRadius: 'var(--radius-button)' }}
+                      >
+                        {build.slots.length} Slots · Category-Locked
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Clean, Scannable Copy & Conversion Action Column */}
+                  <div className="order-2 min-w-0 lg:order-1 lg:col-span-5">
                     <div className="flex flex-wrap items-center gap-2">
                       <span
-                        className="inline-flex items-center gap-1.5 border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.14em]"
+                        className="inline-flex items-center gap-1.5 border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em]"
                         style={{
                           backgroundColor: surface.tintBg,
                           borderColor: surface.borderTint,
-                          color: surface.accentColor,
+                          color: `color-mix(in srgb, ${surface.accentColor} 68%, #ffffff)`,
                           borderRadius: 'var(--radius-button)',
                         }}
                       >
-                        {renderPersonaIcon(persona.iconKey, 'h-3.5 w-3.5 shrink-0')}
+                        {renderPersonaIcon(persona.iconKey, 'h-3 w-3 shrink-0')}
                         <span>{build.name}</span>
                       </span>
-                      <span className="text-[11px] font-semibold uppercase tracking-[0.13em] text-slate-300">
-                        {build.personaTag}
+                      <span className="truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+                        {persona.tabTagline}
                       </span>
                     </div>
 
                     {isCardVisible ? (
-                      <h1 className="font-display mt-2 text-2xl font-bold leading-[1.12] tracking-tight text-white sm:text-4xl lg:text-[2.65rem]">
+                      <h1 className="font-display mt-2.5 text-2xl font-bold leading-[1.12] tracking-tight text-white sm:text-3xl lg:text-[2.15rem]">
                         {build.heroHeadline}
                       </h1>
                     ) : (
-                      <p className="font-display mt-2 text-2xl font-bold leading-[1.12] tracking-tight text-white sm:text-4xl lg:text-[2.65rem]">
+                      <p className="font-display mt-2.5 text-2xl font-bold leading-[1.12] tracking-tight text-white sm:text-3xl lg:text-[2.15rem]">
                         {build.heroHeadline}
                       </p>
                     )}
 
-                    <p className="mt-2.5 max-w-xl text-xs leading-relaxed text-slate-200 sm:text-sm">
+                    <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-slate-300 sm:text-[13px]">
                       {persona.whoItIsFor}
                     </p>
 
-                    {/* Compact 3-Bullet Outcome Strip */}
-                    <ul className="mt-3 space-y-1.5 text-xs text-slate-200 sm:text-[13px]">
-                      {persona.outcomeBullets.slice(0, 3).map((bullet) => (
-                        <li key={bullet} className="flex items-start gap-2">
-                          <CheckCircle2
-                            className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                            style={{ color: persona.accentColor }}
-                          />
-                          <span>{bullet}</span>
-                        </li>
-                      ))}
-                    </ul>
-
-                    <div className="mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                      <span className="font-mono-num text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                    <div className="mt-3.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                      <span className="font-mono-num text-2xl font-bold tracking-tight text-white sm:text-[1.75rem]">
                         {formatMoney(snap.netBuildTotal, activeCurrency)}
                       </span>
-                      <span className="text-xs font-medium text-emerald-400 sm:text-sm">
+                      <span className="text-xs font-medium text-emerald-400">
                         Includes {snap.fullTierPercent}% full-stack savings
                       </span>
                     </div>
-                    <p className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-300 sm:text-xs">
-                      <Sparkles className="h-3 w-3 shrink-0" style={{ color: surface.accentColor }} />
-                      <span>{persona.popularityCue}</span>
-                    </p>
 
-                    <div className="mt-5 flex flex-wrap items-center gap-4 sm:gap-5">
+                    <div className="mt-4 flex flex-wrap items-center gap-3 sm:gap-4">
                       <button
                         type="button"
                         tabIndex={isCardVisible ? 0 : -1}
                         onClick={() => onLaunchBuild(build.slug)}
-                        className="inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap px-6 text-sm font-semibold shadow-sm transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98]"
+                        className="inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap px-5 text-xs font-semibold shadow-sm transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98] sm:h-11 sm:px-6 sm:text-sm"
                         style={{
                           backgroundColor: 'var(--brand-primary)',
                           color: 'var(--on-primary)',
@@ -494,7 +514,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                         }}
                         aria-expanded={isDetailsOpen}
                         aria-controls="hero-build-details"
-                        className="inline-flex h-11 items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-slate-200 transition-colors hover:text-white sm:text-sm"
+                        className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-slate-300 transition-colors hover:text-white sm:h-11 sm:text-sm"
                       >
                         <span>{isDetailsOpen ? 'Hide specs' : 'Specs & parts'}</span>
                         <ChevronDown
@@ -505,29 +525,31 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                       </button>
                     </div>
 
-                    {/* Trust Density Micro-Copy Right Under Primary CTA */}
-                    <div className="mt-3.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-300 sm:text-xs">
-                      <span className="inline-flex items-center gap-1.5">
-                        <Truck className="h-3.5 w-3.5 text-slate-400" />
-                        <span>{persona.shipWindow}</span>
+                    {/* Single Compact Trust Strip */}
+                    <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
+                      <span className="inline-flex items-center gap-1">
+                        <Truck className="h-3 w-3 shrink-0" />
+                        <span>Ships in 2–4 days</span>
                       </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-                        <span>{persona.warrantyLabel}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1">
+                        <ShieldCheck className="h-3 w-3 shrink-0 text-emerald-400" />
+                        <span>3-Yr Warranty</span>
                       </span>
+                      <span aria-hidden="true">·</span>
                       {onOpenPolicy ? (
                         <button
                           type="button"
                           tabIndex={isCardVisible ? 0 : -1}
                           onClick={() => onOpenPolicy('return-policy')}
-                          className="inline-flex items-center gap-1 text-slate-300 underline decoration-white/30 underline-offset-4 transition-colors hover:text-white"
+                          className="inline-flex items-center gap-1 text-slate-300 underline decoration-white/25 underline-offset-4 transition-colors hover:text-white"
                         >
                           <RotateCcw className="h-3 w-3" />
                           <span>30-Day Returns</span>
                         </button>
                       ) : (
                         <span className="inline-flex items-center gap-1">
-                          <RotateCcw className="h-3 w-3 text-slate-400" />
+                          <RotateCcw className="h-3 w-3" />
                           <span>30-Day Returns</span>
                         </span>
                       )}
@@ -540,14 +562,34 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
         </div>
       </div>
 
-      {/* Upgraded Persona Switcher Rail (Larger Hit Targets, Icons & Short Taglines) */}
+      {/* Compact Single-Row Persona Switcher Rail */}
       <div className="border-t border-white/10 bg-[#080c14]">
         <div className="mx-auto flex max-w-7xl flex-col sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between border-b border-white/10 px-4 py-1.5 text-[11px] text-slate-400 sm:hidden">
-            <span className="font-medium uppercase tracking-wider">Choose Setup Persona</span>
-            <span className="font-mono-num">
-              0{activeBuildIndex + 1} / 0{builds.length}
-            </span>
+          <div className="flex items-center justify-between border-b border-white/10 px-4 py-1 text-[11px] text-slate-400 sm:hidden">
+            <span className="font-medium uppercase tracking-wider">Swipe or Pick Build</span>
+            <div className="flex items-center gap-2">
+              <span className="font-mono-num">
+                0{activeBuildIndex + 1} / 0{builds.length}
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => selectBuildByIndex(activeBuildIndex - 1)}
+                  className="inline-flex h-7 w-7 items-center justify-center rounded border border-white/10 text-slate-300 active:scale-95"
+                  aria-label="Previous build"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectBuildByIndex(activeBuildIndex + 1)}
+                  className="inline-flex h-7 w-7 items-center justify-center rounded border border-white/10 text-slate-300 active:scale-95"
+                  aria-label="Next build"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
           </div>
 
           <div
@@ -570,7 +612,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                   role="tab"
                   aria-selected={isSelected}
                   onClick={() => selectBuildByIndex(idx)}
-                  className={`group relative flex min-h-[56px] shrink-0 flex-col justify-center border-b-2 px-3 py-2 text-left transition-colors sm:px-3.5 ${
+                  className={`group relative flex h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-left transition-colors sm:px-3.5 ${
                     isSelected
                       ? 'text-white'
                       : 'border-transparent text-slate-400 hover:bg-white/[0.02] hover:text-slate-200'
@@ -584,38 +626,31 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                       : undefined
                   }
                 >
-                  <span className="flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold sm:text-[13px]">
-                    <span
-                      className="inline-flex h-5 w-5 items-center justify-center rounded border transition-colors"
-                      style={
-                        isSelected
-                          ? {
-                              color: tabSurface.accentColor,
-                              borderColor: tabSurface.borderTint,
-                              backgroundColor: 'rgba(8, 12, 20, 0.45)',
-                            }
-                          : {
-                              borderColor: 'transparent',
-                            }
-                      }
-                    >
-                      {renderPersonaIcon(persona.iconKey, 'h-3.5 w-3.5 shrink-0')}
-                    </span>
-                    <span>{build.name}</span>
-                  </span>
                   <span
-                    className={`mt-0.5 whitespace-nowrap pl-6.5 text-[10px] tracking-wide ${
-                      isSelected ? 'text-slate-200' : 'text-slate-500 group-hover:text-slate-400'
-                    }`}
+                    className="inline-flex h-5 w-5 items-center justify-center rounded border transition-colors"
+                    style={
+                      isSelected
+                        ? {
+                            color: `color-mix(in srgb, ${tabSurface.accentColor} 68%, #ffffff)`,
+                            borderColor: tabSurface.borderTint,
+                            backgroundColor: 'rgba(8, 12, 20, 0.5)',
+                          }
+                        : {
+                            borderColor: 'transparent',
+                          }
+                    }
                   >
-                    {persona.tabTagline}
+                    {renderPersonaIcon(persona.iconKey, 'h-3.5 w-3.5 shrink-0')}
+                  </span>
+                  <span className="whitespace-nowrap text-xs font-semibold sm:text-[13px]">
+                    {build.name}
                   </span>
                 </button>
               );
             })}
           </div>
 
-          <div className="hidden shrink-0 items-center gap-1 py-2 sm:flex">
+          <div className="hidden shrink-0 items-center gap-1 py-1.5 sm:flex">
             <span className="font-mono-num mr-2 text-[11px] tracking-wider text-slate-500">
               0{activeBuildIndex + 1} / 0{builds.length}
             </span>
@@ -649,50 +684,66 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
         </div>
       </div>
 
-      {/* On-Demand Build Overview, Specs & Parts Inspector */}
+      {/* On-Demand Build Overview, Outcomes, Specs & Parts Inspector */}
       {inspectedBuild && inspectedSnapshot && (
         <div
           id="hero-build-details"
           className="sb-panel-reveal border-t border-white/10 bg-[#0b101b]"
         >
-          <div className="mx-auto max-w-7xl px-4 py-7 sm:px-6 lg:px-8">
-            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/10 pb-5">
-              <div className="max-w-2xl">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-accent)]">
-                  {inspectedBuild.name} · Included Hardware Stack
-                </p>
-                <p className="mt-1.5 text-sm leading-relaxed text-slate-200">
-                  {inspectedBuild.heroSubcopy}
-                </p>
-                <p className="mt-2 text-xs text-slate-400">
-                  {inspectedBuild.highlightSpecs.join(' · ')}
-                </p>
-              </div>
+          <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+            {(() => {
+              const inspectedPersona = getPersonaProfile(inspectedBuild.slug, inspectedBuild.name);
+              return (
+                <>
+                  <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/10 pb-5">
+                    <div className="max-w-3xl">
+                      <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-accent)]">
+                        <Sparkles className="h-3.5 w-3.5" />
+                        <span>{inspectedPersona.popularityCue}</span>
+                      </p>
+                      <p className="mt-1.5 text-sm leading-relaxed text-slate-200">
+                        {inspectedBuild.heroSubcopy}
+                      </p>
+                      <ul className="mt-3 grid grid-cols-1 gap-2 text-xs text-slate-300 sm:grid-cols-3">
+                        {inspectedPersona.outcomeBullets.slice(0, 3).map((bullet) => (
+                          <li key={bullet} className="flex items-start gap-1.5">
+                            <CheckCircle2
+                              className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                              style={{ color: inspectedPersona.accentColor }}
+                            />
+                            <span>{bullet}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
 
-              <div className="flex shrink-0 items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => onLaunchBuild(inspectedBuild.slug)}
-                  className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap px-4 text-xs font-semibold"
-                  style={{
-                    backgroundColor: 'var(--brand-primary)',
-                    color: 'var(--on-primary)',
-                    borderRadius: 'var(--radius-button)',
-                  }}
-                >
-                  Open in Configurator
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDetailsOpenSlug(null)}
-                  className="inline-flex h-9 w-9 items-center justify-center text-slate-400 transition-colors hover:text-white"
-                  aria-label="Close specs and parts"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
+                    <div className="flex shrink-0 items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => onLaunchBuild(inspectedBuild.slug)}
+                        className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap px-4 text-xs font-semibold"
+                        style={{
+                          backgroundColor: 'var(--brand-primary)',
+                          color: 'var(--on-primary)',
+                          borderRadius: 'var(--radius-button)',
+                        }}
+                      >
+                        Open in Configurator
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDetailsOpenSlug(null)}
+                        className="inline-flex h-9 w-9 items-center justify-center text-slate-400 transition-colors hover:text-white"
+                        aria-label="Close specs and parts"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
 
             <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-12">
               <ul className="divide-y divide-white/10 lg:col-span-8">
