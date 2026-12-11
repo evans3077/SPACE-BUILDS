@@ -195,7 +195,7 @@ export const ProductComparisonModal: React.FC<ProductComparisonModalProps> = ({
         {/* Top Modal Header */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-hairline)] px-5 py-4 sm:px-6">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-primary)]">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-primary-ink)]">
               Side-by-Side Hardware Matrix
             </p>
             <h2
@@ -214,7 +214,7 @@ export const ProductComparisonModal: React.FC<ProductComparisonModalProps> = ({
                 aria-pressed={differencesOnly}
                 className={`inline-flex h-9 items-center gap-1.5 whitespace-nowrap border px-3 text-xs font-semibold transition-colors ${
                   differencesOnly
-                    ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--brand-primary)]'
+                    ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
                     : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
                 }`}
                 style={{ borderRadius: 'var(--radius-button)' }}
@@ -340,7 +340,7 @@ export const ProductComparisonModal: React.FC<ProductComparisonModalProps> = ({
                             imageUrl={product.imageUrl}
                             className="aspect-[4/3] w-full"
                           />
-                          <h3 className="font-display mt-3 line-clamp-2 text-sm font-semibold leading-snug text-[var(--text-primary)] group-hover:text-[var(--brand-primary)]">
+                          <h3 className="font-display mt-3 line-clamp-2 text-sm font-semibold leading-snug text-[var(--text-primary)] group-hover:text-[var(--brand-primary-ink)]">
                             {product.name}
                           </h3>
                         </button>
@@ -384,7 +384,7 @@ export const ProductComparisonModal: React.FC<ProductComparisonModalProps> = ({
                     <th
                       colSpan={products.length + 1}
                       scope="colgroup"
-                      className="px-4 py-2.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--brand-primary)]"
+                      className="px-4 py-2.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--brand-primary-ink)]"
                     >
                       Commercial Overview
                     </th>
@@ -417,7 +417,7 @@ export const ProductComparisonModal: React.FC<ProductComparisonModalProps> = ({
                     <th
                       colSpan={products.length + 1}
                       scope="colgroup"
-                      className="px-4 py-2.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--brand-primary)]"
+                      className="px-4 py-2.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--brand-primary-ink)]"
                     >
                       Technical Specifications
                     </th>

@@ -104,6 +104,48 @@ test('Studio Minimalist defines sunlit light hero, airy spacing, unhurried motio
   }
 });
 
+test('Esports & Rig Lab defines deep obsidian dark arena tokens, fastest motion cadence, and WCAG AA persona contrast', () => {
+  const orbital = THEME_PRESETS['orbital-command'];
+  const studio = THEME_PRESETS['studio-minimalist'];
+  const esports = THEME_PRESETS['esports-rig-lab'];
+
+  assert.equal(esports.mode, 'dark');
+  assert.equal(esports.heroMode, 'dark');
+  assert.equal(esports.densityProfile, 'high-energy');
+  assert.ok(parseInt(esports.tokens.motionCardMs, 10) < parseInt(orbital.tokens.motionCardMs, 10));
+  assert.ok(parseInt(orbital.tokens.motionCardMs, 10) < parseInt(studio.tokens.motionCardMs, 10));
+
+  // Arena carbon/obsidian surface and ink contrast checks
+  assert.ok(getContrastRatio(esports.tokens.textPrimary, esports.tokens.bgCanvas) >= 15);
+  assert.ok(getContrastRatio(esports.tokens.textSecondary, esports.tokens.bgSurface) >= 6);
+  assert.ok(getContrastRatio(esports.tokens.statusSuccessInk, esports.tokens.bgSurface) >= 7);
+  assert.ok(getContrastRatio(esports.tokens.statusSaleInk, esports.tokens.bgSurface) >= 9);
+  assert.ok(getContrastRatio(esports.tokens.statusDangerInk, esports.tokens.bgSurface) >= 4.5);
+
+  const personaSlugs = [
+    'ai-workforce',
+    'developers-dream',
+    'home-office-setup',
+    'gamer-setup',
+    'graphic-designer',
+    'content-creator',
+    'mobile-ecosystem',
+  ];
+  for (const slug of personaSlugs) {
+    const persona = getPersonaProfile(slug);
+    const heroMixed = mixHexColors(persona.accentColor, esports.tokens.textHero, 0.42);
+    const cardMixed = mixHexColors(persona.accentColor, esports.tokens.textPrimary, 0.42);
+    assert.ok(
+      getContrastRatio(heroMixed, esports.tokens.bgHero) >= 4.5,
+      `${slug} persona mix failed on Esports dark hero (${heroMixed})`
+    );
+    assert.ok(
+      getContrastRatio(cardMixed, esports.tokens.bgSurface) >= 4.5,
+      `${slug} persona mix failed on Esports dark surface (${cardMixed})`
+    );
+  }
+});
+
 test('admin hex overrides remain WCAG AA legible across Studio Minimalist, Orbital Command, and dark Esports theme', () => {
   const palettes = [
     {
@@ -119,6 +161,13 @@ test('admin hex overrides remain WCAG AA legible across Studio Minimalist, Orbit
       surfaceTintHex: '#0F172A', // very dark tint pick tested against light canvas
       onPrimaryHex: '#FFFFFF',
       onAccentHex: '#0F172A',
+    },
+    {
+      primaryHex: '#1E293B', // very dark slate CTA tested against dark canvas inks
+      accentHex: '#0F172A', // deep midnight accent
+      surfaceTintHex: '#FEF9C3', // pale tint
+      onPrimaryHex: '#FFFFFF',
+      onAccentHex: '#FFFFFF',
     },
   ];
 
@@ -162,6 +211,14 @@ test('admin hex overrides remain WCAG AA legible across Studio Minimalist, Orbit
         getContrastRatio(resolved.heroStatusSaleInk, preset.tokens.bgHero) >= 4.5,
         `${key} hero sale status contrast on hero failed`
       );
+      assert.ok(
+        getContrastRatio(resolved.statusDangerInk, preset.tokens.bgSurface) >= 4.5,
+        `${key} danger status contrast on surface failed`
+      );
+      assert.ok(
+        getContrastRatio(preset.tokens.statusSaleInk, resolved.onStatusSaleHex) >= 4.5,
+        `${key} sale button foreground contrast failed`
+      );
 
       // Dark theme surface tint must stay dark rather than washing out into a bright card
       if (preset.mode === 'dark') {
@@ -203,4 +260,20 @@ test('resolveBrandColorTokens produces complete CSS var payload for SSR and runt
   assert.equal(studio.cssVars['--hero-grid-opacity'], '0');
   assert.equal(studio.cssVars['--card-shadow'], 'none');
   assert.ok(getContrastRatio(studio.heroBadgeInk, studio.cssVars['--bg-hero']) >= 4.5);
+
+  const esports = resolveBrandColorTokens('esports-rig-lab', {
+    primaryHex: '#EAB308',
+    accentHex: '#38BDF8',
+    surfaceTintHex: '#FEF9C3',
+    onPrimaryHex: '#0F172A',
+    onAccentHex: '#0F172A',
+  });
+
+  assert.equal(esports.mode, 'dark');
+  assert.equal(esports.heroMode, 'dark');
+  assert.equal(esports.cssVars['--bg-canvas'], '#070A12');
+  assert.equal(esports.cssVars['--on-status-sale'], '#0B1220');
+  assert.equal(esports.cssVars['--status-danger-ink'], '#F87171');
+  assert.equal(esports.cssVars['--hero-ambient-opacity'], '1.15');
+  assert.ok(getContrastRatio(esports.primaryInkOnCanvas, esports.cssVars['--bg-canvas']) >= 4.5);
 });

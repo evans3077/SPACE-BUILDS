@@ -17,7 +17,7 @@ import type { CurrencyConfig, CustomBuild, Product, SavedBuild } from '../types'
 import { apiRequest } from '../lib/api';
 import { resolveProductBuilds } from '../lib/buildBridge';
 import { formatMoney, getDisplayProductPrices } from '../lib/currency';
-import { getPersonaProfile, STOREFRONT_TRUST_STANDARD } from '../lib/personaProfiles';
+import { getPersonaProfile, getPersonaSurfaceStyle, STOREFRONT_TRUST_STANDARD } from '../lib/personaProfiles';
 import { buildTechnicalSpecBreakdown } from '../lib/productSpecs';
 import { trackEcommerceEvent } from './ClientSeoAndAnalytics';
 import { HardwareVisual } from './HardwareVisual';
@@ -117,12 +117,12 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
         <button
           type="button"
           onClick={onBackToShop}
-          className="inline-flex items-center gap-2 text-sm font-medium text-[var(--brand-primary)]"
+          className="inline-flex items-center gap-2 text-sm font-medium text-[var(--brand-primary-ink)]"
         >
           <ArrowLeft className="h-4 w-4" />
           Back to Catalog
         </button>
-        <p className="mt-4 text-sm text-red-600">{error}</p>
+        <p className="mt-4 text-sm text-[var(--status-danger-ink)]">{error}</p>
       </div>
     );
   }
@@ -221,7 +221,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
         </div>
 
         <div className="lg:col-span-6">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-primary)]">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-primary-ink)]">
             {product.brand} · {product.subcategory}
           </p>
 
@@ -238,7 +238,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 <span className="font-mono-num text-base text-[var(--text-secondary)] line-through">
                   {formatMoney(prices.base, currency)}
                 </span>
-                <span className="text-xs font-semibold text-amber-600">
+                <span className="text-xs font-semibold text-[var(--status-sale-ink)]">
                   {product.saleBadgeText || 'Storefront Sale'}
                 </span>
               </>
@@ -258,7 +258,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               <button
                 type="button"
                 onClick={handleOpenFullSpecsAndScroll}
-                className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-[var(--brand-primary)] transition-colors hover:opacity-80"
+                className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-[var(--brand-primary-ink)] transition-colors hover:opacity-80"
               >
                 <span>Full Component Breakdown</span>
                 <ChevronDown className="h-3.5 w-3.5" />
@@ -304,20 +304,20 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onLoadProductIntoBuild(targetBuildMatch.build.slug, product.sku)}
-                    className="inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-5 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)]"
+                    className="inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-5 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary-ink)]"
                     style={{ borderRadius: 'var(--radius-button)' }}
                   >
-                    <SlidersHorizontal className="h-4 w-4 shrink-0 text-[var(--brand-primary)]" />
+                    <SlidersHorizontal className="h-4 w-4 shrink-0 text-[var(--brand-primary-ink)]" />
                     <span>Add to {targetBuildMatch.build.name} Build</span>
                   </button>
                 ) : (
                   <button
                     type="button"
                     onClick={() => onLaunchBuildByName(targetBuildMatch.build.name)}
-                    className="inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-5 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)]"
+                    className="inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-5 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary-ink)]"
                     style={{ borderRadius: 'var(--radius-button)' }}
                   >
-                    <SlidersHorizontal className="h-4 w-4 shrink-0 text-[var(--brand-primary)]" />
+                    <SlidersHorizontal className="h-4 w-4 shrink-0 text-[var(--brand-primary-ink)]" />
                     <span>Configure in {targetBuildMatch.build.name}</span>
                   </button>
                 )
@@ -326,10 +326,10 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onLaunchBuildByName(product.builds[0])}
-                    className="inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-5 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)]"
+                    className="inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-5 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary-ink)]"
                     style={{ borderRadius: 'var(--radius-button)' }}
                   >
-                    <SlidersHorizontal className="h-4 w-4 shrink-0 text-[var(--brand-primary)]" />
+                    <SlidersHorizontal className="h-4 w-4 shrink-0 text-[var(--brand-primary-ink)]" />
                     <span>Configure in {product.builds[0]}</span>
                   </button>
                 )
@@ -361,7 +361,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onLoadProductIntoBuild(targetBuildSlug, product.sku)}
-                  className="inline-flex h-8 items-center gap-1 font-semibold text-[var(--brand-primary)] hover:underline"
+                  className="inline-flex h-8 items-center gap-1 font-semibold text-[var(--brand-primary-ink)] hover:underline"
                 >
                   <span>Load in Configurator</span>
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -372,18 +372,18 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             {/* Trust & Warranty Micro-Copy */}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[var(--border-hairline)] pt-3.5 text-xs text-[var(--text-secondary)]">
               <span className="inline-flex items-center gap-1.5">
-                <Truck className="h-3.5 w-3.5 text-[var(--brand-primary)]" />
+                <Truck className="h-3.5 w-3.5 text-[var(--brand-primary-ink)]" />
                 <span>{STOREFRONT_TRUST_STANDARD.shipWindow}</span>
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                <ShieldCheck className="h-3.5 w-3.5 text-[var(--status-success-ink)]" />
                 <span>{STOREFRONT_TRUST_STANDARD.warrantyLabel}</span>
               </span>
               {onOpenPolicy && (
                 <button
                   type="button"
                   onClick={() => onOpenPolicy('return-policy')}
-                  className="inline-flex items-center gap-1 font-semibold text-[var(--brand-primary)] underline-offset-4 hover:underline"
+                  className="inline-flex items-center gap-1 font-semibold text-[var(--brand-primary-ink)] underline-offset-4 hover:underline"
                 >
                   <RotateCcw className="h-3 w-3" />
                   <span>30-Day Return Policy</span>
@@ -402,7 +402,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
         >
           <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-primary)]">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-primary-ink)]">
                 Bundle Compatibility &amp; Full-Stack Savings
               </p>
               <h2
@@ -420,6 +420,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
           <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
             {buildMatches.map((match) => {
               const bPersona = getPersonaProfile(match.build.slug, match.build.name);
+              const bSurface = getPersonaSurfaceStyle(match.build.slug, match.build.name);
               const roleBadge =
                 match.matchType === 'default_slot' && match.matchedSlot
                   ? `Curated default · ${match.matchedSlot.roleLabel}`
@@ -484,22 +485,22 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               return (
                 <article
                   key={match.build.id}
-                  className="flex flex-col justify-between border border-[var(--border-hairline)] border-l-4 bg-[var(--bg-surface)] p-5"
+                  className="sb-command-panel flex flex-col justify-between border border-[var(--border-hairline)] border-t-2 bg-[var(--bg-surface)] p-5"
                   style={{
                     borderRadius: 'var(--radius-card)',
-                    borderLeftColor: bPersona.accentColor,
+                    borderTopColor: bSurface.accentColor,
                   }}
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2">
                       <span
                         className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider"
-                        style={{ color: bPersona.accentColor }}
+                        style={{ color: bSurface.inkColor }}
                       >
                         <Layers className="h-3.5 w-3.5" />
                         <span>{match.build.name}</span>
                       </span>
-                      <span className="text-[11px] font-semibold text-emerald-600">
+                      <span className="font-mono-num text-[11px] font-semibold text-[var(--status-success-ink)]">
                         Up to {match.maxDiscountPercent}% off
                       </span>
                     </div>
@@ -519,7 +520,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                           ? onLoadProductIntoBuild(match.build.slug, product.sku)
                           : onLaunchBuildByName(match.build.name)
                       }
-                      className="inline-flex h-10 w-full items-center justify-center gap-2 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-4 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)]"
+                      className="inline-flex h-10 w-full items-center justify-center gap-2 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-4 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary-ink)]"
                       style={{ borderRadius: 'var(--radius-button)' }}
                     >
                       <span>Load into {match.build.name}</span>
@@ -552,7 +553,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                           type="button"
                           disabled={updatingSavedBuildSlug === match.build.slug}
                           onClick={handleUpdateSavedBuild}
-                          className="inline-flex h-9 w-full items-center justify-center gap-1.5 border border-[var(--brand-primary)]/40 bg-[var(--surface-tint)] px-3 text-xs font-semibold text-[var(--brand-primary)] transition-colors hover:border-[var(--brand-primary)]"
+                          className="inline-flex h-9 w-full items-center justify-center gap-1.5 border border-[var(--brand-primary)]/40 bg-[var(--surface-tint)] px-3 text-xs font-semibold text-[var(--brand-primary-ink)] transition-colors hover:border-[var(--brand-primary)]"
                           style={{ borderRadius: 'var(--radius-button)' }}
                         >
                           <span>
@@ -568,8 +569,8 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                       <div
                         className={`flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 text-[11px] font-medium ${
                           cardFeedback.isError
-                            ? 'bg-red-500/10 text-red-600'
-                            : 'bg-emerald-500/10 text-emerald-700'
+                            ? 'bg-red-500/10 text-[var(--status-danger-ink)]'
+                            : 'bg-emerald-500/10 text-[var(--status-success-ink)]'
                         }`}
                         style={{ borderRadius: 'var(--radius-button)' }}
                         role="status"
@@ -603,7 +604,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
       >
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-primary)]">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-primary-ink)]">
               Hardware Architecture &amp; Subsystem Matrix
             </p>
             <h2
@@ -623,12 +624,12 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             <button
               type="button"
               onClick={handleCopySpecSheet}
-              className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)]"
+              className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary-ink)]"
               style={{ borderRadius: 'var(--radius-button)' }}
             >
               {copiedSpecs ? (
                 <>
-                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                  <Check className="h-3.5 w-3.5 text-[var(--status-success-ink)]" />
                   <span>Specs Copied</span>
                 </>
               ) : (
@@ -643,10 +644,10 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               type="button"
               onClick={() => setAllSpecGroups(!allSpecGroupsExpanded)}
               aria-expanded={allSpecGroupsExpanded}
-              className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)]"
+              className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary-ink)]"
               style={{ borderRadius: 'var(--radius-button)' }}
             >
-              <Layers className="h-3.5 w-3.5 text-[var(--brand-primary)]" />
+              <Layers className="h-3.5 w-3.5 text-[var(--brand-primary-ink)]" />
               <span>{allSpecGroupsExpanded ? 'Collapse All Subsystems' : 'Expand All Subsystems'}</span>
             </button>
           </div>
@@ -687,7 +688,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                       {group.rows.length} {group.rows.length === 1 ? 'spec' : 'specs'}
                     </span>
                     {isOpen ? (
-                      <ChevronUp className="h-4 w-4 shrink-0 text-[var(--brand-primary)]" />
+                      <ChevronUp className="h-4 w-4 shrink-0 text-[var(--brand-primary-ink)]" />
                     ) : (
                       <ChevronDown className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
                     )}
@@ -733,7 +734,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
       <section className="mt-16 border-t border-[var(--border-hairline)] pt-12" aria-labelledby="related-addons-heading">
         <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-primary)]">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-primary-ink)]">
               Essential Companions
             </p>
             <h2 id="related-addons-heading" className="font-display mt-1 text-xl font-bold text-[var(--text-primary)]">
@@ -791,7 +792,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   <p className="text-[11px] font-medium uppercase tracking-[0.1em] text-[var(--text-secondary)]">
                     {addon.brand}
                   </p>
-                  <h3 className="font-display mt-0.5 line-clamp-2 text-sm font-semibold text-[var(--text-primary)] group-hover:text-[var(--brand-primary)]">
+                  <h3 className="font-display mt-0.5 line-clamp-2 text-sm font-semibold text-[var(--text-primary)] group-hover:text-[var(--brand-primary-ink)]">
                     {addon.name}
                   </h3>
                   <p className="font-mono-num mt-1 text-sm font-bold text-[var(--text-primary)]">

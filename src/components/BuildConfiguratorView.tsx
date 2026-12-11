@@ -557,12 +557,12 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
         <button
           type="button"
           onClick={onBackHome}
-          className="inline-flex items-center gap-2 text-sm font-medium text-[var(--brand-primary)]"
+          className="inline-flex items-center gap-2 text-sm font-medium text-[var(--brand-primary-ink)]"
         >
           <ArrowLeft className="h-4 w-4" />
           Back to Storefront
         </button>
-        <p className="mt-4 text-sm text-red-600">{loadError || 'Build not found.'}</p>
+        <p className="mt-4 text-sm text-[var(--status-danger-ink)]">{loadError || 'Build not found.'}</p>
       </div>
     );
   }
@@ -654,9 +654,9 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
             }}
           >
             {shareUrl ? (
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
+              <CheckCircle2 className="h-3.5 w-3.5 text-[var(--status-success-ink)]" />
             ) : (
-              <Bookmark className="h-3.5 w-3.5" style={{ color: surface.accentColor }} />
+              <Bookmark className="h-3.5 w-3.5" style={{ color: surface.inkColor }} />
             )}
             <span>{shareUrl ? 'Saved' : 'Save Build'}</span>
           </button>
@@ -728,7 +728,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
           role="status"
         >
           <span className="inline-flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--status-success-ink)]" />
             <span>{preloadedNotice}</span>
           </span>
           <button
@@ -761,7 +761,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                 className="inline-flex h-8 items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 font-semibold text-[var(--text-primary)]"
                 style={{ borderRadius: 'var(--radius-button)' }}
               >
-                {copiedShare ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                {copiedShare ? <Check className="h-3.5 w-3.5 text-[var(--status-success-ink)]" /> : <Copy className="h-3.5 w-3.5" />}
                 {copiedShare ? 'Copied Link' : 'Copy Share Link'}
               </button>
             )}
@@ -769,7 +769,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenCommunity(build.slug)}
-                className="inline-flex h-8 items-center gap-1 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 font-semibold text-[var(--brand-primary)] hover:border-[var(--brand-primary)]"
+                className="inline-flex h-8 items-center gap-1 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 font-semibold text-[var(--brand-primary-ink)] hover:border-[var(--brand-primary)]"
                 style={{ borderRadius: 'var(--radius-button)' }}
               >
                 View in Community
@@ -779,7 +779,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenAccount}
-                className="inline-flex h-8 items-center gap-1 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 font-semibold text-[var(--brand-primary)] hover:border-[var(--brand-primary)]"
+                className="inline-flex h-8 items-center gap-1 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 font-semibold text-[var(--brand-primary-ink)] hover:border-[var(--brand-primary)]"
                 style={{ borderRadius: 'var(--radius-button)' }}
               >
                 {customerToken ? 'View in My Builds' : 'Sign In to Sync'}
@@ -824,13 +824,13 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
         aria-label="Mobile build progress"
       >
         <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--brand-primary)]">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--brand-primary-ink)]">
             <Layers className="h-3.5 w-3.5" />
             Tiered Bundle Meter
           </span>
           <span className="font-mono-num font-bold text-[var(--text-primary)]">
             {buildQuote?.tierCompletionPercent ?? buildQuote?.completionPercent ?? 100}% Complete ·{' '}
-            <span className="text-emerald-600">{buildQuote?.appliedTierPercent ?? 0}% Off</span>
+            <span className="text-[var(--status-success-ink)]">{buildQuote?.appliedTierPercent ?? 0}% Off</span>
           </span>
         </div>
         <div
@@ -857,10 +857,10 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
         <div className="space-y-6 lg:col-span-8">
           {/* Phase 1.2 + 3.3 Configurator Narrative Layer: Designed For + Outcomes + Buyer Proof */}
           <section
-            className="border border-[var(--border-hairline)] border-l-4 bg-[var(--bg-surface)] p-5"
+            className="sb-command-panel border border-[var(--border-hairline)] border-t-2 bg-[var(--bg-surface)] p-5"
             style={{
               borderRadius: 'var(--radius-card)',
-              borderLeftColor: surface.accentColor,
+              borderTopColor: surface.accentColor,
             }}
             aria-label={`Designed for ${build.name}`}
           >
@@ -890,7 +890,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                 >
                   <CheckCircle2
                     className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                    style={{ color: surface.accentColor }}
+                    style={{ color: surface.inkColor }}
                   />
                   <span>{outcome}</span>
                 </li>
@@ -913,7 +913,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
               <p className="flex items-start gap-2 italic text-[var(--text-primary)]">
                 <Quote
                   className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                  style={{ color: surface.accentColor }}
+                  style={{ color: surface.inkColor }}
                 />
                 <span>“{persona.communityProof.quote}”</span>
               </p>
@@ -931,7 +931,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="text-xs font-semibold text-[var(--brand-primary)]">
+                <p className="text-xs font-semibold text-[var(--brand-primary-ink)]">
                   Live Setup Topology
                 </p>
                 <h2 className="font-display text-base font-bold text-[var(--text-primary)]">
@@ -986,7 +986,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                       {zoneUnits > 0 && (
                         <span
                           key={`${zone}-${zoneUnits}`}
-                          className="font-mono-num sb-qty-pop text-xs font-bold text-[var(--brand-primary)]"
+                          className="font-mono-num sb-qty-pop text-xs font-bold text-[var(--brand-primary-ink)]"
                         >
                           ×{zoneUnits}
                         </span>
@@ -1006,7 +1006,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                                   {prod?.brand || slot.roleLabel}
                                 </span>
                                 {(state?.qty || 1) > 1 && (
-                                  <span className="font-mono-num shrink-0 font-bold text-[var(--brand-primary)]">
+                                  <span className="font-mono-num shrink-0 font-bold text-[var(--brand-primary-ink)]">
                                     ×{state?.qty}
                                   </span>
                                 )}
@@ -1015,10 +1015,10 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                           })}
                           {extrasInZone.map(({ extra, prod }) => (
                             <div key={extra.sku} className="flex items-center justify-between gap-1 text-xs">
-                              <span className="truncate font-medium text-[var(--brand-primary)]">
+                              <span className="truncate font-medium text-[var(--brand-primary-ink)]">
                                 +{prod.brand}
                               </span>
-                              <span className="font-mono-num shrink-0 font-bold text-[var(--brand-primary)]">
+                              <span className="font-mono-num shrink-0 font-bold text-[var(--brand-primary-ink)]">
                                 ×{extra.qty}
                               </span>
                             </div>
@@ -1088,7 +1088,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
 
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
-                            <span className="font-semibold text-[var(--brand-primary)]">
+                            <span className="font-semibold text-[var(--brand-primary-ink)]">
                               {slot.roleLabel}
                             </span>
                             <span>· Category Lock: {slot.allowedSwapGroups.join(', ')}</span>
@@ -1101,12 +1101,12 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                                 onClick={() => onOpenProduct(product.slug)}
                                 className="mt-0.5 block text-left"
                               >
-                                <h3 className="font-display text-sm font-bold text-[var(--text-primary)] hover:text-[var(--brand-primary)]">
+                                <h3 className="font-display text-sm font-bold text-[var(--text-primary)] hover:text-[var(--brand-primary-ink)]">
                                   {product.name}
                                   {qty > 1 && (
                                     <span
                                       key={`${slot.id}-${qty}`}
-                                      className="font-mono-num sb-qty-pop ml-2 text-xs font-bold text-[var(--brand-primary)]"
+                                      className="font-mono-num sb-qty-pop ml-2 text-xs font-bold text-[var(--brand-primary-ink)]"
                                     >
                                       (×{qty} Stacked)
                                     </span>
@@ -1117,7 +1117,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                                 {product.keySpecs.slice(0, 3).join(' · ')}
                               </p>
                               {prices?.onSale && (
-                                <p className="mt-1 text-xs font-semibold text-amber-600">
+                                <p className="mt-1 text-xs font-semibold text-[var(--status-sale-ink)]">
                                   Storefront Sale Active · {product.saleBadgeText}
                                 </p>
                               )}
@@ -1129,7 +1129,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                                   <>
                                     {rec && (
                                       <p className="mt-1.5 flex items-start gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
-                                        <Sparkles className="mt-0.5 h-3 w-3 shrink-0" style={{ color: surface.accentColor }} />
+                                        <Sparkles className="mt-0.5 h-3 w-3 shrink-0" style={{ color: surface.inkColor }} />
                                         <span>{rec}</span>
                                       </p>
                                     )}
@@ -1144,7 +1144,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                                               [slot.id]: !prev[slot.id],
                                             }))
                                           }
-                                          className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--brand-primary)] transition-colors hover:underline"
+                                          className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--brand-primary-ink)] transition-colors hover:underline"
                                         >
                                           <Info className="h-3 w-3 shrink-0" />
                                           <span>Why this matters: {eduNote.title}</span>
@@ -1229,7 +1229,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                           className="inline-flex h-9 items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)]"
                           style={{ borderRadius: 'var(--radius-button)' }}
                         >
-                          <ArrowLeftRight className="h-3.5 w-3.5 text-[var(--brand-primary)]" />
+                          <ArrowLeftRight className="h-3.5 w-3.5 text-[var(--brand-primary-ink)]" />
                           Swap ({pool.length})
                         </button>
                       </div>
@@ -1258,7 +1258,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                   className="inline-flex h-9 items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
                   style={{ borderRadius: 'var(--radius-button)' }}
                 >
-                  <Plus className="h-3.5 w-3.5 text-[var(--brand-primary)]" />
+                  <Plus className="h-3.5 w-3.5 text-[var(--brand-primary-ink)]" />
                   {extrasPanelOpen ? 'Hide Compatible Gear' : 'Add Extra Compatible Item'}
                 </button>
               </div>
@@ -1356,7 +1356,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
             className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5"
             style={{ borderRadius: 'var(--radius-card)' }}
           >
-            <p className="text-xs font-semibold text-[var(--brand-primary)]">
+            <p className="text-xs font-semibold text-[var(--brand-primary-ink)]">
               System Architecture &amp; Buyer Guidance
             </p>
             <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
@@ -1398,7 +1398,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
             style={{ borderRadius: 'var(--radius-card)' }}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand-primary)]">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand-primary-ink)]">
                 <Layers className="h-4 w-4" />
                 Tiered Bundle Meter
               </span>
@@ -1455,7 +1455,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                   >
                     <div className="flex items-center justify-between font-bold">
                       <span>{tier.minCompletionPercent}%+ Slots</span>
-                      <span className="font-mono-num text-emerald-600">{tier.discountPercent}% Off</span>
+                      <span className="font-mono-num text-[var(--status-success-ink)]">{tier.discountPercent}% Off</span>
                     </div>
                     <p className="mt-0.5 truncate text-[11px]">{tier.label}</p>
                   </div>
@@ -1464,12 +1464,12 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
             </div>
 
             {buildQuote?.nextTierPercent ? (
-              <p className="mt-3 text-xs font-semibold text-[var(--brand-primary)]">
+              <p className="mt-3 text-xs font-semibold text-[var(--brand-primary-ink)]">
                 Add {buildQuote.nextTierRemainingItems || 1} more slot item to unlock{' '}
                 {buildQuote.nextTierPercent}% Build Tier Discount!
               </p>
             ) : (
-              <p className="mt-3 flex items-center gap-1.5 text-xs font-semibold text-emerald-600">
+              <p className="mt-3 flex items-center gap-1.5 text-xs font-semibold text-[var(--status-success-ink)]">
                 <CheckCircle2 className="h-4 w-4" />
                 Maximum {buildQuote?.appliedTierPercent ?? 0}% Build Tier Discount Unlocked
               </p>
@@ -1488,7 +1488,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                 </div>
 
                 {buildQuote.storefrontSavingsDisplay > 0 && (
-                  <div className="flex justify-between text-amber-600">
+                  <div className="flex justify-between text-[var(--status-sale-ink)]">
                     <dt className="font-semibold">Storefront Sale Savings</dt>
                     <dd className="font-mono-num font-bold">
                       -{formatMoney(buildQuote.storefrontSavingsDisplay, currency)}
@@ -1496,7 +1496,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                   </div>
                 )}
 
-                <div className="flex justify-between text-emerald-600">
+                <div className="flex justify-between text-[var(--status-success-ink)]">
                   <dt className="font-semibold">
                     Build Tier Discount ({buildQuote.appliedTierPercent}%)
                   </dt>
@@ -1534,19 +1534,19 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
               style={{ borderRadius: 'var(--radius-button)' }}
             >
               <div className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
-                <Truck className="h-3.5 w-3.5 shrink-0 text-[var(--brand-primary)]" />
+                <Truck className="h-3.5 w-3.5 shrink-0 text-[var(--brand-primary-ink)]" />
                 <span>{persona.shipWindow}</span>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-2 font-medium text-[var(--text-primary)]">
-                  <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[var(--status-success-ink)]" />
                   <span>{persona.warrantyLabel}</span>
                 </span>
                 {onOpenPolicy && (
                   <button
                     type="button"
                     onClick={() => onOpenPolicy('return-policy')}
-                    className="shrink-0 text-[11px] font-semibold text-[var(--brand-primary)] underline-offset-2 hover:underline"
+                    className="shrink-0 text-[11px] font-semibold text-[var(--brand-primary-ink)] underline-offset-2 hover:underline"
                   >
                     Return Policy
                   </button>
@@ -1572,7 +1572,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 px-4 py-2.5 backdrop-blur-sm lg:hidden">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
           <div>
-            <p className="text-[11px] font-semibold text-emerald-600">
+            <p className="text-[11px] font-semibold text-[var(--status-success-ink)]">
               {buildQuote?.completionPercent ?? 100}% Build · {buildQuote?.appliedTierPercent ?? 0}% Tier Off
             </p>
             <p className="font-mono-num text-base font-bold text-[var(--text-primary)]">
@@ -1616,7 +1616,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
           >
             <div className="flex items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-3">
               <div>
-                <p className="text-xs font-semibold text-[var(--brand-primary)]">
+                <p className="text-xs font-semibold text-[var(--brand-primary-ink)]">
                   Category-Locked Swap · {swapDrawerSlot.allowedSwapGroups.join(', ')}
                 </p>
                 <h2 className="font-display mt-0.5 text-lg font-bold">
@@ -1646,17 +1646,17 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
               if (!drawerRec) return null;
               return (
                 <div
-                  className="mt-3 flex items-start gap-2 border border-[var(--brand-primary)]/30 bg-[var(--surface-tint)] px-3 py-2.5 text-xs text-[var(--text-primary)]"
+                  className="mt-3 flex items-start gap-2 border border-[var(--brand-primary)]/30 bg-[var(--surface-tint)] px-3 py-2.5 text-xs text-[var(--on-surface-tint)]"
                   style={{ borderRadius: 'var(--radius-button)' }}
                 >
-                  <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--brand-primary)]" />
+                  <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--brand-primary-ink)]" />
                   <span>{drawerRec}</span>
                 </div>
               );
             })()}
 
             {swapError && (
-              <p className="mt-3 border border-red-500/40 bg-red-500/10 p-3 text-xs font-semibold text-red-600" style={{ borderRadius: 'var(--radius-button)' }}>
+              <p className="mt-3 border border-red-500/40 bg-red-500/10 p-3 text-xs font-semibold text-[var(--status-danger-ink)]" style={{ borderRadius: 'var(--radius-button)' }}>
                 {swapError}
               </p>
             )}
@@ -1712,7 +1712,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                             delta > 0
                               ? 'text-[var(--text-secondary)]'
                               : delta < 0
-                                ? 'text-emerald-600'
+                                ? 'text-[var(--status-success-ink)]'
                                 : 'text-[var(--text-secondary)]'
                           }`}
                         >
@@ -1731,7 +1731,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                           isSelected
                             ? {
                                 backgroundColor: 'var(--bg-surface)',
-                                color: 'var(--brand-primary)',
+                                color: 'var(--brand-primary-ink)',
                                 border: '1px solid var(--brand-primary)',
                                 borderRadius: 'var(--radius-button)',
                               }

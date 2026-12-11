@@ -33,6 +33,8 @@
   --hero-grid-opacity: 1;
   --status-success-ink: #047857;
   --status-sale-ink: #B45309;
+  --on-status-sale: #FFFFFF;
+  --status-danger-ink: #DC2626;
   --hero-status-success-ink: #34D399;
   --hero-status-sale-ink: #FBBF24;
   --hero-surface-hover: rgba(255, 255, 255, 0.025);
@@ -92,19 +94,19 @@
   --bg-canvas: #070A12;
   --bg-surface: #0E1422;
   --bg-surface-muted: #151E30;
-  --bg-studio-pad: #182133;
+  --bg-studio-pad: #1A2438;
   --bg-hero: #04060B;
-  --bg-hero-card: #0B111E;
+  --bg-hero-card: #0A101D;
   --text-primary: #F8FAFC;
-  --text-secondary: #9AA8BE;
+  --text-secondary: #A3B1C6;
   --text-hero: #F8FAFC;
-  --text-hero-muted: #9AA8BE;
-  --border-hairline: #222F47;
-  --border-hero: #1D293F;
-  --radius-card: 0.3125rem;
+  --text-hero-muted: #A3B1C6;
+  --border-hairline: #23314B;
+  --border-hero: #1E2B42;
+  --radius-card: 0.25rem;
   --radius-button: 0.1875rem;
-  --card-shadow: 0 4px 16px -8px rgba(0, 0, 0, 0.55);
-  --card-shadow-hover: 0 14px 28px -12px rgba(0, 0, 0, 0.72);
+  --card-shadow: 0 4px 18px -8px rgba(0, 0, 0, 0.62);
+  --card-shadow-hover: 0 16px 32px -12px rgba(0, 0, 0, 0.8);
   --section-py: 2.75rem;
   --grid-gap: 1.5rem;
   --motion-fast: 120ms;
@@ -112,9 +114,12 @@
   --motion-carousel: 220ms;
   --motion-ease: cubic-bezier(0.25, 1, 0.35, 1);
   --display-tracking: -0.015em;
-  --hero-grid-opacity: 0.85;
+  --hero-grid-opacity: 0.9;
   --status-success-ink: #34D399;
   --status-sale-ink: #FBBF24;
+  --on-status-sale: #0B1220;
+  --status-danger-ink: #F87171;
+  --hero-ambient-opacity: 1.15;
 }
 
 /* Theme 4: Modular Grid / Blueprint — Tactile CAD drafting plane & schematic cells */
@@ -235,9 +240,20 @@ html[data-theme="modular-blueprint"] body {
   background-size: 28px 28px;
 }
 
+html[data-theme="esports-rig-lab"] {
+  color-scheme: dark;
+}
+
 html[data-theme="esports-rig-lab"] body {
   background-image:
-    radial-gradient(1100px circle at 80% -10%, rgba(56, 189, 248, 0.06), transparent 60%);
+    radial-gradient(960px circle at 82% -6%, color-mix(in srgb, var(--brand-primary) 11%, transparent), transparent 60%),
+    repeating-linear-gradient(
+      135deg,
+      rgba(148, 163, 184, 0.018) 0px,
+      rgba(148, 163, 184, 0.018) 1px,
+      transparent 1px,
+      transparent 16px
+    );
 }
 
 h1, h2, h3, h4, .font-display {
@@ -284,6 +300,16 @@ html:not([data-theme]) .sb-command-panel {
 html[data-theme="esports-rig-lab"] .sb-command-panel {
   border-top-width: 2px;
   border-top-color: var(--brand-primary);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--brand-accent) 18%, transparent),
+    var(--card-shadow);
+}
+
+html[data-theme="esports-rig-lab"] .sb-card-hover:hover {
+  border-color: color-mix(in srgb, var(--brand-primary) 58%, var(--border-hairline));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--brand-primary) 24%, transparent),
+    var(--card-shadow-hover);
 }
 
 html[data-theme="modular-blueprint"] .sb-command-panel {
@@ -350,9 +376,17 @@ html[data-theme="studio-minimalist"] .sb-gallery-card:focus-within .sb-gallery-i
   transform: scale3d(1.03, 1.03, 1);
 }
 
-/* Dark theme gallery image pad balance */
+/* Dark theme gallery image pad balance: crisp obsidian vitrine frame around neutral bg-white hardware photo */
+html[data-theme="esports-rig-lab"] .sb-visual-frame {
+  border-color: var(--border-hairline);
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.08);
+}
+
 html[data-theme="esports-rig-lab"] .sb-gallery-card:hover .sb-visual-frame {
-  border-color: color-mix(in srgb, var(--brand-accent) 55%, var(--border-hairline));
+  border-color: color-mix(in srgb, var(--brand-accent) 62%, var(--border-hairline));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--brand-primary) 28%, transparent),
+    0 12px 24px -14px rgba(0, 0, 0, 0.72);
 }
 
 /* Horizontal build carousel track */

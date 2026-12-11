@@ -36,7 +36,7 @@ export const ComparisonTray: React.FC<ComparisonTrayProps> = ({
         {/* Selected items summary */}
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <div className="hidden shrink-0 items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)] sm:inline-flex">
-            <ArrowLeftRight className="h-3.5 w-3.5 text-[var(--brand-primary)]" />
+            <ArrowLeftRight className="h-3.5 w-3.5 text-[var(--brand-primary-ink)]" />
             <span>Compare</span>
             <span className="font-mono-num text-[var(--text-secondary)]">
               ({products.length}/{maxItems})
@@ -75,7 +75,7 @@ export const ComparisonTray: React.FC<ComparisonTrayProps> = ({
         {/* Actions */}
         <div className="flex shrink-0 items-center gap-2.5">
           {limitNotice && (
-            <span role="status" className="hidden text-xs font-medium text-amber-600 md:inline">
+            <span role="status" className="hidden text-xs font-medium text-[var(--status-sale-ink)] md:inline">
               {limitNotice}
             </span>
           )}

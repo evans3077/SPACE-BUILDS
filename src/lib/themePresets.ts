@@ -30,6 +30,7 @@ export interface ThemeTokens {
   heroGridOpacity: string;
   statusSuccessInk: string;
   statusSaleInk: string;
+  statusDangerInk: string;
 }
 
 export interface ThemePreset {
@@ -77,6 +78,7 @@ export const THEME_PRESETS: Record<ThemeKey, ThemePreset> = {
       heroGridOpacity: '1',
       statusSuccessInk: '#047857',
       statusSaleInk: '#B45309',
+      statusDangerInk: '#DC2626',
     },
   },
   'studio-minimalist': {
@@ -113,6 +115,7 @@ export const THEME_PRESETS: Record<ThemeKey, ThemePreset> = {
       heroGridOpacity: '0',
       statusSuccessInk: '#047857',
       statusSaleInk: '#9A450A',
+      statusDangerInk: '#DC2626',
     },
   },
   'esports-rig-lab': {
@@ -120,25 +123,25 @@ export const THEME_PRESETS: Record<ThemeKey, ThemePreset> = {
     displayName: 'Esports & Rig Lab',
     mode: 'dark',
     heroMode: 'dark',
-    surfaceGrammar: 'Deep obsidian carbon arena with bold edge definition and rapid response feel',
+    surfaceGrammar: 'Deep obsidian carbon arena with sharp edge definition, high-voltage contrast, and rapid response feel',
     densityProfile: 'high-energy',
     tokens: {
       bgCanvas: '#070A12',
       bgSurface: '#0E1422',
       bgSurfaceMuted: '#151E30',
-      bgStudioPad: '#182133',
+      bgStudioPad: '#1A2438',
       bgHero: '#04060B',
-      bgHeroCard: '#0B111E',
+      bgHeroCard: '#0A101D',
       textPrimary: '#F8FAFC',
-      textSecondary: '#9AA8BE',
+      textSecondary: '#A3B1C6',
       textHero: '#F8FAFC',
-      textHeroMuted: '#9AA8BE',
-      borderHairline: '#222F47',
-      borderHero: '#1D293F',
-      radiusCard: '0.3125rem',
+      textHeroMuted: '#A3B1C6',
+      borderHairline: '#23314B',
+      borderHero: '#1E2B42',
+      radiusCard: '0.25rem',
       radiusButton: '0.1875rem',
-      cardShadow: '0 4px 16px -8px rgba(0, 0, 0, 0.55)',
-      cardShadowHover: '0 14px 28px -12px rgba(0, 0, 0, 0.72)',
+      cardShadow: '0 4px 18px -8px rgba(0, 0, 0, 0.62)',
+      cardShadowHover: '0 16px 32px -12px rgba(0, 0, 0, 0.8)',
       sectionPy: '2.75rem',
       gridGap: '1.5rem',
       motionFastMs: '120ms',
@@ -146,9 +149,10 @@ export const THEME_PRESETS: Record<ThemeKey, ThemePreset> = {
       motionCarouselMs: '220ms',
       motionEase: 'cubic-bezier(0.25, 1, 0.35, 1)',
       displayTracking: '-0.015em',
-      heroGridOpacity: '0.85',
+      heroGridOpacity: '0.9',
       statusSuccessInk: '#34D399',
       statusSaleInk: '#FBBF24',
+      statusDangerInk: '#F87171',
     },
   },
   'modular-blueprint': {
@@ -185,6 +189,7 @@ export const THEME_PRESETS: Record<ThemeKey, ThemePreset> = {
       heroGridOpacity: '1',
       statusSuccessInk: '#047857',
       statusSaleInk: '#B45309',
+      statusDangerInk: '#DC2626',
     },
   },
   'warm-creator': {
@@ -221,6 +226,7 @@ export const THEME_PRESETS: Record<ThemeKey, ThemePreset> = {
       heroGridOpacity: '0',
       statusSuccessInk: '#047857',
       statusSaleInk: '#B45309',
+      statusDangerInk: '#DC2626',
     },
   },
   'mobile-express': {
@@ -257,6 +263,7 @@ export const THEME_PRESETS: Record<ThemeKey, ThemePreset> = {
       heroGridOpacity: '0.35',
       statusSuccessInk: '#047857',
       statusSaleInk: '#B45309',
+      statusDangerInk: '#DC2626',
     },
   },
 };
@@ -387,6 +394,8 @@ export interface ResolvedThemeBrandTokens {
   heroBadgeInk: string;
   heroStatusSuccessInk: string;
   heroStatusSaleInk: string;
+  statusDangerInk: string;
+  onStatusSaleHex: string;
   cssVars: Record<string, string>;
 }
 
@@ -422,6 +431,9 @@ export function resolveBrandColorTokens(
   const heroStatusSaleInk = isLightHero
     ? ensureInkContrast(preset.tokens.statusSaleInk, preset.tokens.bgHero, 4.5)
     : '#FBBF24';
+  const statusDangerInk = ensureInkContrast(preset.tokens.statusDangerInk, preset.tokens.bgSurface, 4.5);
+  const onStatusSaleHex = pickContrastForeground(preset.tokens.statusSaleInk);
+  const heroAmbientOpacity = preset.themeKey === 'esports-rig-lab' ? '1.15' : isLightHero ? '0.42' : '1';
 
   const cssVars: Record<string, string> = {
     '--bg-canvas': preset.tokens.bgCanvas,
@@ -450,11 +462,13 @@ export function resolveBrandColorTokens(
     '--hero-grid-opacity': preset.tokens.heroGridOpacity,
     '--status-success-ink': preset.tokens.statusSuccessInk,
     '--status-sale-ink': preset.tokens.statusSaleInk,
+    '--on-status-sale': onStatusSaleHex,
+    '--status-danger-ink': statusDangerInk,
     '--hero-status-success-ink': heroStatusSuccessInk,
     '--hero-status-sale-ink': heroStatusSaleInk,
     '--hero-surface-hover': isLightHero ? 'rgba(22, 21, 19, 0.04)' : 'rgba(255, 255, 255, 0.025)',
     '--hero-spec-bg': isLightHero ? 'rgba(22, 21, 19, 0.03)' : 'rgba(255, 255, 255, 0.025)',
-    '--hero-ambient-opacity': isLightHero ? '0.42' : '1',
+    '--hero-ambient-opacity': heroAmbientOpacity,
     '--brand-primary': primaryHex,
     '--on-primary': onPrimaryHex,
     '--brand-primary-ink': primaryInkOnCanvas,
@@ -485,6 +499,8 @@ export function resolveBrandColorTokens(
     heroBadgeInk,
     heroStatusSuccessInk,
     heroStatusSaleInk,
+    statusDangerInk,
+    onStatusSaleHex,
     cssVars,
   };
 }

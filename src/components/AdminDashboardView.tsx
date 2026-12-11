@@ -139,7 +139,7 @@ const AdminHelpTip: React.FC<AdminHelpTipProps> = ({
       <button
         type="button"
         onClick={() => setOpen((p) => !p)}
-        className="inline-flex h-7 w-7 items-center justify-center border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)]"
+        className="inline-flex h-7 w-7 items-center justify-center border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary-ink)]"
         style={{ borderRadius: 'var(--radius-button)' }}
         aria-label={`Help: ${article?.title || fallbackTitle}`}
         aria-expanded={open}
@@ -184,7 +184,7 @@ const AdminHelpTip: React.FC<AdminHelpTipProps> = ({
                 setOpen(false);
                 onOpenFullGuide();
               }}
-              className="mt-2.5 text-[11px] font-semibold text-[var(--brand-primary)] hover:underline"
+              className="mt-2.5 text-[11px] font-semibold text-[var(--brand-primary-ink)] hover:underline"
             >
               View full Admin Guide →
             </button>
@@ -402,7 +402,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 sm:p-8"
           style={{ borderRadius: 'var(--radius-card)' }}
         >
-          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--brand-primary)]">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--brand-primary-ink)]">
             <Shield className="h-4 w-4" />
             <span>{authStatus?.needsClaim ? 'First-Run Admin Setup' : 'Store Admin Console'}</span>
           </div>
@@ -432,7 +432,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               />
             </div>
 
-            {authError && <p className="text-xs font-semibold text-red-600">{authError}</p>}
+            {authError && <p className="text-xs font-semibold text-[var(--status-danger-ink)]">{authError}</p>}
 
             <button
               type="submit"
@@ -928,7 +928,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-hairline)] pb-5">
         <div>
-          <p className="text-xs font-semibold text-[var(--brand-primary)]">
+          <p className="text-xs font-semibold text-[var(--brand-primary-ink)]">
             Commercial Store Template Control Center
           </p>
           <h1 className="font-display mt-1 text-2xl font-bold text-[var(--text-primary)]">
@@ -948,7 +948,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
       {toast && (
         <div
-          className="mt-4 flex items-center gap-2 border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs font-semibold text-emerald-700"
+          className="mt-4 flex items-center gap-2 border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs font-semibold text-[var(--status-success-ink)]"
           style={{ borderRadius: 'var(--radius-card)' }}
           role="status"
         >
@@ -959,7 +959,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
       {errorBanner && (
         <div
-          className="mt-4 flex items-center justify-between gap-2 border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs font-semibold text-red-600"
+          className="mt-4 flex items-center justify-between gap-2 border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs font-semibold text-[var(--status-danger-ink)]"
           style={{ borderRadius: 'var(--radius-card)' }}
           role="alert"
         >
@@ -1369,7 +1369,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           {/* Multi-Currency Exchange Rates */}
           <div className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5" style={{ borderRadius: 'var(--radius-card)' }}>
             <h2 className="flex items-center gap-2 font-display text-lg font-bold">
-              <DollarSign className="h-4 w-4 text-[var(--brand-primary)]" />
+              <DollarSign className="h-4 w-4 text-[var(--brand-primary-ink)]" />
               Multi-Currency Support (USD, GBP, KES)
             </h2>
             <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -1603,7 +1603,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <p className="text-xs font-semibold text-[var(--brand-primary)]">
+                      <p className="text-xs font-semibold text-[var(--brand-primary-ink)]">
                         {build.personaTag}
                       </p>
                       <h3 className="font-display text-lg font-bold">{build.name}</h3>
@@ -1876,7 +1876,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           >
             <div className="flex items-start justify-between gap-3">
               <h2 className="flex items-center gap-2 font-display text-base font-bold">
-                <Plus className="h-4 w-4 text-[var(--brand-primary)]" />
+                <Plus className="h-4 w-4 text-[var(--brand-primary-ink)]" />
                 Add New Hardware SKU
               </h2>
               <AdminHelpTip
@@ -2111,7 +2111,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           onClick={() => handleToggleProductSale(prod)}
                           className={`h-8 border px-3 font-semibold ${
                             onSale
-                              ? 'border-amber-600 text-amber-600'
+                              ? 'border-[var(--status-sale-ink)] text-[var(--status-sale-ink)]'
                               : 'border-[var(--border-hairline)] text-[var(--text-primary)]'
                           }`}
                           style={{ borderRadius: 'var(--radius-button)' }}
@@ -2351,7 +2351,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   style={{ borderRadius: 'var(--radius-button)' }}
                 >
                   <div>
-                    <span className="font-mono-num font-bold text-[var(--brand-primary)]">{promo.code}</span>
+                    <span className="font-mono-num font-bold text-[var(--brand-primary-ink)]">{promo.code}</span>
                     <span className="ml-2 font-semibold">{promo.title}</span>
                     <p className="text-[11px] text-[var(--text-secondary)]">
                       {promo.discountPercent}% off · Min ${promo.minSpendUsd} USD · Expires {promo.expiresAt}
@@ -2361,7 +2361,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     type="button"
                     onClick={() => handleDeletePromo(promo.code)}
                     aria-label={`Delete promo ${promo.code}`}
-                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-red-500 hover:text-red-600"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-red-500 hover:text-[var(--status-danger-ink)]"
                     style={{ borderRadius: 'var(--radius-button)' }}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -2565,7 +2565,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       <span className="font-mono-num font-bold text-[var(--text-primary)]">{entry.orderNumber}</span>
                       <span className="ml-2 text-[var(--text-secondary)]">
                         Order ${entry.orderTotalUsd.toFixed(2)} · Commission:{' '}
-                        <strong className="font-mono-num text-emerald-600">+${entry.commissionUsd.toFixed(2)}</strong>
+                        <strong className="font-mono-num text-[var(--status-success-ink)]">+${entry.commissionUsd.toFixed(2)}</strong>
                       </span>
                     </div>
                     <div className="flex items-center gap-2">
@@ -2620,7 +2620,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             <form onSubmit={handleCreateFaq} className="mt-5 grid grid-cols-1 gap-3 border-t border-[var(--border-hairline)] pt-5 text-xs sm:grid-cols-12">
               <div className="sm:col-span-12">
                 <h3 className="flex items-center gap-1.5 font-display text-sm font-bold text-[var(--text-primary)]">
-                  <Plus className="h-4 w-4 text-[var(--brand-primary)]" />
+                  <Plus className="h-4 w-4 text-[var(--brand-primary-ink)]" />
                   Add New Storefront FAQ
                 </h3>
               </div>
@@ -2929,7 +2929,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           type="button"
                           onClick={() => handleDeleteFaq(faq.id)}
                           aria-label={`Delete FAQ ${faq.question}`}
-                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] hover:border-red-500 hover:text-red-600"
+                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] hover:border-red-500 hover:text-[var(--status-danger-ink)]"
                           style={{ borderRadius: 'var(--radius-button)' }}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -3020,7 +3020,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5"
                 style={{ borderRadius: 'var(--radius-card)' }}
               >
-                <p className="text-xs font-semibold text-[var(--brand-primary)]">
+                <p className="text-xs font-semibold text-[var(--brand-primary-ink)]">
                   {article.section}
                 </p>
                 <h2 className="font-display mt-1 text-base font-bold text-[var(--text-primary)]">

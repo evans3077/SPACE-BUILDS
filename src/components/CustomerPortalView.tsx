@@ -244,7 +244,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
           className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 sm:p-8"
           style={{ borderRadius: 'var(--radius-card)' }}
         >
-          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--brand-primary)]">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--brand-primary-ink)]">
             <UserCheck className="h-4 w-4" />
             <span>Space Builds Member Portal</span>
           </div>
@@ -344,7 +344,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                         setAuthError('');
                         setAuthNotice('');
                       }}
-                      className="text-[11px] font-semibold text-[var(--brand-primary)] hover:underline"
+                      className="text-[11px] font-semibold text-[var(--brand-primary-ink)] hover:underline"
                     >
                       Forgot password?
                     </button>
@@ -420,11 +420,11 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
             )}
 
             {authNotice && (
-              <p className="border border-emerald-500/40 bg-emerald-500/10 p-2.5 text-xs font-medium text-emerald-700" style={{ borderRadius: 'var(--radius-button)' }}>
+              <p className="border border-emerald-500/40 bg-emerald-500/10 p-2.5 text-xs font-medium text-[var(--status-success-ink)]" style={{ borderRadius: 'var(--radius-button)' }}>
                 {authNotice}
               </p>
             )}
-            {authError && <p className="text-xs font-semibold text-red-600">{authError}</p>}
+            {authError && <p className="text-xs font-semibold text-[var(--status-danger-ink)]">{authError}</p>}
 
             <button
               type="submit"
@@ -458,7 +458,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
             <button
               type="button"
               onClick={handleFillDemoAccount}
-              className="mt-2 inline-flex h-8 items-center border border-[var(--border-hairline)] px-3 font-semibold text-[var(--brand-primary)] hover:border-[var(--brand-primary)]"
+              className="mt-2 inline-flex h-8 items-center border border-[var(--border-hairline)] px-3 font-semibold text-[var(--brand-primary-ink)] hover:border-[var(--brand-primary)]"
               style={{ borderRadius: 'var(--radius-button)' }}
             >
               Fill Sample Customer Credentials
@@ -481,7 +481,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-hairline)] pb-5">
         <div>
-          <p className="text-xs font-semibold text-[var(--brand-primary)]">
+          <p className="text-xs font-semibold text-[var(--brand-primary-ink)]">
             Member Account · Referral Code: <span className="font-mono-num">{customer.referralCode}</span>
           </p>
           <h1 className="font-display mt-1 text-2xl font-bold text-[var(--text-primary)]">
@@ -518,13 +518,13 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
           </div>
           <div className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4" style={{ borderRadius: 'var(--radius-card)' }}>
             <p className="text-xs text-[var(--text-secondary)]">Bundle &amp; Sale Savings</p>
-            <p className="font-mono-num mt-1 text-2xl font-bold text-emerald-600">
+            <p className="font-mono-num mt-1 text-2xl font-bold text-[var(--status-success-ink)]">
               {formatMoney(overview.insights.totalBundleSavings, currency)}
             </p>
           </div>
           <div className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4" style={{ borderRadius: 'var(--radius-card)' }}>
             <p className="text-xs text-[var(--text-secondary)]">Referral Earnings (USD)</p>
-            <p className="font-mono-num mt-1 text-2xl font-bold text-[var(--brand-primary)]">
+            <p className="font-mono-num mt-1 text-2xl font-bold text-[var(--brand-primary-ink)]">
               ${overview.insights.totalReferralEarningsUsd.toFixed(2)}
             </p>
           </div>
@@ -619,7 +619,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                             {order.status}
                           </span>
                           {totalSavings > 0 && (
-                            <span className="text-[11px] font-semibold text-emerald-600">
+                            <span className="text-[11px] font-semibold text-[var(--status-success-ink)]">
                               Saved {order.currencyCode} {totalSavings.toLocaleString()}
                             </span>
                           )}
@@ -701,7 +701,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                   return (
                     <div
                       key={sb.id}
-                      className="flex flex-col justify-between border border-[var(--border-hairline)] border-t-4 bg-[var(--bg-surface)] p-4"
+                      className="sb-command-panel flex flex-col justify-between border border-[var(--border-hairline)] border-t-2 bg-[var(--bg-surface)] p-4"
                       style={{
                         borderRadius: 'var(--radius-card)',
                         borderTopColor: surface.accentColor,
@@ -760,7 +760,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                           aria-pressed={Boolean(sb.isPublic)}
                           className={`inline-flex h-9 items-center justify-center gap-1 whitespace-nowrap border px-3 text-xs font-semibold transition-colors ${
                             sb.isPublic
-                              ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700'
+                              ? 'border-emerald-500/40 bg-emerald-500/10 text-[var(--status-success-ink)]'
                               : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]'
                           }`}
                           style={{ borderRadius: 'var(--radius-button)' }}
@@ -779,7 +779,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                           aria-label={`Copy share link for ${sb.customName}`}
                         >
                           {copiedBuildId === sb.id ? (
-                            <Check className="h-3.5 w-3.5 text-emerald-600" />
+                            <Check className="h-3.5 w-3.5 text-[var(--status-success-ink)]" />
                           ) : (
                             <Copy className="h-3.5 w-3.5" />
                           )}
@@ -789,7 +789,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                           type="button"
                           onClick={() => handleDeleteSavedBuild(sb.id)}
                           aria-label={`Delete saved build ${sb.customName}`}
-                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-red-500 hover:text-red-600"
+                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-red-500 hover:text-[var(--status-danger-ink)]"
                           style={{ borderRadius: 'var(--radius-button)' }}
                         >
                           <Trash2 className="h-4 w-4" />
@@ -799,7 +799,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                         <button
                           type="button"
                           onClick={onOpenCommunity}
-                          className="mt-2 self-start text-[11px] font-semibold text-[var(--brand-primary)] hover:underline"
+                          className="mt-2 self-start text-[11px] font-semibold text-[var(--brand-primary-ink)] hover:underline"
                         >
                           View in Community Gallery →
                         </button>
@@ -821,7 +821,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <p className="font-mono-num text-sm font-bold text-[var(--brand-primary)]">
+                      <p className="font-mono-num text-sm font-bold text-[var(--brand-primary-ink)]">
                         CODE: {promo.code}
                       </p>
                       <button
@@ -835,7 +835,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                         style={{ borderRadius: 'var(--radius-button)' }}
                       >
                         {copiedPromoCode === promo.code ? (
-                          <Check className="h-3 w-3 text-emerald-600" />
+                          <Check className="h-3 w-3 text-[var(--status-success-ink)]" />
                         ) : (
                           <Copy className="h-3 w-3" />
                         )}
@@ -866,7 +866,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand-primary)]">
+                    <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand-primary-ink)]">
                       <TrendingUp className="h-4 w-4" />
                       Open-Book Referral Commission Rules
                     </p>
@@ -943,7 +943,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                           </span>
                         </div>
                         <div className="flex items-center gap-3">
-                          <span className="font-mono-num font-bold text-emerald-600">
+                          <span className="font-mono-num font-bold text-[var(--status-success-ink)]">
                             +${entry.commissionUsd.toFixed(2)} USD
                           </span>
                           <span className="capitalize text-[var(--text-secondary)]">

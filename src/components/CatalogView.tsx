@@ -644,12 +644,13 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                   onClick={() => setDealsOnly((prev) => !prev)}
                   className={`inline-flex h-9 items-center justify-between border px-3 text-xs font-semibold transition-colors ${
                     dealsOnly
-                      ? 'border-transparent text-white'
+                      ? 'border-transparent'
                       : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-primary)] hover:border-[var(--status-sale-ink)]'
                   }`}
                   style={{
                     borderRadius: 'var(--radius-button)',
                     backgroundColor: dealsOnly ? 'var(--status-sale-ink)' : undefined,
+                    color: dealsOnly ? 'var(--on-status-sale)' : undefined,
                   }}
                 >
                   <span className="inline-flex items-center gap-1.5">
@@ -746,8 +747,11 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
 
                   {prices.onSale && (
                     <span
-                      className="font-mono-num pointer-events-none absolute left-3 top-3 text-[11px] font-semibold uppercase tracking-wider"
-                      style={{ color: 'var(--status-sale-ink)' }}
+                      className="font-mono-num pointer-events-none absolute left-2.5 top-2.5 border border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider backdrop-blur-xs"
+                      style={{
+                        color: 'var(--status-sale-ink)',
+                        borderRadius: 'var(--radius-button)',
+                      }}
                     >
                       {product.saleBadgeText || 'Sale'}
                     </span>

@@ -239,8 +239,22 @@ test('6-Theme switching, admin hex overrides, and SSR HTML token injection prese
     assert.ok(esportsHtml.includes('data-theme="esports-rig-lab"'));
     assert.ok(esportsHtml.includes('data-theme-mode="dark"'));
     assert.ok(esportsHtml.includes('data-hero-mode="dark"'));
+    assert.ok(esportsHtml.includes('--bg-canvas:#070A12'));
+    assert.ok(esportsHtml.includes('--status-danger-ink:#F87171'));
+    assert.ok(esportsHtml.includes('--on-status-sale:#0B1220'));
+    assert.ok(esportsHtml.includes('--hero-ambient-opacity:1.15'));
     assert.ok(esportsHtml.includes('--brand-primary:#EAB308'));
     assert.ok(esportsHtml.includes('--on-primary:#0B1220'));
+    assert.ok(esportsHtml.includes('"@type":"FAQPage"'));
+
+    const esportsBoot = await fetch(`${baseUrl}/api/storefront/bootstrap`).then((r) => r.json());
+    assert.equal(esportsBoot.activeTheme.themeKey, 'esports-rig-lab');
+    const esportsCurrencies = (esportsBoot.currencies as Array<{ code: string; isActive: boolean }>)
+      .filter((c) => c.isActive)
+      .map((c) => c.code);
+    assert.ok(esportsCurrencies.includes('USD'));
+    assert.ok(esportsCurrencies.includes('GBP'));
+    assert.ok(esportsCurrencies.includes('KES'));
 
     // 4. Switch to Studio Minimalist and verify sunlit light-hero vars, zero hero grid, FAQs, and USD/GBP/KES remain active
     const switchStudio = await fetch(`${baseUrl}/api/admin/themes/activate`, {

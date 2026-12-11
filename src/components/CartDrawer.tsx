@@ -194,7 +194,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           {confirmedOrder ? (
             <div className="space-y-4">
               <div className="border border-emerald-500/30 bg-emerald-500/10 p-5" style={{ borderRadius: 'var(--radius-card)' }}>
-                <div className="flex items-center gap-2 text-emerald-600">
+                <div className="flex items-center gap-2 text-[var(--status-success-ink)]">
                   <CheckCircle2 className="h-5 w-5" />
                   <span className="font-display text-base font-bold">Order Confirmed</span>
                 </div>
@@ -243,7 +243,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--brand-primary)]">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--brand-primary-ink)]">
                         <Layers className="h-3.5 w-3.5" />
                         <span>
                           Custom Build Bundle · {bGroup.tierCompletionPercent ?? bGroup.completionPercent}% Tier Progress
@@ -259,7 +259,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     <button
                       type="button"
                       onClick={() => onRemoveBuildGroup(index)}
-                      className="inline-flex h-8 w-8 items-center justify-center border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-red-600"
+                      className="inline-flex h-8 w-8 items-center justify-center border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--status-danger-ink)]"
                       style={{ borderRadius: 'var(--radius-button)' }}
                       aria-label="Remove build bundle"
                     >
@@ -273,7 +273,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         <span className="min-w-0 truncate text-[var(--text-primary)]">
                           {line.name}{' '}
                           {line.qty > 1 && (
-                            <span className="font-mono-num font-bold text-[var(--brand-primary)]">
+                            <span className="font-mono-num font-bold text-[var(--brand-primary-ink)]">
                               ×{line.qty}
                             </span>
                           )}
@@ -286,10 +286,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   </ul>
 
                   <div className="mt-3 flex items-center justify-between border-t border-[var(--border-hairline)] pt-2 text-xs">
-                    <span className="text-emerald-600 font-semibold">
+                    <span className="font-semibold text-[var(--status-success-ink)]">
                       Build Tier Discount ({bGroup.appliedTierPercent}%)
                     </span>
-                    <span className="font-mono-num font-bold text-emerald-600">
+                    <span className="font-mono-num font-bold text-[var(--status-success-ink)]">
                       -{formatMoney(bGroup.buildTierDiscountDisplay, currency)}
                     </span>
                   </div>
@@ -313,7 +313,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         <p className="font-mono-num text-xs text-[var(--text-secondary)]">
                           {formatMoney(line.unitDisplay, currency)} each
                           {line.saleSavingsDisplay > 0 && (
-                            <span className="ml-2 text-amber-600">
+                            <span className="ml-2 text-[var(--status-sale-ink)]">
                               (Saved {formatMoney(line.saleSavingsDisplay, currency)} on Sale)
                             </span>
                           )}
@@ -351,7 +351,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               {/* Promo Code Input */}
               <div className="border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] p-3.5" style={{ borderRadius: 'var(--radius-card)' }}>
                 <label htmlFor="bag-promo-code" className="flex items-center gap-1.5 text-xs font-semibold">
-                  <Tag className="h-3.5 w-3.5 text-[var(--brand-primary)]" />
+                  <Tag className="h-3.5 w-3.5 text-[var(--brand-primary-ink)]" />
                   Promo Code (try SPACEMEMBER5)
                 </label>
                 <div className="mt-2 flex gap-2">
@@ -371,7 +371,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         setPromoCode('');
                         setAppliedPromoInput('');
                       }}
-                      className="h-9 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-secondary)] hover:border-red-500 hover:text-red-600"
+                      className="h-9 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-secondary)] hover:border-[var(--status-danger-ink)] hover:text-[var(--status-danger-ink)]"
                       style={{ borderRadius: 'var(--radius-button)' }}
                     >
                       Clear
@@ -387,12 +387,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   </button>
                 </div>
                 {quote?.promoError && (
-                  <p className="mt-2 text-xs font-medium text-red-600" role="alert">
+                  <p className="mt-2 text-xs font-medium text-[var(--status-danger-ink)]" role="alert">
                     {quote.promoError}
                   </p>
                 )}
                 {quote?.appliedPromoCode && !quote?.promoError && (
-                  <p className="mt-2 text-xs font-semibold text-emerald-600">
+                  <p className="mt-2 text-xs font-semibold text-[var(--status-success-ink)]">
                     Code {quote.appliedPromoCode} applied.
                   </p>
                 )}
@@ -451,7 +451,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       style={{ borderRadius: 'var(--radius-button)' }}
                     />
                   </div>
-                  {error && <p className="text-xs font-semibold text-red-600">{error}</p>}
+                  {error && <p className="text-xs font-semibold text-[var(--status-danger-ink)]">{error}</p>}
                   <button
                     type="submit"
                     disabled={submitting}
@@ -480,7 +480,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 <dd className="font-mono-num font-medium">{formatMoney(quote.subtotalDisplay, currency)}</dd>
               </div>
               {quote.storefrontSaleSavingsDisplay > 0 && (
-                <div className="flex justify-between text-amber-600">
+                <div className="flex justify-between text-[var(--status-sale-ink)]">
                   <dt className="font-semibold">Storefront Sale Savings</dt>
                   <dd className="font-mono-num font-bold">
                     -{formatMoney(quote.storefrontSaleSavingsDisplay, currency)}
@@ -488,7 +488,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 </div>
               )}
               {quote.buildTierDiscountDisplay > 0 && (
-                <div className="flex justify-between text-emerald-600">
+                <div className="flex justify-between text-[var(--status-success-ink)]">
                   <dt className="font-semibold">Build Tier Discount</dt>
                   <dd className="font-mono-num font-bold">
                     -{formatMoney(quote.buildTierDiscountDisplay, currency)}
@@ -496,7 +496,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 </div>
               )}
               {quote.promoDiscountDisplay > 0 && (
-                <div className="flex justify-between text-sky-600">
+                <div className="flex justify-between text-[var(--brand-primary-ink)]">
                   <dt className="font-semibold">Promo ({quote.appliedPromoCode})</dt>
                   <dd className="font-mono-num font-bold">
                     -{formatMoney(quote.promoDiscountDisplay, currency)}
@@ -536,7 +536,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 </button>
                 <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]">
                   <span className="inline-flex items-center gap-1">
-                    <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                    <ShieldCheck className="h-3.5 w-3.5 text-[var(--status-success-ink)]" />
                     3-Year Warranty · Bench-Tested
                   </span>
                   {onOpenPolicy && (
@@ -546,7 +546,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         onClose();
                         onOpenPolicy('return-policy');
                       }}
-                      className="font-semibold text-[var(--brand-primary)] hover:underline"
+                      className="font-semibold text-[var(--brand-primary-ink)] hover:underline"
                     >
                       30-Day Return Policy
                     </button>

@@ -40,7 +40,7 @@ export const PolicyView: React.FC<PolicyViewProps> = ({ slug, onBackHome }) => {
       </button>
 
       {error && (
-        <div className="border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-600" style={{ borderRadius: 'var(--radius-card)' }}>
+        <div className="border border-red-500/30 bg-red-500/10 p-4 text-sm text-[var(--status-danger-ink)]" style={{ borderRadius: 'var(--radius-card)' }}>
           {error}
         </div>
       )}
@@ -51,7 +51,7 @@ export const PolicyView: React.FC<PolicyViewProps> = ({ slug, onBackHome }) => {
           style={{ borderRadius: 'var(--radius-card)' }}
         >
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--brand-primary)]">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--brand-primary-ink)]">
               <FileText className="h-4 w-4" />
               Store Legal Document
             </span>
@@ -125,7 +125,7 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
         className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 sm:p-8"
         style={{ borderRadius: 'var(--radius-card)' }}
       >
-        <div className="flex items-center gap-2 text-xs font-semibold text-[var(--brand-primary)]">
+        <div className="flex items-center gap-2 text-xs font-semibold text-[var(--brand-primary-ink)]">
           <PackageCheck className="h-4 w-4" />
           <span>Real-Time Order &amp; Build Fulfillment Tracker</span>
         </div>
@@ -186,7 +186,7 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
         </form>
 
         {error && (
-          <p className="mt-4 text-sm font-medium text-red-600">{error}</p>
+          <p className="mt-4 text-sm font-medium text-[var(--status-danger-ink)]">{error}</p>
         )}
 
         {order && (
@@ -219,7 +219,7 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
                   className="flex gap-3 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] p-4"
                   style={{ borderRadius: 'var(--radius-card)' }}
                 >
-                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[var(--brand-primary)]" />
+                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[var(--brand-primary-ink)]" />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-sm font-bold text-[var(--text-primary)]">{ev.statusLabel}</p>
@@ -227,7 +227,7 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
                         {new Date(ev.timestamp).toLocaleString()}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-xs font-medium text-[var(--brand-primary)]">{ev.location}</p>
+                    <p className="mt-0.5 text-xs font-medium text-[var(--brand-primary-ink)]">{ev.location}</p>
                     <p className="mt-1 text-sm text-[var(--text-secondary)]">{ev.note}</p>
                   </div>
                 </li>
@@ -247,7 +247,7 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
                         {item.name} <span className="font-mono-num text-xs text-[var(--text-secondary)]">×{item.qty}</span>
                       </p>
                       {item.buildName && (
-                        <p className="text-xs text-[var(--brand-primary)]">Build: {item.buildName}</p>
+                        <p className="text-xs text-[var(--brand-primary-ink)]">Build: {item.buildName}</p>
                       )}
                     </div>
                     <span className="font-mono-num font-semibold text-[var(--text-primary)]">
