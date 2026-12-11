@@ -1247,6 +1247,94 @@ Referral commissions follow the store's active open-book commission rules and cl
     },
   ];
 
+  function getCommunitySeedBuilds(stampIso: string): SavedBuild[] {
+    return [
+      {
+        id: 'saved-comm-dev',
+        customerId: undefined,
+        buildSlug: 'developers-dream',
+        customName: 'Marcus Dual-4K TS4 Engineering Rig',
+        items: [
+          { slotId: 'dev-slot-laptop', sku: 'SB-SYS-002', qty: 1, included: true },
+          { slotId: 'dev-slot-monitor', sku: 'SB-MON-005', qty: 2, included: true },
+          { slotId: 'dev-slot-arm', sku: 'SB-MON-007', qty: 2, included: true },
+          { slotId: 'dev-slot-dock', sku: 'SB-CON-001', qty: 1, included: true },
+          { slotId: 'dev-slot-keyboard', sku: 'SB-PER-001', qty: 1, included: true },
+          { slotId: 'dev-slot-mouse', sku: 'SB-PER-002', qty: 1, included: true },
+        ],
+        extraSkus: [],
+        shareToken: 'comm-dev-rig-01',
+        isPublic: true,
+        authorDisplayName: 'Marcus T.',
+        notes: 'ThinkPad P16 64GB + dual 27-inch Dell 4K monitors on Ergotron arms over single-cable TS4 dock.',
+        cloneCount: 41,
+        updatedAt: stampIso,
+      },
+      {
+        id: 'saved-comm-ai',
+        customerId: undefined,
+        buildSlug: 'ai-workforce',
+        customName: 'Maya Dual-4090 Local 70B Lab',
+        items: [
+          { slotId: 'ai-slot-core', sku: 'SB-SYS-001', qty: 1, included: true },
+          { slotId: 'ai-slot-gpu', sku: 'SB-GPU-001', qty: 2, included: true },
+          { slotId: 'ai-slot-storage', sku: 'SB-STR-001', qty: 2, included: true },
+          { slotId: 'ai-slot-ram', sku: 'SB-RAM-001', qty: 1, included: true },
+          { slotId: 'ai-slot-monitor', sku: 'SB-MON-005', qty: 1, included: true },
+          { slotId: 'ai-slot-ups', sku: 'SB-PWR-001', qty: 1, included: true },
+        ],
+        extraSkus: [],
+        shareToken: 'comm-ai-lab-01',
+        isPublic: true,
+        authorDisplayName: 'Dr. Maya K.',
+        notes: 'Dual RTX 4090 compute + 8TB NVMe RAID and 1500VA pure sine UPS for local inference and LoRA runs.',
+        cloneCount: 34,
+        updatedAt: stampIso,
+      },
+      {
+        id: 'saved-comm-gamer',
+        customerId: undefined,
+        buildSlug: 'gamer-setup',
+        customName: 'Kofi 240Hz OLED Rapid-Trigger Rig',
+        items: [
+          { slotId: 'gamer-slot-system', sku: 'SB-SYS-004', qty: 1, included: true },
+          { slotId: 'gamer-slot-monitor', sku: 'SB-MON-001', qty: 1, included: true },
+          { slotId: 'gamer-slot-keyboard', sku: 'SB-PER-003', qty: 1, included: true },
+          { slotId: 'gamer-slot-mouse', sku: 'SB-PER-004', qty: 1, included: true },
+          { slotId: 'gamer-slot-headset', sku: 'SB-AUD-003', qty: 1, included: true },
+        ],
+        extraSkus: [],
+        shareToken: 'comm-gamer-oled-01',
+        isPublic: true,
+        authorDisplayName: 'Kofi D.',
+        notes: 'RTX 4080 Super + LG 240Hz OLED + Wooting 60HE+ 8000Hz rapid-trigger competitive stack.',
+        cloneCount: 27,
+        updatedAt: stampIso,
+      },
+      {
+        id: 'saved-comm-creator',
+        customerId: undefined,
+        buildSlug: 'content-creator',
+        customName: 'Sora M4 Pro 4K Podcast & Edit Desk',
+        items: [
+          { slotId: 'creator-slot-system', sku: 'SB-SYS-007', qty: 1, included: true },
+          { slotId: 'creator-slot-monitor', sku: 'SB-MON-003', qty: 1, included: true },
+          { slotId: 'creator-slot-webcam', sku: 'SB-AUD-001', qty: 1, included: true },
+          { slotId: 'creator-slot-mic', sku: 'SB-AUD-002', qty: 1, included: true },
+          { slotId: 'creator-slot-light', sku: 'SB-AUD-004', qty: 1, included: true },
+          { slotId: 'creator-slot-storage', sku: 'SB-STR-001', qty: 1, included: true },
+        ],
+        extraSkus: [],
+        shareToken: 'comm-creator-desk-01',
+        isPublic: true,
+        authorDisplayName: 'Sora L.',
+        notes: 'MacBook Pro M4 Pro 36GB portable 4K editing studio with Shure MV7+ mic and CRI 96+ LED key light.',
+        cloneCount: 22,
+        updatedAt: stampIso,
+      },
+    ];
+  }
+
   const savedBuilds: SavedBuild[] = [
     {
       id: 'saved-alex-studio',
@@ -1261,8 +1349,13 @@ Referral commissions follow the store's active open-book commission rules and cl
       ],
       extraSkus: [],
       shareToken: 'alex-studio-01',
+      isPublic: true,
+      authorDisplayName: 'Alex R.',
+      notes: 'Calibrated dual 27-inch BenQ 4K workflow + Wacom Cintiq 16 for brand and packaging sprints.',
+      cloneCount: 19,
       updatedAt: nowIso,
     },
+    ...getCommunitySeedBuilds(nowIso),
   ];
 
   const orders: Order[] = [
@@ -1428,7 +1521,30 @@ export function getDb(): SpaceBuildsDatabase {
           prod.keySpecs = stitched;
         }
       }
-      if (repairedNumericSpecs) {
+      if (!Array.isArray(parsed.savedBuilds)) {
+        parsed.savedBuilds = [];
+      }
+      const existingSavedIds = new Set(parsed.savedBuilds.map((sb) => sb.id));
+      let updatedCommunitySeeds = false;
+      const freshCommunitySeeds = createInitialSeedDatabase().savedBuilds;
+      for (const seedSb of freshCommunitySeeds) {
+        if (!existingSavedIds.has(seedSb.id) && seedSb.id.startsWith('saved-comm-')) {
+          parsed.savedBuilds.push(seedSb);
+          updatedCommunitySeeds = true;
+        }
+      }
+      const alexSaved = parsed.savedBuilds.find((sb) => sb.id === 'saved-alex-studio');
+      if (alexSaved && typeof alexSaved.isPublic !== 'boolean') {
+        alexSaved.isPublic = true;
+        alexSaved.authorDisplayName = alexSaved.authorDisplayName || 'Alex R.';
+        alexSaved.notes =
+          alexSaved.notes ||
+          'Calibrated dual 27-inch BenQ 4K workflow + Wacom Cintiq 16 for brand and packaging sprints.';
+        alexSaved.cloneCount = typeof alexSaved.cloneCount === 'number' ? alexSaved.cloneCount : 19;
+        updatedCommunitySeeds = true;
+      }
+
+      if (repairedNumericSpecs || updatedCommunitySeeds) {
         saveDb(parsed);
       }
       cachedDb = parsed;

@@ -33,6 +33,7 @@ import {
   getPersonaSurfaceStyle,
   type PersonaIconKey,
 } from '../lib/personaProfiles';
+import { trackEcommerceEvent } from './ClientSeoAndAnalytics';
 
 function renderPersonaIcon(iconKey: PersonaIconKey, className = 'h-3.5 w-3.5') {
   switch (iconKey) {
@@ -58,6 +59,7 @@ function renderPersonaIcon(iconKey: PersonaIconKey, className = 'h-3.5 w-3.5') {
 interface HeroSectionProps {
   builds: CustomBuild[];
   heroProductsBySku: Record<string, Product>;
+  monthlyOrdersByBuild?: Record<string, number>;
   currencies: CurrencyConfig[];
   selectedCurrency: CurrencyCode;
   onLaunchBuild: (slug: string) => void;
@@ -123,6 +125,7 @@ function computeBuildSnapshot(
 export const HeroSection: React.FC<HeroSectionProps> = ({
   builds,
   heroProductsBySku,
+  monthlyOrdersByBuild = {},
   currencies,
   selectedCurrency,
   onLaunchBuild,
@@ -155,6 +158,15 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   const wrapSnapTimerRef = React.useRef<number | null>(null);
   const tablistRef = React.useRef<HTMLDivElement | null>(null);
   const tabButtonRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
+  const mountTimestampRef = React.useRef<number>(Date.now());
+  const firstInteractionMsRef = React.useRef<number | null>(null);
+
+  const recordFirstInteractionMs = React.useCallback((): number => {
+    if (firstInteractionMsRef.current === null) {
+      firstInteractionMsRef.current = Math.max(0, Date.now() - mountTimestampRef.current);
+    }
+    return firstInteractionMsRef.current;
+  }, []);
 
   const markActiveInteraction = React.useCallback(() => {
     setIsInteracting(true);
@@ -314,9 +326,10 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
 
   if (!activeBuild) return null;
 
-  const selectBuildByIndex = (rawIndex: number) => {
+  const selectBuildByIndex = (rawIndex: number, source: 'tab' | 'arrow' | 'swipe' = 'tab') => {
     if (builds.length === 0) return;
     markActiveInteraction();
+    const ttfi = recordFirstInteractionMs();
     if (builds.length === 1) {
       setDetailsOpenSlug(null);
       setSelectedSlug(builds[0].slug);
@@ -337,7 +350,14 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
     } else {
       setTrackIndex(targetIdx + 1);
     }
-    setSelectedSlug(builds[targetIdx].slug);
+    const targetBuild = builds[targetIdx];
+    setSelectedSlug(targetBuild.slug);
+    trackEcommerceEvent('hero_persona_interact', {
+      buildSlug: targetBuild.slug,
+      buildName: targetBuild.name,
+      source,
+      timeToFirstInteractionMs: ttfi,
+    });
   };
 
   const handleTouchStart = (e: React.TouchEvent) => {
@@ -387,9 +407,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
 
     if (wasHorizontal && Math.abs(diff) >= 28) {
       if (diff > 0) {
-        selectBuildByIndex(activeBuildIndex + 1);
+        selectBuildByIndex(activeBuildIndex + 1, 'swipe');
       } else {
-        selectBuildByIndex(activeBuildIndex - 1);
+        selectBuildByIndex(activeBuildIndex - 1, 'swipe');
       }
     }
   };
@@ -438,9 +458,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
       }}
       onKeyDown={(e) => {
         if (e.key === 'ArrowRight') {
-          selectBuildByIndex(activeBuildIndex + 1);
+          selectBuildByIndex(activeBuildIndex + 1, 'arrow');
         } else if (e.key === 'ArrowLeft') {
-          selectBuildByIndex(activeBuildIndex - 1);
+          selectBuildByIndex(activeBuildIndex - 1, 'arrow');
         }
       }}
     >
@@ -604,7 +624,16 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                       <button
                         type="button"
                         tabIndex={isCardVisible ? 0 : -1}
-                        onClick={() => onLaunchBuild(build.slug)}
+                        onClick={() => {
+                          const ttfi = recordFirstInteractionMs();
+                          trackEcommerceEvent('hero_configure_click', {
+                            buildSlug: build.slug,
+                            buildName: build.name,
+                            source: 'hero_cta',
+                            timeToFirstInteractionMs: ttfi,
+                          });
+                          onLaunchBuild(build.slug);
+                        }}
                         className="inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap px-5 text-xs font-semibold shadow-sm transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98] sm:h-11 sm:px-6 sm:text-sm"
                         style={{
                           backgroundColor: 'var(--brand-primary)',
@@ -692,7 +721,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => selectBuildByIndex(activeBuildIndex - 1)}
+                  onClick={() => selectBuildByIndex(activeBuildIndex - 1, 'arrow')}
                   className="inline-flex h-7 w-7 items-center justify-center rounded border border-white/10 text-slate-300 active:scale-95"
                   aria-label="Previous build"
                 >
@@ -700,7 +729,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => selectBuildByIndex(activeBuildIndex + 1)}
+                  onClick={() => selectBuildByIndex(activeBuildIndex + 1, 'arrow')}
                   className="inline-flex h-7 w-7 items-center justify-center rounded border border-white/10 text-slate-300 active:scale-95"
                   aria-label="Next build"
                 >
@@ -729,7 +758,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                   type="button"
                   role="tab"
                   aria-selected={isSelected}
-                  onClick={() => selectBuildByIndex(idx)}
+                  onClick={() => selectBuildByIndex(idx, 'tab')}
                   className={`group relative flex h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-left transition-colors sm:px-3.5 ${
                     isSelected
                       ? 'text-white'
@@ -794,7 +823,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => selectBuildByIndex(activeBuildIndex - 1)}
+              onClick={() => selectBuildByIndex(activeBuildIndex - 1, 'arrow')}
               className="inline-flex h-8 w-8 items-center justify-center text-slate-400 transition-colors hover:text-white active:scale-95"
               aria-label="Previous workstation build"
             >
@@ -802,7 +831,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => selectBuildByIndex(activeBuildIndex + 1)}
+              onClick={() => selectBuildByIndex(activeBuildIndex + 1, 'arrow')}
               className="inline-flex h-8 w-8 items-center justify-center text-slate-400 transition-colors hover:text-white active:scale-95"
               aria-label="Next workstation build"
             >
@@ -828,6 +857,11 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                       <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-accent)]">
                         <Sparkles className="h-3.5 w-3.5" />
                         <span>{inspectedPersona.popularityCue}</span>
+                        {(monthlyOrdersByBuild[inspectedBuild.slug] ?? 0) > 0 && (
+                          <span className="font-mono-num text-slate-300">
+                            · {monthlyOrdersByBuild[inspectedBuild.slug]} built this month
+                          </span>
+                        )}
                       </p>
                       <p className="mt-1.5 text-sm leading-relaxed text-slate-200">
                         {inspectedBuild.heroSubcopy}
@@ -848,7 +882,16 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                     <div className="flex shrink-0 items-center gap-3">
                       <button
                         type="button"
-                        onClick={() => onLaunchBuild(inspectedBuild.slug)}
+                        onClick={() => {
+                          const ttfi = recordFirstInteractionMs();
+                          trackEcommerceEvent('hero_configure_click', {
+                            buildSlug: inspectedBuild.slug,
+                            buildName: inspectedBuild.name,
+                            source: 'specs_inspector_cta',
+                            timeToFirstInteractionMs: ttfi,
+                          });
+                          onLaunchBuild(inspectedBuild.slug);
+                        }}
                         className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap px-4 text-xs font-semibold"
                         style={{
                           backgroundColor: 'var(--brand-primary)',

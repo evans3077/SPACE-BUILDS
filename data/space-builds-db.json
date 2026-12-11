@@ -3484,6 +3484,12 @@
           "included": true
         },
         {
+          "slotId": "design-slot-arm",
+          "sku": "SB-MON-007",
+          "qty": 1,
+          "included": true
+        },
+        {
           "slotId": "design-slot-tablet",
           "sku": "SB-PER-006",
           "qty": 1,
@@ -3498,7 +3504,205 @@
       ],
       "extraSkus": [],
       "shareToken": "alex-studio-01",
-      "updatedAt": "2026-12-10T12:30:49.049Z"
+      "updatedAt": "2026-12-11T09:11:25.102Z",
+      "isPublic": true,
+      "authorDisplayName": "Alex R.",
+      "notes": "Calibrated dual 27-inch BenQ 4K workflow + Wacom Cintiq 16 for brand and packaging sprints.",
+      "cloneCount": 19
+    },
+    {
+      "id": "saved-comm-dev",
+      "buildSlug": "developers-dream",
+      "customName": "Marcus Dual-4K TS4 Engineering Rig",
+      "items": [
+        {
+          "slotId": "dev-slot-laptop",
+          "sku": "SB-SYS-002",
+          "qty": 1,
+          "included": true
+        },
+        {
+          "slotId": "dev-slot-monitor",
+          "sku": "SB-MON-005",
+          "qty": 2,
+          "included": true
+        },
+        {
+          "slotId": "dev-slot-arm",
+          "sku": "SB-MON-007",
+          "qty": 2,
+          "included": true
+        },
+        {
+          "slotId": "dev-slot-dock",
+          "sku": "SB-CON-001",
+          "qty": 1,
+          "included": true
+        },
+        {
+          "slotId": "dev-slot-keyboard",
+          "sku": "SB-PER-001",
+          "qty": 1,
+          "included": true
+        },
+        {
+          "slotId": "dev-slot-mouse",
+          "sku": "SB-PER-002",
+          "qty": 1,
+          "included": true
+        }
+      ],
+      "extraSkus": [],
+      "shareToken": "comm-dev-rig-01",
+      "isPublic": true,
+      "authorDisplayName": "Marcus T.",
+      "notes": "ThinkPad P16 64GB + dual 27-inch Dell 4K monitors on Ergotron arms over single-cable TS4 dock.",
+      "cloneCount": 43,
+      "updatedAt": "2026-12-11T09:05:24.773Z"
+    },
+    {
+      "id": "saved-comm-ai",
+      "buildSlug": "ai-workforce",
+      "customName": "Maya Dual-4090 Local 70B Lab",
+      "items": [
+        {
+          "slotId": "ai-slot-core",
+          "sku": "SB-SYS-001",
+          "qty": 1,
+          "included": true
+        },
+        {
+          "slotId": "ai-slot-gpu",
+          "sku": "SB-GPU-001",
+          "qty": 2,
+          "included": true
+        },
+        {
+          "slotId": "ai-slot-storage",
+          "sku": "SB-STR-001",
+          "qty": 2,
+          "included": true
+        },
+        {
+          "slotId": "ai-slot-ram",
+          "sku": "SB-RAM-001",
+          "qty": 1,
+          "included": true
+        },
+        {
+          "slotId": "ai-slot-monitor",
+          "sku": "SB-MON-005",
+          "qty": 1,
+          "included": true
+        },
+        {
+          "slotId": "ai-slot-ups",
+          "sku": "SB-PWR-001",
+          "qty": 1,
+          "included": true
+        }
+      ],
+      "extraSkus": [],
+      "shareToken": "comm-ai-lab-01",
+      "isPublic": true,
+      "authorDisplayName": "Dr. Maya K.",
+      "notes": "Dual RTX 4090 compute + 8TB NVMe RAID and 1500VA pure sine UPS for local inference and LoRA runs.",
+      "cloneCount": 34,
+      "updatedAt": "2026-12-11T09:05:24.773Z"
+    },
+    {
+      "id": "saved-comm-gamer",
+      "buildSlug": "gamer-setup",
+      "customName": "Kofi 240Hz OLED Rapid-Trigger Rig",
+      "items": [
+        {
+          "slotId": "gamer-slot-system",
+          "sku": "SB-SYS-004",
+          "qty": 1,
+          "included": true
+        },
+        {
+          "slotId": "gamer-slot-monitor",
+          "sku": "SB-MON-001",
+          "qty": 1,
+          "included": true
+        },
+        {
+          "slotId": "gamer-slot-keyboard",
+          "sku": "SB-PER-003",
+          "qty": 1,
+          "included": true
+        },
+        {
+          "slotId": "gamer-slot-mouse",
+          "sku": "SB-PER-004",
+          "qty": 1,
+          "included": true
+        },
+        {
+          "slotId": "gamer-slot-headset",
+          "sku": "SB-AUD-003",
+          "qty": 1,
+          "included": true
+        }
+      ],
+      "extraSkus": [],
+      "shareToken": "comm-gamer-oled-01",
+      "isPublic": true,
+      "authorDisplayName": "Kofi D.",
+      "notes": "RTX 4080 Super + LG 240Hz OLED + Wooting 60HE+ 8000Hz rapid-trigger competitive stack.",
+      "cloneCount": 27,
+      "updatedAt": "2026-12-11T09:05:24.773Z"
+    },
+    {
+      "id": "saved-comm-creator",
+      "buildSlug": "content-creator",
+      "customName": "Sora M4 Pro 4K Podcast & Edit Desk",
+      "items": [
+        {
+          "slotId": "creator-slot-system",
+          "sku": "SB-SYS-007",
+          "qty": 1,
+          "included": true
+        },
+        {
+          "slotId": "creator-slot-monitor",
+          "sku": "SB-MON-003",
+          "qty": 1,
+          "included": true
+        },
+        {
+          "slotId": "creator-slot-webcam",
+          "sku": "SB-AUD-001",
+          "qty": 1,
+          "included": true
+        },
+        {
+          "slotId": "creator-slot-mic",
+          "sku": "SB-AUD-002",
+          "qty": 1,
+          "included": true
+        },
+        {
+          "slotId": "creator-slot-light",
+          "sku": "SB-AUD-004",
+          "qty": 1,
+          "included": true
+        },
+        {
+          "slotId": "creator-slot-storage",
+          "sku": "SB-STR-001",
+          "qty": 1,
+          "included": true
+        }
+      ],
+      "extraSkus": [],
+      "shareToken": "comm-creator-desk-01",
+      "isPublic": true,
+      "authorDisplayName": "Sora L.",
+      "notes": "MacBook Pro M4 Pro 36GB portable 4K editing studio with Shure MV7+ mic and CRI 96+ LED key light.",
+      "cloneCount": 22,
+      "updatedAt": "2026-12-11T09:05:24.773Z"
     }
   ],
   "orders": [

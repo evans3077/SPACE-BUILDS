@@ -51,7 +51,7 @@ import {
   STOREFRONT_TRUST_STANDARD,
   type PersonaIconKey,
 } from '../lib/personaProfiles';
-import { trackEcommerceEvent } from './ClientSeoAndAnalytics';
+import { getViewportBucket, trackEcommerceEvent } from './ClientSeoAndAnalytics';
 import { HardwareVisual } from './HardwareVisual';
 
 function renderConfiguratorPersonaIcon(iconKey: PersonaIconKey, className = 'h-3.5 w-3.5') {
@@ -91,6 +91,8 @@ interface BuildConfiguratorViewProps {
   onSelectBuildSlug?: (slug: string) => void;
   onOpenPolicy?: (slug: string) => void;
   onOpenAccount?: () => void;
+  onOpenCommunity?: (buildSlug?: string) => void;
+  onSavedBuildCreated?: (saved: SavedBuild) => void;
   customerToken: string | null;
   initialResumeBuild?: SavedBuild | null;
   preselectedSku?: string;
@@ -135,6 +137,8 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
   onSelectBuildSlug,
   onOpenPolicy,
   onOpenAccount,
+  onOpenCommunity,
+  onSavedBuildCreated,
   customerToken,
   initialResumeBuild,
   preselectedSku,
@@ -143,6 +147,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
   onOpenProduct,
 }) => {
   const [build, setBuild] = React.useState<CustomBuild | null>(null);
+  const [monthlyOrderCount, setMonthlyOrderCount] = React.useState<number>(0);
   const [swapPools, setSwapPools] = React.useState<Record<string, Product[]>>({});
   const [extraCandidates, setExtraCandidates] = React.useState<Product[]>([]);
   const [slotStates, setSlotStates] = React.useState<WorkingBuildSlotState[]>([]);
@@ -153,10 +158,15 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
   const [swapDrawerSlot, setSwapDrawerSlot] = React.useState<BuildSlot | null>(null);
   const [swapDrawerClosing, setSwapDrawerClosing] = React.useState(false);
   const [extrasPanelOpen, setExtrasPanelOpen] = React.useState(false);
+  const [savePanelOpen, setSavePanelOpen] = React.useState(false);
+  const [publishToCommunity, setPublishToCommunity] = React.useState(false);
+  const [buildNotes, setBuildNotes] = React.useState('');
+  const [savingBuild, setSavingBuild] = React.useState(false);
   const [openFaqIdx, setOpenFaqIdx] = React.useState<number | null>(0);
   const [expandedNoteSlots, setExpandedNoteSlots] = React.useState<Record<string, boolean>>({});
   const [swapError, setSwapError] = React.useState('');
   const [saveMessage, setSaveMessage] = React.useState('');
+  const [savedWasPublic, setSavedWasPublic] = React.useState(false);
   const [preloadedNotice, setPreloadedNotice] = React.useState('');
   const [shareUrl, setShareUrl] = React.useState('');
   const [copiedShare, setCopiedShare] = React.useState(false);
@@ -165,6 +175,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState('');
   const prevAppliedTierRef = React.useRef<number | null>(null);
+  const milestonesLoggedRef = React.useRef<Set<number>>(new Set());
   const draftHydratedRef = React.useRef(false);
 
   // Fetch build details from server & restore draft / preselected catalog SKU
@@ -172,9 +183,12 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
     let active = true;
     draftHydratedRef.current = false;
     prevAppliedTierRef.current = null;
+    milestonesLoggedRef.current = new Set();
     setLoading(true);
     setLoadError('');
     setSaveMessage('');
+    setSavedWasPublic(false);
+    setSavePanelOpen(false);
     setPreloadedNotice('');
     setShareUrl('');
 
@@ -183,10 +197,12 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
       slotDefaults: Record<string, Product | undefined>;
       swapPools: Record<string, Product[]>;
       extraCandidates: Product[];
+      monthlyOrderCount?: number;
     }>(`/api/builds/${encodeURIComponent(slug)}`)
       .then((res) => {
         if (!active) return;
         setBuild(res.build);
+        setMonthlyOrderCount(typeof res.monthlyOrderCount === 'number' ? res.monthlyOrderCount : 0);
         setSlotDefaultsMap(res.slotDefaults);
         setSwapPools(res.swapPools);
         setExtraCandidates(res.extraCandidates);
@@ -332,11 +348,26 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
       .then((res) => {
         if (!active) return;
         setLiveQuote(res);
-        const tierPct = res.buildResults[0]?.appliedTierPercent ?? 0;
+        const bResult = res.buildResults[0];
+        const tierPct = bResult?.appliedTierPercent ?? 0;
+        const effectiveCompletion = bResult?.tierCompletionPercent ?? bResult?.completionPercent ?? 0;
         if (prevAppliedTierRef.current !== null && tierPct > prevAppliedTierRef.current) {
           setLiveAnnouncement(`Build tier updated: ${tierPct}% bundle discount unlocked.`);
         }
         prevAppliedTierRef.current = tierPct;
+
+        for (const threshold of [80, 100]) {
+          if (effectiveCompletion >= threshold && !milestonesLoggedRef.current.has(threshold)) {
+            milestonesLoggedRef.current.add(threshold);
+            trackEcommerceEvent('configurator_milestone_reached', {
+              buildSlug: build.slug,
+              milestonePercent: threshold,
+              tierCompletionPercent: effectiveCompletion,
+              appliedTierPercent: tierPct,
+              viewportBucket: getViewportBucket(),
+            });
+          }
+        }
       })
       .catch(() => {
         // Ignore transient quote failure
@@ -456,8 +487,10 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
     );
   };
 
-  const handleSaveBuild = async () => {
-    if (!build) return;
+  const handleSaveBuild = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!build || savingBuild) return;
+    setSavingBuild(true);
     setSaveMessage('');
     try {
       const res = await apiRequest<{ savedBuild: SavedBuild }>('/api/builds/save', {
@@ -468,17 +501,26 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
           customName: customName.trim() || build.name,
           items: slotStates,
           extraSkus: extraItems,
+          isPublic: publishToCommunity,
+          notes: buildNotes.trim() || undefined,
         },
       });
       const url = `${window.location.origin}/builds/${build.slug}?saved=${res.savedBuild.shareToken}`;
       setShareUrl(url);
+      setSavedWasPublic(Boolean(res.savedBuild.isPublic));
+      setSavePanelOpen(false);
+      onSavedBuildCreated?.(res.savedBuild);
       setSaveMessage(
-        customerToken
-          ? `Saved "${res.savedBuild.customName}" to your account.`
-          : `Snapshot saved! Copy your share link below or sign in to keep it in your portal.`
+        res.savedBuild.isPublic
+          ? `Published "${res.savedBuild.customName}" to the Community Gallery.`
+          : customerToken
+            ? `Saved "${res.savedBuild.customName}" to your account.`
+            : `Snapshot saved! Copy your share link below or sign in to keep it in your portal.`
       );
     } catch (err) {
       setSaveMessage((err as Error).message);
+    } finally {
+      setSavingBuild(false);
     }
   };
 
@@ -572,7 +614,9 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
             {build.name} Configurator
           </h1>
           <p className="text-xs text-[var(--text-secondary)]">
-            {build.personaTag} · Strict Same-Category Swap Protection · Multi-Unit Stacking
+            {build.personaTag}
+            {monthlyOrderCount > 0 ? ` · ${monthlyOrderCount} ordered this month` : ''}
+            {' '}· Strict Same-Category Swap Protection · Multi-Unit Stacking
           </p>
         </div>
 
@@ -599,7 +643,8 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
           </button>
           <button
             type="button"
-            onClick={handleSaveBuild}
+            onClick={() => setSavePanelOpen((prev) => !prev)}
+            aria-expanded={savePanelOpen}
             className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap border px-3.5 text-xs font-semibold transition-colors"
             style={{
               borderRadius: 'var(--radius-button)',
@@ -617,6 +662,64 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
           </button>
         </div>
       </div>
+
+      {savePanelOpen && (
+        <form
+          onSubmit={handleSaveBuild}
+          className="sb-panel-reveal mt-4 flex flex-col justify-between gap-3 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:flex-row sm:items-end"
+          style={{ borderRadius: 'var(--radius-card)' }}
+        >
+          <div className="flex-1 space-y-2.5">
+            <div>
+              <label htmlFor="save-build-notes" className="block text-xs font-semibold text-[var(--text-primary)]">
+                Setup Notes (Optional)
+              </label>
+              <input
+                id="save-build-notes"
+                type="text"
+                maxLength={220}
+                value={buildNotes}
+                onChange={(e) => setBuildNotes(e.target.value)}
+                placeholder="e.g. Dual 27-inch workflow for Docker, Figma & light video edits"
+                className="mt-1 h-9 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-xs text-[var(--text-primary)]"
+                style={{ borderRadius: 'var(--radius-button)' }}
+              />
+            </div>
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-[var(--text-primary)]">
+              <input
+                type="checkbox"
+                checked={publishToCommunity}
+                onChange={(e) => setPublishToCommunity(e.target.checked)}
+                className="h-4 w-4 accent-[var(--brand-primary)]"
+              />
+              <span>Publish to public Community Builds Gallery (displays first name &amp; stack specs)</span>
+            </label>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSavePanelOpen(false)}
+              className="inline-flex h-9 items-center border border-[var(--border-hairline)] px-3 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              style={{ borderRadius: 'var(--radius-button)' }}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={savingBuild}
+              className="inline-flex h-9 items-center gap-1.5 px-4 text-xs font-semibold"
+              style={{
+                backgroundColor: 'var(--brand-primary)',
+                color: 'var(--on-primary)',
+                borderRadius: 'var(--radius-button)',
+              }}
+            >
+              <Bookmark className="h-3.5 w-3.5" />
+              <span>{savingBuild ? 'Saving...' : publishToCommunity ? 'Save & Publish' : 'Save Snapshot'}</span>
+            </button>
+          </div>
+        </form>
+      )}
 
       {preloadedNotice && (
         <div
@@ -660,6 +763,16 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
               >
                 {copiedShare ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
                 {copiedShare ? 'Copied Link' : 'Copy Share Link'}
+              </button>
+            )}
+            {savedWasPublic && onOpenCommunity && (
+              <button
+                type="button"
+                onClick={() => onOpenCommunity(build.slug)}
+                className="inline-flex h-8 items-center gap-1 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 font-semibold text-[var(--brand-primary)] hover:border-[var(--brand-primary)]"
+                style={{ borderRadius: 'var(--radius-button)' }}
+              >
+                View in Community
               </button>
             )}
             {onOpenAccount && (

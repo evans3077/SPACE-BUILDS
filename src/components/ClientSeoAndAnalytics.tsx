@@ -6,7 +6,26 @@ export type EcommerceEventName =
   | 'customize_build'
   | 'add_to_cart'
   | 'begin_checkout'
-  | 'purchase';
+  | 'purchase'
+  | 'hero_persona_interact'
+  | 'hero_configure_click'
+  | 'configurator_milestone_reached'
+  | 'community_build_clone'
+  | 'pdp_update_saved_build';
+
+export type ViewportBucket = 'mobile' | 'tablet' | 'desktop';
+
+export function getViewportBucket(width?: number): ViewportBucket {
+  const w =
+    typeof width === 'number'
+      ? width
+      : typeof window !== 'undefined'
+        ? window.innerWidth
+        : 1280;
+  if (w < 640) return 'mobile';
+  if (w < 1024) return 'tablet';
+  return 'desktop';
+}
 
 interface PixelRegistry {
   ga4?: string;
@@ -15,12 +34,26 @@ interface PixelRegistry {
   googleAds?: string;
 }
 
+const STANDARD_FB_EVENTS: Partial<Record<EcommerceEventName, string>> = {
+  view_item: 'ViewContent',
+  customize_build: 'CustomizeProduct',
+  add_to_cart: 'AddToCart',
+  begin_checkout: 'InitiateCheckout',
+  purchase: 'Purchase',
+};
+
 export function trackEcommerceEvent(
   eventName: EcommerceEventName,
   payload: Record<string, unknown>
 ): void {
   if (typeof window === 'undefined') return;
   const win = window as unknown as Record<string, unknown>;
+
+  // Always record structured e-commerce & funnel milestones into dataLayer
+  const dataLayer = (win.dataLayer as Array<Record<string, unknown>>) || [];
+  dataLayer.push({ event: eventName, ...payload, timestamp: Date.now() });
+  win.dataLayer = dataLayer;
+
   const pixels = win.__SPACE_BUILDS_PIXELS__ as PixelRegistry | undefined;
   const hasAnyPixel = Boolean(
     pixels?.ga4 || pixels?.metaPixel || pixels?.tiktokPixel || pixels?.googleAds
@@ -35,18 +68,13 @@ export function trackEcommerceEvent(
     );
   }
   if (typeof win.fbq === 'function') {
-    const fbMap: Record<EcommerceEventName, string> = {
-      view_item: 'ViewContent',
-      customize_build: 'CustomizeProduct',
-      add_to_cart: 'AddToCart',
-      begin_checkout: 'InitiateCheckout',
-      purchase: 'Purchase',
-    };
-    (win.fbq as (cmd: string, ev: string, data: Record<string, unknown>) => void)(
-      'track',
-      fbMap[eventName],
-      payload
-    );
+    const fbq = win.fbq as (cmd: string, ev: string, data: Record<string, unknown>) => void;
+    const standardFbEvent = STANDARD_FB_EVENTS[eventName];
+    if (standardFbEvent) {
+      fbq('track', standardFbEvent, payload);
+    } else {
+      fbq('trackCustom', eventName, payload);
+    }
   }
   if (
     typeof (win.ttq as { track?: (ev: string, data: Record<string, unknown>) => void })?.track ===
@@ -57,10 +85,6 @@ export function trackEcommerceEvent(
       payload
     );
   }
-
-  const dataLayer = (win.dataLayer as Array<Record<string, unknown>>) || [];
-  dataLayer.push({ event: eventName, ...payload, timestamp: Date.now() });
-  win.dataLayer = dataLayer;
 }
 
 interface ClientSeoAndAnalyticsProps {

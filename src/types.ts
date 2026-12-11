@@ -200,7 +200,39 @@ export interface SavedBuild {
   items: SavedBuildItem[];
   extraSkus: Array<{ sku: string; qty: number }>;
   shareToken: string;
+  isPublic?: boolean;
+  authorDisplayName?: string;
+  notes?: string;
+  cloneCount?: number;
   updatedAt: string;
+}
+
+export interface CommunityBuildSummary {
+  id: string;
+  buildSlug: string;
+  buildName: string;
+  customName: string;
+  authorDisplayName: string;
+  notes?: string;
+  shareToken: string;
+  cloneCount: number;
+  updatedAt: string;
+  itemCount: number;
+  appliedTierPercent: number;
+  appliedTierLabel: string;
+  netTotalDisplay: number;
+  storefrontSavingsDisplay: number;
+  buildTierDiscountDisplay: number;
+  currencyCode: CurrencyCode;
+  slotsPreview: Array<{
+    slotId: string;
+    roleLabel: string;
+    sku: string;
+    productName: string;
+    brand: string;
+    qty: number;
+    imageUrl?: string;
+  }>;
 }
 
 export interface OrderTrackingEvent {
@@ -224,6 +256,7 @@ export interface Order {
   grandTotalDisplay: number;
   status: 'Confirmed' | 'Processing' | 'Shipped' | 'Delivered' | 'Cancelled';
   referralCodeUsed?: string;
+  buildSlugs?: string[];
   itemsSummary: Array<{ sku: string; name: string; qty: number; buildName?: string; unitDisplay: number }>;
   trackingEvents: OrderTrackingEvent[];
   createdAt: string;

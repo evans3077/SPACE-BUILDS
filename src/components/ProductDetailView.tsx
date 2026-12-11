@@ -13,7 +13,7 @@ import {
   SlidersHorizontal,
   Truck,
 } from 'lucide-react';
-import type { CurrencyConfig, CustomBuild, Product } from '../types';
+import type { CurrencyConfig, CustomBuild, Product, SavedBuild } from '../types';
 import { apiRequest } from '../lib/api';
 import { resolveProductBuilds } from '../lib/buildBridge';
 import { formatMoney, getDisplayProductPrices } from '../lib/currency';
@@ -26,6 +26,10 @@ interface ProductDetailViewProps {
   slug: string;
   allBuilds?: CustomBuild[];
   currency: CurrencyConfig;
+  customerToken?: string | null;
+  customerSavedBuilds?: SavedBuild[];
+  onSavedBuildUpdated?: (savedBuild: SavedBuild) => void;
+  onResumeSavedBuild?: (savedBuild: SavedBuild) => void;
   onBackToShop: () => void;
   onOpenProduct: (slug: string) => void;
   onAddStandaloneItem: (product: Product) => void;
@@ -39,6 +43,10 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   slug,
   allBuilds = [],
   currency,
+  customerToken = null,
+  customerSavedBuilds = [],
+  onSavedBuildUpdated,
+  onResumeSavedBuild,
   onBackToShop,
   onOpenProduct,
   onAddStandaloneItem,
@@ -52,6 +60,11 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   const [openSpecGroups, setOpenSpecGroups] = React.useState<Record<string, boolean>>({});
   const [copiedSpecs, setCopiedSpecs] = React.useState(false);
   const [selectedBuildSlug, setSelectedBuildSlug] = React.useState('');
+  const [selectedSavedIdByBuild, setSelectedSavedIdByBuild] = React.useState<Record<string, string>>({});
+  const [savedUpdateStatus, setSavedUpdateStatus] = React.useState<
+    Record<string, { message: string; isError?: boolean; updatedBuild?: SavedBuild }>
+  >({});
+  const [updatingSavedBuildSlug, setUpdatingSavedBuildSlug] = React.useState<string | null>(null);
   const [openFaqIdx, setOpenFaqIdx] = React.useState<number | null>(0);
   const [error, setError] = React.useState('');
   const specsSectionRef = React.useRef<HTMLElement | null>(null);
@@ -413,6 +426,60 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   : match.matchType === 'compatible_swap' && match.matchedSlot
                     ? `Compatible swap · ${match.matchedSlot.roleLabel}`
                     : 'Compatible companion add-on';
+              const matchingSavedBuilds = customerToken
+                ? customerSavedBuilds.filter((sb) => sb.buildSlug === match.build.slug)
+                : [];
+              const targetSavedId =
+                selectedSavedIdByBuild[match.build.slug] || matchingSavedBuilds[0]?.id || '';
+              const targetSaved = matchingSavedBuilds.find((sb) => sb.id === targetSavedId);
+              const cardFeedback = savedUpdateStatus[match.build.slug];
+
+              const handleUpdateSavedBuild = async () => {
+                if (!customerToken || !targetSaved || !product) return;
+                setUpdatingSavedBuildSlug(match.build.slug);
+                setSavedUpdateStatus((prev) => {
+                  const next = { ...prev };
+                  delete next[match.build.slug];
+                  return next;
+                });
+                try {
+                  const res = await apiRequest<{
+                    savedBuild: SavedBuild;
+                    appliedAction?: string;
+                    targetSlotLabel?: string;
+                  }>(`/api/account/builds/${encodeURIComponent(targetSaved.id)}`, {
+                    method: 'PATCH',
+                    token: customerToken,
+                    body: { addProductSku: product.sku },
+                  });
+                  onSavedBuildUpdated?.(res.savedBuild);
+                  trackEcommerceEvent('pdp_update_saved_build', {
+                    savedBuildId: res.savedBuild.id,
+                    buildSlug: match.build.slug,
+                    sku: product.sku,
+                    appliedAction: res.appliedAction,
+                  });
+                  setSavedUpdateStatus((prev) => ({
+                    ...prev,
+                    [match.build.slug]: {
+                      message: `Updated "${res.savedBuild.customName}" (${
+                        res.targetSlotLabel || 'compatible slot'
+                      }).`,
+                      updatedBuild: res.savedBuild,
+                    },
+                  }));
+                } catch (err) {
+                  setSavedUpdateStatus((prev) => ({
+                    ...prev,
+                    [match.build.slug]: {
+                      message: (err as Error).message,
+                      isError: true,
+                    },
+                  }));
+                } finally {
+                  setUpdatingSavedBuildSlug(null);
+                }
+              };
 
               return (
                 <article
@@ -444,19 +511,82 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                     </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onLoadProductIntoBuild
-                        ? onLoadProductIntoBuild(match.build.slug, product.sku)
-                        : onLaunchBuildByName(match.build.name)
-                    }
-                    className="mt-4 inline-flex h-10 w-full items-center justify-center gap-2 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-4 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)]"
-                    style={{ borderRadius: 'var(--radius-button)' }}
-                  >
-                    <span>Load into {match.build.name}</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </button>
+                  <div className="mt-4 space-y-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onLoadProductIntoBuild
+                          ? onLoadProductIntoBuild(match.build.slug, product.sku)
+                          : onLaunchBuildByName(match.build.name)
+                      }
+                      className="inline-flex h-10 w-full items-center justify-center gap-2 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-4 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)]"
+                      style={{ borderRadius: 'var(--radius-button)' }}
+                    >
+                      <span>Load into {match.build.name}</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+
+                    {targetSaved && (
+                      <div className="space-y-1.5 border-t border-[var(--border-hairline)] pt-2">
+                        {matchingSavedBuilds.length > 1 && (
+                          <select
+                            aria-label={`Select saved ${match.build.name} build`}
+                            value={targetSaved.id}
+                            onChange={(e) =>
+                              setSelectedSavedIdByBuild((prev) => ({
+                                ...prev,
+                                [match.build.slug]: e.target.value,
+                              }))
+                            }
+                            className="h-8 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 text-xs text-[var(--text-primary)]"
+                            style={{ borderRadius: 'var(--radius-button)' }}
+                          >
+                            {matchingSavedBuilds.map((sb) => (
+                              <option key={sb.id} value={sb.id}>
+                                {sb.customName}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        <button
+                          type="button"
+                          disabled={updatingSavedBuildSlug === match.build.slug}
+                          onClick={handleUpdateSavedBuild}
+                          className="inline-flex h-9 w-full items-center justify-center gap-1.5 border border-[var(--brand-primary)]/40 bg-[var(--surface-tint)] px-3 text-xs font-semibold text-[var(--brand-primary)] transition-colors hover:border-[var(--brand-primary)]"
+                          style={{ borderRadius: 'var(--radius-button)' }}
+                        >
+                          <span>
+                            {updatingSavedBuildSlug === match.build.slug
+                              ? 'Updating Saved Build...'
+                              : `Update Saved: ${targetSaved.customName}`}
+                          </span>
+                        </button>
+                      </div>
+                    )}
+
+                    {cardFeedback && (
+                      <div
+                        className={`flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 text-[11px] font-medium ${
+                          cardFeedback.isError
+                            ? 'bg-red-500/10 text-red-600'
+                            : 'bg-emerald-500/10 text-emerald-700'
+                        }`}
+                        style={{ borderRadius: 'var(--radius-button)' }}
+                        role="status"
+                      >
+                        <span>{cardFeedback.message}</span>
+                        {cardFeedback.updatedBuild && onResumeSavedBuild && (
+                          <button
+                            type="button"
+                            onClick={() => onResumeSavedBuild(cardFeedback.updatedBuild!)}
+                            className="font-bold underline underline-offset-2"
+                          >
+                            Resume
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </article>
               );
             })}

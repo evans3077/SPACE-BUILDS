@@ -123,6 +123,18 @@ export const ConditionalFooter: React.FC<ConditionalFooterProps> = ({
               </li>
               <li>
                 <a
+                  href="/community"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate('/community');
+                  }}
+                  className="transition-colors hover:text-[var(--text-primary)]"
+                >
+                  Community Builds Gallery
+                </a>
+              </li>
+              <li>
+                <a
                   href="/track"
                   onClick={(e) => {
                     e.preventDefault();

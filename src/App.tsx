@@ -17,6 +17,7 @@ import { BuildConfiguratorView } from './components/BuildConfiguratorView';
 import { CartDrawer } from './components/CartDrawer';
 import { CatalogView } from './components/CatalogView';
 import { ClientSeoAndAnalytics, trackEcommerceEvent } from './components/ClientSeoAndAnalytics';
+import { CommunityGalleryView } from './components/CommunityGalleryView';
 import { ConditionalFooter } from './components/ConditionalFooter';
 import { CustomerPortalView, type CustomerAuthMode } from './components/CustomerPortalView';
 import { HeroSection } from './components/HeroSection';
@@ -32,6 +33,7 @@ interface HomePayload {
   featuredDeals: Product[];
   featuredProducts: Product[];
   heroProductsBySku: Record<string, Product>;
+  monthlyOrdersByBuild?: Record<string, number>;
 }
 
 function getLocationKey(): string {
@@ -47,6 +49,7 @@ export const App: React.FC = () => {
   // Memory-held auth tokens (never localStorage)
   const [customerToken, setCustomerToken] = React.useState<string | null>(null);
   const [customer, setCustomer] = React.useState<PublicCustomer | null>(null);
+  const [customerSavedBuilds, setCustomerSavedBuilds] = React.useState<SavedBuild[]>([]);
   const [adminToken, setAdminToken] = React.useState<string | null>(null);
 
   // Shopping bag state
@@ -60,6 +63,26 @@ export const App: React.FC = () => {
   const [trackOrderParam, setTrackOrderParam] = React.useState<string>('SB-2026-1042');
   const [loadedProduct, setLoadedProduct] = React.useState<Product | null>(null);
   const [loadError, setLoadError] = React.useState<string>('');
+
+  const upsertCustomerSavedBuild = React.useCallback((saved: SavedBuild) => {
+    setCustomerSavedBuilds((prev) => {
+      const idx = prev.findIndex((b) => b.id === saved.id);
+      if (idx === -1) return [saved, ...prev];
+      const next = prev.slice();
+      next[idx] = saved;
+      return next;
+    });
+  }, []);
+
+  React.useEffect(() => {
+    if (!customerToken) {
+      setCustomerSavedBuilds([]);
+      return;
+    }
+    apiRequest<{ savedBuilds: SavedBuild[] }>('/api/account/me', { token: customerToken })
+      .then((res) => setCustomerSavedBuilds(res.savedBuilds || []))
+      .catch(() => {});
+  }, [customerToken]);
 
   const fetchBootstrapAndHome = React.useCallback(async () => {
     setLoadError('');
@@ -257,6 +280,9 @@ export const App: React.FC = () => {
     }
   } else if (currentPath === '/shop') {
     pageTitle = `Shop Hardware Catalog | ${bootstrap.storeProfile.storeName}`;
+  } else if (currentPath === '/community') {
+    pageTitle = `Community Custom Builds Gallery | ${bootstrap.storeProfile.storeName}`;
+    pageDescription = `Browse customer workstation, developer, creator, and gaming rigs on ${bootstrap.storeProfile.storeName} and clone any stack in one click.`;
   } else if (policyMatch) {
     const doc = bootstrap.legalDocs.find((d) => d.slug === policyMatch[1]);
     if (doc) {
@@ -304,6 +330,14 @@ export const App: React.FC = () => {
             }}
             onOpenPolicy={(policySlug) => navigate(`/policies/${policySlug}`)}
             onOpenAccount={() => navigate('/account')}
+            onOpenCommunity={(bSlug) =>
+              navigate(bSlug ? `/community?build=${encodeURIComponent(bSlug)}` : '/community')
+            }
+            onSavedBuildCreated={(saved) => {
+              if (customerToken && saved.customerId) {
+                upsertCustomerSavedBuild(saved);
+              }
+            }}
             customerToken={customerToken}
             initialResumeBuild={resumeBuild}
             preselectedSku={initialPreselectedSku}
@@ -316,6 +350,13 @@ export const App: React.FC = () => {
             slug={productMatch[1]}
             allBuilds={allBuilds}
             currency={activeCurrency}
+            customerToken={customerToken}
+            customerSavedBuilds={customerSavedBuilds}
+            onSavedBuildUpdated={upsertCustomerSavedBuild}
+            onResumeSavedBuild={(sb) => {
+              setResumeBuild(sb);
+              navigate(`/builds/${sb.buildSlug}`);
+            }}
             onBackToShop={() => navigate('/shop')}
             onOpenProduct={(slug) => navigate(`/products/${slug}`)}
             onAddStandaloneItem={handleAddStandaloneItem}
@@ -329,6 +370,20 @@ export const App: React.FC = () => {
           />
         ) : policyMatch ? (
           <PolicyView slug={policyMatch[1]} onBackHome={() => navigate('/')} />
+        ) : currentPath === '/community' ? (
+          <CommunityGalleryView
+            allBuilds={allBuilds}
+            currency={activeCurrency}
+            initialBuildSlug={initialBuildName}
+            onCloneBuild={(cloned) => {
+              setResumeBuild(cloned);
+              navigate(`/builds/${cloned.buildSlug}?saved=${encodeURIComponent(cloned.shareToken)}`);
+            }}
+            onLaunchBuildSlug={(buildSlug) => {
+              setResumeBuild(null);
+              navigate(`/builds/${buildSlug}`);
+            }}
+          />
         ) : currentPath === '/track' ? (
           <OrderTrackView currencies={bootstrap.currencies} initialOrderNumber={trackOrderParam} />
         ) : isAccountOrAuthRoute ? (
@@ -345,6 +400,7 @@ export const App: React.FC = () => {
             onLogout={() => {
               setCustomerToken(null);
               setCustomer(null);
+              setCustomerSavedBuilds([]);
             }}
             onResumeSavedBuild={(sb) => {
               setResumeBuild(sb);
@@ -355,6 +411,8 @@ export const App: React.FC = () => {
               navigate('/track');
             }}
             onBrowseBuilds={() => navigate('/')}
+            onOpenCommunity={() => navigate('/community')}
+            onSavedBuildsChanged={setCustomerSavedBuilds}
           />
         ) : currentPath === '/admin' ? (
           <AdminDashboardView
@@ -383,6 +441,7 @@ export const App: React.FC = () => {
             <HeroSection
               builds={homeData.primaryHeroBuilds}
               heroProductsBySku={homeData.heroProductsBySku || {}}
+              monthlyOrdersByBuild={homeData.monthlyOrdersByBuild || {}}
               currencies={bootstrap.currencies}
               selectedCurrency={selectedCurrency}
               onLaunchBuild={(slug) => {
@@ -439,6 +498,7 @@ export const App: React.FC = () => {
         onClearCartAfterOrder={() => {
           setStandaloneItems([]);
           setBuildGroups([]);
+          fetchBootstrapAndHome().catch(() => {});
         }}
         onViewOrderTracking={(num) => {
           setTrackOrderParam(num);

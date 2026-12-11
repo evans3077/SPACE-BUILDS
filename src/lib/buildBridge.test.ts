@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { CustomBuild, Product } from '../types';
-import { applyProductToBuildDraft, resolveProductBuilds } from './buildBridge';
+import {
+  applyProductToBuildDraft,
+  applyProductToSavedBuild,
+  resolveProductBuilds,
+} from './buildBridge';
+import { computeMonthlyBuildCounts, formatAuthorDisplayName } from '../../server/community';
 
 const makeProduct = (overrides: Partial<Product>): Product => ({
   id: 'prod-1',
@@ -178,4 +183,100 @@ test('applyProductToBuildDraft adds non-slot listed gear to extraItems once with
   });
 
   assert.equal(second.nextExtraItems.length, 1);
+});
+
+test('applyProductToSavedBuild enforces strict category lock and fills compatible slot cleanly', () => {
+  const baseSaved = {
+    id: 'saved-1',
+    buildSlug: 'ai-workforce',
+    customName: 'My AI Rig',
+    items: [{ slotId: 'slot-pc', sku: 'PC-1', qty: 1, included: true }],
+    extraSkus: [],
+    shareToken: 'tok-1',
+    updatedAt: '2026-12-01T00:00:00Z',
+  };
+
+  const compatibleMonitor = makeProduct({
+    sku: 'MON-NEW',
+    swapGroup: 'monitor_display',
+    builds: ['AI Workforce'],
+  });
+
+  const ok = applyProductToSavedBuild({
+    savedBuild: baseSaved,
+    build: aiBuild,
+    product: compatibleMonitor,
+    nowIso: '2026-12-10T00:00:00Z',
+  });
+
+  assert.equal(ok.appliedAction, 'swapped_slot');
+  assert.equal(ok.nextSavedBuild.items.length, 2);
+  assert.equal(ok.nextSavedBuild.items[1].sku, 'MON-NEW');
+  assert.equal(ok.nextSavedBuild.items[1].included, true);
+
+  const incompatiblePhone = makeProduct({
+    sku: 'MOB-1',
+    swapGroup: 'mobile_phone',
+    builds: ['Mobile & Phone Ecosystem'],
+  });
+
+  const blocked = applyProductToSavedBuild({
+    savedBuild: baseSaved,
+    build: aiBuild,
+    product: incompatiblePhone,
+  });
+
+  assert.equal(blocked.appliedAction, 'not_compatible');
+  assert.equal(blocked.nextSavedBuild.items.length, 1);
+});
+
+test('computeMonthlyBuildCounts counts orders from last 30 days once per build per order', () => {
+  const nowMs = Date.parse('2026-12-11T12:00:00Z');
+  const counts = computeMonthlyBuildCounts(
+    [aiBuild, devBuild],
+    [
+      {
+        orderNumber: 'SB-1',
+        customerEmail: 'a@example.com',
+        customerName: 'A',
+        shippingAddress: '123',
+        currencyCode: 'USD',
+        subtotalDisplay: 100,
+        storefrontSaleSavingsDisplay: 0,
+        buildTierDiscountDisplay: 10,
+        promoDiscountDisplay: 0,
+        grandTotalDisplay: 90,
+        status: 'Confirmed',
+        buildSlugs: ['ai-workforce'],
+        itemsSummary: [
+          { sku: 'PC-1', name: 'PC', qty: 1, buildName: 'Custom Lab', unitDisplay: 100 },
+          { sku: 'MON-DEFAULT', name: 'Mon', qty: 1, buildName: 'Custom Lab', unitDisplay: 50 },
+        ],
+        trackingEvents: [],
+        createdAt: '2026-12-05T12:00:00Z',
+      },
+      {
+        orderNumber: 'SB-2-OLD',
+        customerEmail: 'b@example.com',
+        customerName: 'B',
+        shippingAddress: '123',
+        currencyCode: 'USD',
+        subtotalDisplay: 100,
+        storefrontSaleSavingsDisplay: 0,
+        buildTierDiscountDisplay: 10,
+        promoDiscountDisplay: 0,
+        grandTotalDisplay: 90,
+        status: 'Delivered',
+        buildSlugs: ['ai-workforce'],
+        itemsSummary: [],
+        trackingEvents: [],
+        createdAt: '2026-10-01T12:00:00Z',
+      },
+    ],
+    nowMs
+  );
+
+  assert.equal(counts['ai-workforce'], 29);
+  assert.equal(counts['developers-dream'], 42);
+  assert.equal(formatAuthorDisplayName('Alex Rivera'), 'Alex R.');
 });

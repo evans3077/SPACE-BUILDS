@@ -118,3 +118,18 @@
 ## Active Refinement — Compact Split Hero Showcase & Slider Responsiveness *(Completed & Verified)*
 1. [x] **Edge-to-Edge Split Hardware Showcase (`src/components/HeroSection.tsx`):** Eliminated outer boxed margins so every custom workstation build photo stretches flush edge-to-edge on top, bottom, and right (`lg:w-[58%] xl:w-[57%]`, ~500px total height on laptops) with a smooth left-edge blend into the conversion copy column and full-width flush-top framing on mobile.
 2. [x] **Immediate Slider Transitions, Preloading & Seamless Wrap (`src/components/HeroSection.tsx`, `src/index.css`):** Preloaded all 6 hero build photos (`loading="eager"` + `decoding="sync"`), tightened track transitions to `260ms`, added looped edge clones so wrapping from the last build (`06 / 06`) back to the first (`01 / 06`) glides forward without flashing/rewinding, removed outer-section hover and click-focus locks, shortened auto-advance to `4.2s` with a live active-tab progress bar, tightened mobile swipe thresholds (`28px`), and added `ResizeObserver`-synced tab centering + mobile quick prev/next chevrons.
+
+---
+
+### Phase 4 — Remaining Audit Proposals: Community Gallery, Live Counts, Funnel Analytics & Direct PDP Build Updates *(Completed & Verified)*
+1. [x] **Schema, Seed & Backend APIs (`src/types.ts`, `server/store.ts`, `server/app.ts`, `server/seo.ts`):**
+   - Extend `SavedBuild` with `isPublic`, `authorDisplayName`, `notes`, and `cloneCount`, and seed rich public builds across personas.
+   - Compute real + seeded 30-day `monthlyOrdersByBuild` counts (`GET /api/storefront/home`, `GET /api/builds/:slug`, and `GET /api/community/builds`), incrementing dynamically on completed custom build checkouts.
+   - Add `GET /api/community/builds`, `POST /api/community/builds/:id/clone`, `PATCH /api/account/builds/:id` (publish toggle, rename, or category-locked part update), and `/community` SSR SEO metadata.
+2. [x] **Public Community Builds Gallery (`src/components/CommunityGalleryView.tsx`, `StoreHeader.tsx`, `ConditionalFooter.tsx`, `CustomerPortalView.tsx`, `BuildConfiguratorView.tsx`):**
+   - Build `/community` gallery with persona filtering, multi-currency live pricing & tier badges, component stack previews, share link copy, and 1-click `Clone & Customize` into the configurator.
+   - Add opt-in `"Share to Community Gallery"` publishing controls in Configurator Save & Account Saved Builds.
+3. [x] **Direct Saved-Build Updates from PDP & Granular Funnel Analytics (`src/lib/buildBridge.ts`, `ProductDetailView.tsx`, `HeroSection.tsx`, `BuildConfiguratorView.tsx`, `ClientSeoAndAnalytics.tsx`, `src/App.tsx`):**
+   - Add `applyProductToSavedBuild` pure helper + unit tests enforcing strict category-locked swaps when updating an existing Saved Build directly from a PDP.
+   - Wire `hero_persona_interact`, `hero_configure_click` (with time-to-first-interaction), `configurator_milestone_reached` (`80%` / `100%` + viewport bucket), `community_build_clone`, and `pdp_update_saved_build` telemetry events.
+4. [x] **Phase 4 Verification & Critique:** Passed `9/9` `node:test` specs, `compile_applet`, `lint_applet` (`tsc --noEmit`), and live Desktop (`1440x900`) + Mobile (`390x844`) Playwright verification & critique (including fixing the header Shop hover+click menu toggle guard).

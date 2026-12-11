@@ -1,4 +1,4 @@
-import type { BuildSlot, CustomBuild, Product } from '../types';
+import type { BuildSlot, CustomBuild, Product, SavedBuild, SavedBuildItem } from '../types';
 import type { WorkingBuildSlotState } from '../components/BuildConfiguratorView';
 
 export type BuildMatchType = 'default_slot' | 'compatible_swap' | 'extra_addon';
@@ -161,5 +161,80 @@ export function applyProductToBuildDraft(params: {
     nextSlotStates,
     nextExtraItems,
     appliedAction: 'not_compatible',
+  };
+}
+
+export interface AppliedSavedBuildResult {
+  nextSavedBuild: SavedBuild;
+  appliedAction: AppliedBuildDraftResult['appliedAction'];
+  targetSlotLabel?: string;
+}
+
+export function applyProductToSavedBuild(params: {
+  savedBuild: SavedBuild;
+  build: CustomBuild;
+  product: Product;
+  nowIso?: string;
+}): AppliedSavedBuildResult {
+  const { savedBuild, build, product, nowIso } = params;
+  const itemBySlot = new Map<string, SavedBuildItem>(
+    savedBuild.items.map((item) => [item.slotId, item])
+  );
+
+  // Normalize missing build slots so any slot can accept a direct PDP swap
+  const normalizedSlotStates: WorkingBuildSlotState[] = build.slots
+    .slice()
+    .sort((a, b) => a.displayOrder - b.displayOrder)
+    .map((slot) => {
+      const existing = itemBySlot.get(slot.id);
+      return existing
+        ? {
+            slotId: existing.slotId,
+            sku: existing.sku,
+            qty: Math.max(1, existing.qty || 1),
+            included: Boolean(existing.included),
+          }
+        : {
+            slotId: slot.id,
+            sku: slot.defaultSku,
+            qty: 1,
+            included: false,
+          };
+    });
+
+  const applied = applyProductToBuildDraft({
+    build,
+    product,
+    currentSlotStates: normalizedSlotStates,
+    currentExtraItems: savedBuild.extraSkus,
+  });
+
+  if (applied.appliedAction === 'not_compatible') {
+    return {
+      nextSavedBuild: savedBuild,
+      appliedAction: 'not_compatible',
+    };
+  }
+
+  // Keep only slots that were originally present or are currently included so slot counts stay clean
+  const originalSlotIds = new Set(savedBuild.items.map((i) => i.slotId));
+  const nextItems: SavedBuildItem[] = applied.nextSlotStates
+    .filter((st) => originalSlotIds.has(st.slotId) || st.included)
+    .map((st) => ({
+      slotId: st.slotId,
+      sku: st.sku,
+      qty: st.qty,
+      included: st.included,
+    }));
+
+  return {
+    nextSavedBuild: {
+      ...savedBuild,
+      items: nextItems,
+      extraSkus: applied.nextExtraItems,
+      updatedAt: nowIso || new Date().toISOString(),
+    },
+    appliedAction: applied.appliedAction,
+    targetSlotLabel: applied.targetSlotLabel,
   };
 }

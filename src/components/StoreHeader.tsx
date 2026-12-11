@@ -24,10 +24,12 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
   const [mobileShopOpen, setMobileShopOpen] = React.useState(false);
   const shopDropdownRef = React.useRef<HTMLDivElement | null>(null);
   const hoverCloseTimer = React.useRef<number | null>(null);
+  const lastHoverOpenAtRef = React.useRef<number>(0);
 
   const navLinks = [
     { label: 'Builds', path: '/' },
     { label: 'Shop', path: '/shop' },
+    { label: 'Community', path: '/community' },
     { label: 'Track', path: '/track' },
     { label: 'Account', path: '/account' },
     { label: 'Admin', path: '/admin' },
@@ -67,6 +69,7 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
       window.clearTimeout(hoverCloseTimer.current);
       hoverCloseTimer.current = null;
     }
+    lastHoverOpenAtRef.current = Date.now();
     setShopDropdownOpen(true);
   };
 
@@ -77,6 +80,14 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
     hoverCloseTimer.current = window.setTimeout(() => {
       setShopDropdownOpen(false);
     }, 150);
+  };
+
+  const handleShopTriggerClick = () => {
+    if (Date.now() - lastHoverOpenAtRef.current < 450) {
+      setShopDropdownOpen(true);
+      return;
+    }
+    setShopDropdownOpen((prev) => !prev);
   };
 
   const isShopActive =
@@ -101,7 +112,7 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
         </a>
 
         {/* Center Zone: Clean Single-Line Navigation */}
-        <nav className="hidden items-center gap-8 md:flex" aria-label="Primary Navigation">
+        <nav className="hidden items-center gap-5 md:flex lg:gap-7" aria-label="Primary Navigation">
           {navLinks.map((link) => {
             if (link.path === '/shop') {
               return (
@@ -114,7 +125,7 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
                 >
                   <button
                     type="button"
-                    onClick={() => setShopDropdownOpen((prev) => !prev)}
+                    onClick={handleShopTriggerClick}
                     aria-expanded={shopDropdownOpen}
                     aria-haspopup="menu"
                     className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap py-1 text-sm font-medium transition-colors duration-150 ${

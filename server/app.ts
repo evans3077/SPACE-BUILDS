@@ -25,6 +25,12 @@ import {
   verifySessionToken,
   type SessionTokenPayload,
 } from './security';
+import { applyProductToSavedBuild } from '../src/lib/buildBridge';
+import {
+  buildCommunityBuildSummaries,
+  computeMonthlyBuildCounts,
+  formatAuthorDisplayName,
+} from './community';
 import { buildRobotsTxt, buildSitemapXml } from './seo';
 import {
   activateTheme,
@@ -152,6 +158,8 @@ export function createApiApp(): express.Express {
       }
     }
 
+    const monthlyOrdersByBuild = computeMonthlyBuildCounts(db.builds, db.orders);
+
     res.json({
       primaryHeroBuilds,
       secondaryBuilds,
@@ -159,6 +167,7 @@ export function createApiApp(): express.Express {
       featuredDeals,
       featuredProducts: activeProducts.slice(0, 8),
       heroProductsBySku,
+      monthlyOrdersByBuild,
     });
   });
 
@@ -290,11 +299,14 @@ export function createApiApp(): express.Express {
       (p) => p.isActive && (allowedGroupSet.has(p.swapGroup) || p.builds.includes(build.name))
     );
 
+    const monthlyOrdersByBuild = computeMonthlyBuildCounts(db.builds, db.orders);
+
     res.json({
       build,
       slotDefaults,
       swapPools,
       extraCandidates,
+      monthlyOrderCount: monthlyOrdersByBuild[build.slug] ?? 0,
     });
   });
 
@@ -323,17 +335,24 @@ export function createApiApp(): express.Express {
   app.post('/api/builds/save', (req: AuthenticatedRequest, res) => {
     const db = getDb();
     const payload = verifySessionToken(extractBearerToken(req));
+    const customer = payload?.role === 'customer'
+      ? db.customers.find((c) => c.id === payload.sub)
+      : undefined;
+
     const body = req.body as {
       buildSlug: string;
       customName: string;
       items: SavedBuild['items'];
       extraSkus: SavedBuild['extraSkus'];
+      isPublic?: boolean;
+      notes?: string;
     };
     if (!body.buildSlug || !body.customName?.trim()) {
       res.status(400).json({ error: 'buildSlug and customName are required.' });
       return;
     }
     const shareToken = crypto.randomBytes(6).toString('hex');
+    const isPublic = Boolean(body.isPublic);
     const saved: SavedBuild = {
       id: `saved-${crypto.randomBytes(4).toString('hex')}`,
       customerId: payload?.role === 'customer' ? payload.sub : undefined,
@@ -342,6 +361,10 @@ export function createApiApp(): express.Express {
       items: Array.isArray(body.items) ? body.items : [],
       extraSkus: Array.isArray(body.extraSkus) ? body.extraSkus : [],
       shareToken,
+      isPublic,
+      authorDisplayName: isPublic ? formatAuthorDisplayName(customer?.fullName) : undefined,
+      notes: body.notes?.trim() ? body.notes.trim().slice(0, 220) : undefined,
+      cloneCount: 0,
       updatedAt: new Date().toISOString(),
     };
     db.savedBuilds.unshift(saved);
@@ -356,6 +379,29 @@ export function createApiApp(): express.Express {
       res.status(404).json({ error: 'Saved build not found.' });
       return;
     }
+    res.json({ savedBuild: found });
+  });
+
+  app.get('/api/community/builds', (req, res) => {
+    const db = getDb();
+    const buildSlug = String(req.query.build || '').trim() || undefined;
+    const currency = (String(req.query.currency || 'USD').trim().toUpperCase() || 'USD') as CurrencyCode;
+    const communityBuilds = buildCommunityBuildSummaries(db, { buildSlug, currency });
+    const monthlyOrdersByBuild = computeMonthlyBuildCounts(db.builds, db.orders);
+    res.json({ communityBuilds, monthlyOrdersByBuild });
+  });
+
+  app.post('/api/community/builds/:id/clone', (req, res) => {
+    const db = getDb();
+    const found = db.savedBuilds.find(
+      (s) => s.isPublic && (s.id === req.params.id || s.shareToken === req.params.id)
+    );
+    if (!found) {
+      res.status(404).json({ error: 'Public community build not found.' });
+      return;
+    }
+    found.cloneCount = (found.cloneCount ?? 0) + 1;
+    saveDb(db);
     res.json({ savedBuild: found });
   });
 
@@ -434,6 +480,7 @@ export function createApiApp(): express.Express {
       grandTotalDisplay: quote.grandTotalDisplay,
       status: 'Confirmed',
       referralCodeUsed: attributedReferrerId ? cleanReferralCode : undefined,
+      buildSlugs: Array.from(new Set(quote.buildResults.map((b) => b.buildSlug))),
       itemsSummary,
       trackingEvents: [
         {
@@ -680,6 +727,70 @@ export function createApiApp(): express.Express {
       referralRules: db.referralRules,
       insights,
     });
+  });
+
+  app.patch('/api/account/builds/:id', requireCustomer, (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const saved = db.savedBuilds.find(
+      (b) => b.id === req.params.id && b.customerId === req.auth!.sub
+    );
+    if (!saved) {
+      res.status(404).json({ error: 'Saved build not found.' });
+      return;
+    }
+
+    const customer = db.customers.find((c) => c.id === req.auth!.sub);
+    const body = req.body as {
+      isPublic?: boolean;
+      customName?: string;
+      notes?: string;
+      addProductSku?: string;
+    };
+
+    if (typeof body.customName === 'string' && body.customName.trim()) {
+      saved.customName = body.customName.trim().slice(0, 80);
+    }
+    if (typeof body.notes === 'string') {
+      saved.notes = body.notes.trim() ? body.notes.trim().slice(0, 220) : undefined;
+    }
+    if (typeof body.isPublic === 'boolean') {
+      saved.isPublic = body.isPublic;
+      if (body.isPublic && !saved.authorDisplayName) {
+        saved.authorDisplayName = formatAuthorDisplayName(customer?.fullName);
+      }
+    }
+
+    let appliedAction: string | undefined;
+    let targetSlotLabel: string | undefined;
+
+    if (typeof body.addProductSku === 'string' && body.addProductSku.trim()) {
+      const targetSku = body.addProductSku.trim();
+      const build = db.builds.find((b) => b.slug === saved.buildSlug && b.isActive);
+      const product = db.products.find((p) => p.sku === targetSku && p.isActive);
+      if (!build || !product) {
+        res.status(404).json({ error: 'Target build or product is unavailable.' });
+        return;
+      }
+      const applied = applyProductToSavedBuild({
+        savedBuild: saved,
+        build,
+        product,
+      });
+      if (applied.appliedAction === 'not_compatible') {
+        res.status(422).json({
+          error: `Category lock protection: "${product.name}" cannot be inserted into "${build.name}".`,
+        });
+        return;
+      }
+      saved.items = applied.nextSavedBuild.items;
+      saved.extraSkus = applied.nextSavedBuild.extraSkus;
+      appliedAction = applied.appliedAction;
+      targetSlotLabel = applied.targetSlotLabel;
+    }
+
+    saved.updatedAt = new Date().toISOString();
+    saveDb(db);
+    res.json({ savedBuild: saved, appliedAction, targetSlotLabel });
   });
 
   app.delete('/api/account/builds/:id', requireCustomer, (req: AuthenticatedRequest, res) => {

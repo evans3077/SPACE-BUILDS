@@ -2027,6 +2027,93 @@ Referral commissions follow the store's active open-book commission rules and cl
       createdAt: nowIso
     }
   ];
+  function getCommunitySeedBuilds(stampIso) {
+    return [
+      {
+        id: "saved-comm-dev",
+        customerId: void 0,
+        buildSlug: "developers-dream",
+        customName: "Marcus Dual-4K TS4 Engineering Rig",
+        items: [
+          { slotId: "dev-slot-laptop", sku: "SB-SYS-002", qty: 1, included: true },
+          { slotId: "dev-slot-monitor", sku: "SB-MON-005", qty: 2, included: true },
+          { slotId: "dev-slot-arm", sku: "SB-MON-007", qty: 2, included: true },
+          { slotId: "dev-slot-dock", sku: "SB-CON-001", qty: 1, included: true },
+          { slotId: "dev-slot-keyboard", sku: "SB-PER-001", qty: 1, included: true },
+          { slotId: "dev-slot-mouse", sku: "SB-PER-002", qty: 1, included: true }
+        ],
+        extraSkus: [],
+        shareToken: "comm-dev-rig-01",
+        isPublic: true,
+        authorDisplayName: "Marcus T.",
+        notes: "ThinkPad P16 64GB + dual 27-inch Dell 4K monitors on Ergotron arms over single-cable TS4 dock.",
+        cloneCount: 41,
+        updatedAt: stampIso
+      },
+      {
+        id: "saved-comm-ai",
+        customerId: void 0,
+        buildSlug: "ai-workforce",
+        customName: "Maya Dual-4090 Local 70B Lab",
+        items: [
+          { slotId: "ai-slot-core", sku: "SB-SYS-001", qty: 1, included: true },
+          { slotId: "ai-slot-gpu", sku: "SB-GPU-001", qty: 2, included: true },
+          { slotId: "ai-slot-storage", sku: "SB-STR-001", qty: 2, included: true },
+          { slotId: "ai-slot-ram", sku: "SB-RAM-001", qty: 1, included: true },
+          { slotId: "ai-slot-monitor", sku: "SB-MON-005", qty: 1, included: true },
+          { slotId: "ai-slot-ups", sku: "SB-PWR-001", qty: 1, included: true }
+        ],
+        extraSkus: [],
+        shareToken: "comm-ai-lab-01",
+        isPublic: true,
+        authorDisplayName: "Dr. Maya K.",
+        notes: "Dual RTX 4090 compute + 8TB NVMe RAID and 1500VA pure sine UPS for local inference and LoRA runs.",
+        cloneCount: 34,
+        updatedAt: stampIso
+      },
+      {
+        id: "saved-comm-gamer",
+        customerId: void 0,
+        buildSlug: "gamer-setup",
+        customName: "Kofi 240Hz OLED Rapid-Trigger Rig",
+        items: [
+          { slotId: "gamer-slot-system", sku: "SB-SYS-004", qty: 1, included: true },
+          { slotId: "gamer-slot-monitor", sku: "SB-MON-001", qty: 1, included: true },
+          { slotId: "gamer-slot-keyboard", sku: "SB-PER-003", qty: 1, included: true },
+          { slotId: "gamer-slot-mouse", sku: "SB-PER-004", qty: 1, included: true },
+          { slotId: "gamer-slot-headset", sku: "SB-AUD-003", qty: 1, included: true }
+        ],
+        extraSkus: [],
+        shareToken: "comm-gamer-oled-01",
+        isPublic: true,
+        authorDisplayName: "Kofi D.",
+        notes: "RTX 4080 Super + LG 240Hz OLED + Wooting 60HE+ 8000Hz rapid-trigger competitive stack.",
+        cloneCount: 27,
+        updatedAt: stampIso
+      },
+      {
+        id: "saved-comm-creator",
+        customerId: void 0,
+        buildSlug: "content-creator",
+        customName: "Sora M4 Pro 4K Podcast & Edit Desk",
+        items: [
+          { slotId: "creator-slot-system", sku: "SB-SYS-007", qty: 1, included: true },
+          { slotId: "creator-slot-monitor", sku: "SB-MON-003", qty: 1, included: true },
+          { slotId: "creator-slot-webcam", sku: "SB-AUD-001", qty: 1, included: true },
+          { slotId: "creator-slot-mic", sku: "SB-AUD-002", qty: 1, included: true },
+          { slotId: "creator-slot-light", sku: "SB-AUD-004", qty: 1, included: true },
+          { slotId: "creator-slot-storage", sku: "SB-STR-001", qty: 1, included: true }
+        ],
+        extraSkus: [],
+        shareToken: "comm-creator-desk-01",
+        isPublic: true,
+        authorDisplayName: "Sora L.",
+        notes: "MacBook Pro M4 Pro 36GB portable 4K editing studio with Shure MV7+ mic and CRI 96+ LED key light.",
+        cloneCount: 22,
+        updatedAt: stampIso
+      }
+    ];
+  }
   const savedBuilds = [
     {
       id: "saved-alex-studio",
@@ -2041,8 +2128,13 @@ Referral commissions follow the store's active open-book commission rules and cl
       ],
       extraSkus: [],
       shareToken: "alex-studio-01",
+      isPublic: true,
+      authorDisplayName: "Alex R.",
+      notes: "Calibrated dual 27-inch BenQ 4K workflow + Wacom Cintiq 16 for brand and packaging sprints.",
+      cloneCount: 19,
       updatedAt: nowIso
-    }
+    },
+    ...getCommunitySeedBuilds(nowIso)
   ];
   const orders = [
     {
@@ -2190,7 +2282,27 @@ function getDb() {
           prod.keySpecs = stitched;
         }
       }
-      if (repairedNumericSpecs) {
+      if (!Array.isArray(parsed.savedBuilds)) {
+        parsed.savedBuilds = [];
+      }
+      const existingSavedIds = new Set(parsed.savedBuilds.map((sb) => sb.id));
+      let updatedCommunitySeeds = false;
+      const freshCommunitySeeds = createInitialSeedDatabase().savedBuilds;
+      for (const seedSb of freshCommunitySeeds) {
+        if (!existingSavedIds.has(seedSb.id) && seedSb.id.startsWith("saved-comm-")) {
+          parsed.savedBuilds.push(seedSb);
+          updatedCommunitySeeds = true;
+        }
+      }
+      const alexSaved = parsed.savedBuilds.find((sb) => sb.id === "saved-alex-studio");
+      if (alexSaved && typeof alexSaved.isPublic !== "boolean") {
+        alexSaved.isPublic = true;
+        alexSaved.authorDisplayName = alexSaved.authorDisplayName || "Alex R.";
+        alexSaved.notes = alexSaved.notes || "Calibrated dual 27-inch BenQ 4K workflow + Wacom Cintiq 16 for brand and packaging sprints.";
+        alexSaved.cloneCount = typeof alexSaved.cloneCount === "number" ? alexSaved.cloneCount : 19;
+        updatedCommunitySeeds = true;
+      }
+      if (repairedNumericSpecs || updatedCommunitySeeds) {
         saveDb(parsed);
       }
       cachedDb = parsed;
@@ -2502,6 +2614,268 @@ function calculateCartQuote(db, input) {
   };
 }
 
+// src/lib/buildBridge.ts
+function applyProductToBuildDraft(params) {
+  const { build, product, currentSlotStates, currentExtraItems } = params;
+  const nextSlotStates = currentSlotStates.map((s) => ({ ...s }));
+  const nextExtraItems = currentExtraItems.map((e) => ({ ...e }));
+  const existingIdx = nextSlotStates.findIndex((s) => s.sku === product.sku);
+  if (existingIdx !== -1) {
+    const matchedSlot = build.slots.find((sl) => sl.id === nextSlotStates[existingIdx].slotId);
+    if (!nextSlotStates[existingIdx].included) {
+      nextSlotStates[existingIdx].included = true;
+      nextSlotStates[existingIdx].qty = Math.max(1, nextSlotStates[existingIdx].qty);
+      return {
+        nextSlotStates,
+        nextExtraItems,
+        appliedAction: "enabled_slot",
+        targetSlotLabel: matchedSlot?.roleLabel
+      };
+    }
+    return {
+      nextSlotStates,
+      nextExtraItems,
+      appliedAction: "slot_already_selected",
+      targetSlotLabel: matchedSlot?.roleLabel
+    };
+  }
+  const compatibleSlots = build.slots.slice().sort((a, b) => a.displayOrder - b.displayOrder).filter(
+    (slot) => slot.allowedSwapGroups.some((grp) => grp.toLowerCase() === product.swapGroup.toLowerCase())
+  );
+  if (compatibleSlots.length > 0) {
+    const targetSlot = compatibleSlots[0];
+    const stateIdx = nextSlotStates.findIndex((s) => s.slotId === targetSlot.id);
+    if (stateIdx !== -1) {
+      nextSlotStates[stateIdx] = {
+        ...nextSlotStates[stateIdx],
+        sku: product.sku,
+        included: true,
+        qty: Math.max(1, nextSlotStates[stateIdx].qty)
+      };
+      return {
+        nextSlotStates,
+        nextExtraItems,
+        appliedAction: "swapped_slot",
+        targetSlotLabel: targetSlot.roleLabel
+      };
+    }
+  }
+  const listedForBuild = product.builds.some(
+    (b) => b.trim().toLowerCase() === build.name.trim().toLowerCase()
+  );
+  const slotSupportsGroup = compatibleSlots.length > 0;
+  if (listedForBuild || slotSupportsGroup) {
+    const existingExtraIdx = nextExtraItems.findIndex((e) => e.sku === product.sku);
+    if (existingExtraIdx === -1) {
+      nextExtraItems.push({ sku: product.sku, qty: 1 });
+    }
+    return {
+      nextSlotStates,
+      nextExtraItems,
+      appliedAction: "added_extra",
+      targetSlotLabel: "Additional Compatible Gear"
+    };
+  }
+  return {
+    nextSlotStates,
+    nextExtraItems,
+    appliedAction: "not_compatible"
+  };
+}
+function applyProductToSavedBuild(params) {
+  const { savedBuild, build, product, nowIso } = params;
+  const itemBySlot = new Map(
+    savedBuild.items.map((item) => [item.slotId, item])
+  );
+  const normalizedSlotStates = build.slots.slice().sort((a, b) => a.displayOrder - b.displayOrder).map((slot) => {
+    const existing = itemBySlot.get(slot.id);
+    return existing ? {
+      slotId: existing.slotId,
+      sku: existing.sku,
+      qty: Math.max(1, existing.qty || 1),
+      included: Boolean(existing.included)
+    } : {
+      slotId: slot.id,
+      sku: slot.defaultSku,
+      qty: 1,
+      included: false
+    };
+  });
+  const applied = applyProductToBuildDraft({
+    build,
+    product,
+    currentSlotStates: normalizedSlotStates,
+    currentExtraItems: savedBuild.extraSkus
+  });
+  if (applied.appliedAction === "not_compatible") {
+    return {
+      nextSavedBuild: savedBuild,
+      appliedAction: "not_compatible"
+    };
+  }
+  const originalSlotIds = new Set(savedBuild.items.map((i) => i.slotId));
+  const nextItems = applied.nextSlotStates.filter((st) => originalSlotIds.has(st.slotId) || st.included).map((st) => ({
+    slotId: st.slotId,
+    sku: st.sku,
+    qty: st.qty,
+    included: st.included
+  }));
+  return {
+    nextSavedBuild: {
+      ...savedBuild,
+      items: nextItems,
+      extraSkus: applied.nextExtraItems,
+      updatedAt: nowIso || (/* @__PURE__ */ new Date()).toISOString()
+    },
+    appliedAction: applied.appliedAction,
+    targetSlotLabel: applied.targetSlotLabel
+  };
+}
+
+// server/community.ts
+var MONTHLY_BASELINE_BY_SLUG = {
+  "ai-workforce": 28,
+  "developers-dream": 42,
+  "home-office-setup": 35,
+  "gamer-setup": 39,
+  "graphic-designer": 24,
+  "content-creator": 31,
+  "mobile-ecosystem": 18
+};
+var THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1e3;
+function formatAuthorDisplayName(fullName) {
+  const clean = (fullName || "").trim();
+  if (!clean) return "Community Builder";
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length === 1) return parts[0].slice(0, 24);
+  const first = parts[0];
+  const lastInitial = parts[parts.length - 1].charAt(0).toUpperCase();
+  return `${first} ${lastInitial}.`;
+}
+function computeMonthlyBuildCounts(builds, orders, nowMs = Date.now()) {
+  const counts = {};
+  const activeBuilds = builds.filter((b) => b.isActive);
+  for (const build of activeBuilds) {
+    counts[build.slug] = MONTHLY_BASELINE_BY_SLUG[build.slug] ?? 12;
+  }
+  const cutoffMs = nowMs - THIRTY_DAYS_MS;
+  for (const order of orders) {
+    if (order.status === "Cancelled") continue;
+    const createdMs = Date.parse(order.createdAt);
+    if (!Number.isFinite(createdMs) || createdMs < cutoffMs) continue;
+    const matchedSlugs = /* @__PURE__ */ new Set();
+    if (Array.isArray(order.buildSlugs)) {
+      for (const slug of order.buildSlugs) {
+        if (slug in counts) {
+          matchedSlugs.add(slug);
+        }
+      }
+    }
+    if (matchedSlugs.size === 0 && Array.isArray(order.itemsSummary)) {
+      for (const line of order.itemsSummary) {
+        const lineBuild = (line.buildName || "").trim().toLowerCase();
+        if (!lineBuild) continue;
+        for (const build of activeBuilds) {
+          if (lineBuild === build.name.toLowerCase() || lineBuild === build.slug.toLowerCase() || lineBuild.includes(build.name.toLowerCase())) {
+            matchedSlugs.add(build.slug);
+          }
+        }
+      }
+    }
+    for (const slug of matchedSlugs) {
+      counts[slug] = (counts[slug] || 0) + 1;
+    }
+  }
+  return counts;
+}
+function buildCommunityBuildSummaries(db, options = {}) {
+  const buildBySlug = new Map(db.builds.filter((b) => b.isActive).map((b) => [b.slug, b]));
+  const productBySku = new Map(db.products.filter((p) => p.isActive).map((p) => [p.sku, p]));
+  const currency = getCurrencyConfig(db, options.currency);
+  const filterSlug = (options.buildSlug || "").trim().toLowerCase();
+  const publicBuilds = db.savedBuilds.filter((sb) => {
+    if (!sb.isPublic) return false;
+    if (!buildBySlug.has(sb.buildSlug)) return false;
+    if (filterSlug && sb.buildSlug.toLowerCase() !== filterSlug) return false;
+    return true;
+  });
+  const summaries = [];
+  for (const sb of publicBuilds) {
+    const build = buildBySlug.get(sb.buildSlug);
+    if (!build) continue;
+    const includedSlots = sb.items.filter((i) => i.included);
+    const quote = calculateCartQuote(db, {
+      currency: currency.code,
+      standaloneItems: [],
+      buildGroups: [
+        {
+          buildSlug: sb.buildSlug,
+          customName: sb.customName,
+          items: includedSlots.map((i) => ({ slotId: i.slotId, sku: i.sku, qty: i.qty })),
+          extraItems: sb.extraSkus
+        }
+      ]
+    });
+    const buildQuote = quote.buildResults[0];
+    if (!buildQuote) continue;
+    const slotsPreview = [];
+    for (const item of includedSlots) {
+      const slotMeta = build.slots.find((s) => s.id === item.slotId);
+      const prod = productBySku.get(item.sku);
+      if (!prod) continue;
+      slotsPreview.push({
+        slotId: item.slotId,
+        roleLabel: slotMeta?.roleLabel || prod.category,
+        sku: prod.sku,
+        productName: prod.name,
+        brand: prod.brand,
+        qty: item.qty,
+        imageUrl: prod.imageUrl
+      });
+    }
+    for (const extra of sb.extraSkus) {
+      const prod = productBySku.get(extra.sku);
+      if (!prod) continue;
+      slotsPreview.push({
+        slotId: `extra-${extra.sku}`,
+        roleLabel: `Add-On \xB7 ${prod.subcategory}`,
+        sku: prod.sku,
+        productName: prod.name,
+        brand: prod.brand,
+        qty: extra.qty,
+        imageUrl: prod.imageUrl
+      });
+    }
+    const totalItemCount = includedSlots.reduce((sum, i) => sum + Math.max(1, i.qty), 0) + sb.extraSkus.reduce((sum, x) => sum + Math.max(1, x.qty), 0);
+    summaries.push({
+      id: sb.id,
+      buildSlug: sb.buildSlug,
+      buildName: build.name,
+      customName: sb.customName,
+      authorDisplayName: sb.authorDisplayName || "Community Builder",
+      notes: sb.notes,
+      shareToken: sb.shareToken,
+      cloneCount: typeof sb.cloneCount === "number" ? sb.cloneCount : 0,
+      updatedAt: sb.updatedAt,
+      itemCount: totalItemCount,
+      appliedTierPercent: buildQuote.appliedTierPercent,
+      appliedTierLabel: buildQuote.appliedTierLabel,
+      netTotalDisplay: buildQuote.netTotalDisplay,
+      storefrontSavingsDisplay: buildQuote.storefrontSavingsDisplay,
+      buildTierDiscountDisplay: buildQuote.buildTierDiscountDisplay,
+      currencyCode: currency.code,
+      slotsPreview
+    });
+  }
+  summaries.sort((a, b) => {
+    const scoreA = a.cloneCount;
+    const scoreB = b.cloneCount;
+    if (scoreB !== scoreA) return scoreB - scoreA;
+    return Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+  });
+  return summaries;
+}
+
 // server/seo.ts
 function getBaseUrl(req) {
   if (process.env.APP_URL) {
@@ -2517,6 +2891,7 @@ function buildSitemapXml(req, db) {
   const urls = [
     `${baseUrl}/`,
     `${baseUrl}/shop`,
+    `${baseUrl}/community`,
     ...categories.map((c) => `${baseUrl}/categories/${c.slug}`),
     ...db.builds.filter((b) => b.isActive).map((b) => `${baseUrl}/builds/${b.slug}`),
     ...db.products.filter((p) => p.isActive).map((p) => `${baseUrl}/products/${p.slug}`),
@@ -2628,13 +3003,15 @@ function createApiApp() {
         heroProductsBySku[prod.sku] = prod;
       }
     }
+    const monthlyOrdersByBuild = computeMonthlyBuildCounts(db.builds, db.orders);
     res.json({
       primaryHeroBuilds,
       secondaryBuilds,
       categories,
       featuredDeals,
       featuredProducts: activeProducts.slice(0, 8),
-      heroProductsBySku
+      heroProductsBySku,
+      monthlyOrdersByBuild
     });
   });
   app.get("/api/catalog/products", (req, res) => {
@@ -2738,11 +3115,13 @@ function createApiApp() {
     const extraCandidates = db.products.filter(
       (p) => p.isActive && (allowedGroupSet.has(p.swapGroup) || p.builds.includes(build.name))
     );
+    const monthlyOrdersByBuild = computeMonthlyBuildCounts(db.builds, db.orders);
     res.json({
       build,
       slotDefaults,
       swapPools,
-      extraCandidates
+      extraCandidates,
+      monthlyOrderCount: monthlyOrdersByBuild[build.slug] ?? 0
     });
   });
   app.post("/api/builds/:slug/validate-swap", (req, res) => {
@@ -2768,12 +3147,14 @@ function createApiApp() {
   app.post("/api/builds/save", (req, res) => {
     const db = getDb();
     const payload = verifySessionToken(extractBearerToken(req));
+    const customer = payload?.role === "customer" ? db.customers.find((c) => c.id === payload.sub) : void 0;
     const body = req.body;
     if (!body.buildSlug || !body.customName?.trim()) {
       res.status(400).json({ error: "buildSlug and customName are required." });
       return;
     }
     const shareToken = crypto2.randomBytes(6).toString("hex");
+    const isPublic = Boolean(body.isPublic);
     const saved = {
       id: `saved-${crypto2.randomBytes(4).toString("hex")}`,
       customerId: payload?.role === "customer" ? payload.sub : void 0,
@@ -2782,6 +3163,10 @@ function createApiApp() {
       items: Array.isArray(body.items) ? body.items : [],
       extraSkus: Array.isArray(body.extraSkus) ? body.extraSkus : [],
       shareToken,
+      isPublic,
+      authorDisplayName: isPublic ? formatAuthorDisplayName(customer?.fullName) : void 0,
+      notes: body.notes?.trim() ? body.notes.trim().slice(0, 220) : void 0,
+      cloneCount: 0,
       updatedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
     db.savedBuilds.unshift(saved);
@@ -2795,6 +3180,27 @@ function createApiApp() {
       res.status(404).json({ error: "Saved build not found." });
       return;
     }
+    res.json({ savedBuild: found });
+  });
+  app.get("/api/community/builds", (req, res) => {
+    const db = getDb();
+    const buildSlug = String(req.query.build || "").trim() || void 0;
+    const currency = String(req.query.currency || "USD").trim().toUpperCase() || "USD";
+    const communityBuilds = buildCommunityBuildSummaries(db, { buildSlug, currency });
+    const monthlyOrdersByBuild = computeMonthlyBuildCounts(db.builds, db.orders);
+    res.json({ communityBuilds, monthlyOrdersByBuild });
+  });
+  app.post("/api/community/builds/:id/clone", (req, res) => {
+    const db = getDb();
+    const found = db.savedBuilds.find(
+      (s) => s.isPublic && (s.id === req.params.id || s.shareToken === req.params.id)
+    );
+    if (!found) {
+      res.status(404).json({ error: "Public community build not found." });
+      return;
+    }
+    found.cloneCount = (found.cloneCount ?? 0) + 1;
+    saveDb(db);
     res.json({ savedBuild: found });
   });
   app.post("/api/orders/checkout", (req, res) => {
@@ -2852,6 +3258,7 @@ function createApiApp() {
       grandTotalDisplay: quote.grandTotalDisplay,
       status: "Confirmed",
       referralCodeUsed: attributedReferrerId ? cleanReferralCode : void 0,
+      buildSlugs: Array.from(new Set(quote.buildResults.map((b) => b.buildSlug))),
       itemsSummary,
       trackingEvents: [
         {
@@ -3066,6 +3473,59 @@ function createApiApp() {
       referralRules: db.referralRules,
       insights
     });
+  });
+  app.patch("/api/account/builds/:id", requireCustomer, (req, res) => {
+    const db = getDb();
+    const saved = db.savedBuilds.find(
+      (b) => b.id === req.params.id && b.customerId === req.auth.sub
+    );
+    if (!saved) {
+      res.status(404).json({ error: "Saved build not found." });
+      return;
+    }
+    const customer = db.customers.find((c) => c.id === req.auth.sub);
+    const body = req.body;
+    if (typeof body.customName === "string" && body.customName.trim()) {
+      saved.customName = body.customName.trim().slice(0, 80);
+    }
+    if (typeof body.notes === "string") {
+      saved.notes = body.notes.trim() ? body.notes.trim().slice(0, 220) : void 0;
+    }
+    if (typeof body.isPublic === "boolean") {
+      saved.isPublic = body.isPublic;
+      if (body.isPublic && !saved.authorDisplayName) {
+        saved.authorDisplayName = formatAuthorDisplayName(customer?.fullName);
+      }
+    }
+    let appliedAction;
+    let targetSlotLabel;
+    if (typeof body.addProductSku === "string" && body.addProductSku.trim()) {
+      const targetSku = body.addProductSku.trim();
+      const build = db.builds.find((b) => b.slug === saved.buildSlug && b.isActive);
+      const product = db.products.find((p) => p.sku === targetSku && p.isActive);
+      if (!build || !product) {
+        res.status(404).json({ error: "Target build or product is unavailable." });
+        return;
+      }
+      const applied = applyProductToSavedBuild({
+        savedBuild: saved,
+        build,
+        product
+      });
+      if (applied.appliedAction === "not_compatible") {
+        res.status(422).json({
+          error: `Category lock protection: "${product.name}" cannot be inserted into "${build.name}".`
+        });
+        return;
+      }
+      saved.items = applied.nextSavedBuild.items;
+      saved.extraSkus = applied.nextSavedBuild.extraSkus;
+      appliedAction = applied.appliedAction;
+      targetSlotLabel = applied.targetSlotLabel;
+    }
+    saved.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    saveDb(db);
+    res.json({ savedBuild: saved, appliedAction, targetSlotLabel });
   });
   app.delete("/api/account/builds/:id", requireCustomer, (req, res) => {
     const db = getDb();

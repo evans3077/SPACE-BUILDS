@@ -72,6 +72,8 @@ interface CustomerPortalViewProps {
   onResumeSavedBuild: (saved: SavedBuild) => void;
   onTrackOrder: (orderNumber: string) => void;
   onBrowseBuilds?: () => void;
+  onOpenCommunity?: () => void;
+  onSavedBuildsChanged?: (builds: SavedBuild[]) => void;
 }
 
 interface AccountOverviewPayload {
@@ -100,6 +102,8 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
   onResumeSavedBuild,
   onTrackOrder,
   onBrowseBuilds,
+  onOpenCommunity,
+  onSavedBuildsChanged,
 }) => {
   const [mode, setMode] = React.useState<CustomerAuthMode>(initialMode);
   const [email, setEmail] = React.useState('');
@@ -132,7 +136,8 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
   const loadAccountOverview = React.useCallback(async (token: string) => {
     const res = await apiRequest<AccountOverviewPayload>('/api/account/me', { token });
     setOverview(res);
-  }, []);
+    onSavedBuildsChanged?.(res.savedBuilds);
+  }, [onSavedBuildsChanged]);
 
   React.useEffect(() => {
     if (!customerToken) {
@@ -194,6 +199,20 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
       setAuthError((err as Error).message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleToggleBuildPublic = async (sb: SavedBuild) => {
+    if (!customerToken) return;
+    try {
+      await apiRequest<{ savedBuild: SavedBuild }>(`/api/account/builds/${encodeURIComponent(sb.id)}`, {
+        method: 'PATCH',
+        token: customerToken,
+        body: { isPublic: !sb.isPublic },
+      });
+      await loadAccountOverview(customerToken);
+    } catch {
+      // ignore
     }
   };
 
@@ -737,6 +756,19 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                         </button>
                         <button
                           type="button"
+                          onClick={() => handleToggleBuildPublic(sb)}
+                          aria-pressed={Boolean(sb.isPublic)}
+                          className={`inline-flex h-9 items-center justify-center gap-1 whitespace-nowrap border px-3 text-xs font-semibold transition-colors ${
+                            sb.isPublic
+                              ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700'
+                              : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]'
+                          }`}
+                          style={{ borderRadius: 'var(--radius-button)' }}
+                        >
+                          <span>{sb.isPublic ? 'Public in Community' : 'Make Public'}</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => {
                             navigator.clipboard?.writeText(shareBuildUrl).catch(() => {});
                             setCopiedBuildId(sb.id);
@@ -763,6 +795,15 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                           <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
+                      {sb.isPublic && onOpenCommunity && (
+                        <button
+                          type="button"
+                          onClick={onOpenCommunity}
+                          className="mt-2 self-start text-[11px] font-semibold text-[var(--brand-primary)] hover:underline"
+                        >
+                          View in Community Gallery →
+                        </button>
+                      )}
                     </div>
                   );
                 })

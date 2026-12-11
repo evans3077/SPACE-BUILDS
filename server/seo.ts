@@ -157,6 +157,9 @@ function buildRouteHeadModel(req: Request, db: SpaceBuildsDatabase) {
   } else if (reqPath === '/shop') {
     title = `Hardware Catalog | ${storeName}`;
     description = `Browse workstations, GPUs, monitors, keyboards, creator audio, and mobile gear at ${storeName}.`;
+  } else if (reqPath === '/community') {
+    title = `Community Custom Builds Gallery | ${storeName}`;
+    description = `Browse real customer workstation, developer, creator, and gaming builds on ${storeName} and clone any setup straight into the configurator.`;
   }
 
   const tags: string[] = [
@@ -224,6 +227,7 @@ export function buildSitemapXml(req: Request, db: SpaceBuildsDatabase): string {
   const urls: string[] = [
     `${baseUrl}/`,
     `${baseUrl}/shop`,
+    `${baseUrl}/community`,
     ...categories.map((c) => `${baseUrl}/categories/${c.slug}`),
     ...db.builds.filter((b) => b.isActive).map((b) => `${baseUrl}/builds/${b.slug}`),
     ...db.products.filter((p) => p.isActive).map((p) => `${baseUrl}/products/${p.slug}`),
