@@ -313,6 +313,36 @@ test('6-Theme switching, admin hex overrides, and SSR HTML token injection prese
     assert.ok(blueprintCurrencies.includes('USD'));
     assert.ok(blueprintCurrencies.includes('GBP'));
     assert.ok(blueprintCurrencies.includes('KES'));
+
+    // 6. Switch to Warm Creator & Workspace and verify warm oat/espresso SSR tokens, generous radii, FAQs, and USD/GBP/KES
+    const switchWarm = await fetch(`${baseUrl}/api/admin/themes/activate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ themeKey: 'warm-creator' }),
+    });
+    assert.equal(switchWarm.status, 200);
+
+    const warmHtml = applySsrHeadToHtml(templateHtml, fakeReq, getDb());
+    assert.ok(warmHtml.includes('data-theme="warm-creator"'));
+    assert.ok(warmHtml.includes('data-theme-mode="light"'));
+    assert.ok(warmHtml.includes('data-hero-mode="dark"'));
+    assert.ok(warmHtml.includes('--bg-canvas:#F9F5EE'));
+    assert.ok(warmHtml.includes('--bg-hero:#1B1612'));
+    assert.ok(warmHtml.includes('--radius-card:1rem'));
+    assert.ok(warmHtml.includes('--hero-grid-opacity:0'));
+    assert.ok(warmHtml.includes('--brand-primary:#EAB308'));
+    assert.ok(warmHtml.includes('--on-primary:#0B1220'));
+    assert.ok(warmHtml.includes('"@type":"FAQPage"'));
+
+    const warmBoot = await fetch(`${baseUrl}/api/storefront/bootstrap`).then((r) => r.json());
+    assert.equal(warmBoot.activeTheme.themeKey, 'warm-creator');
+    const warmCurrencies = (warmBoot.currencies as Array<{ code: string; isActive: boolean }>)
+      .filter((c) => c.isActive)
+      .map((c) => c.code);
+    assert.ok(warmCurrencies.includes('USD'));
+    assert.ok(warmCurrencies.includes('GBP'));
+    assert.ok(warmCurrencies.includes('KES'));
+    assert.ok(Array.isArray(warmBoot.storefrontFaqs) && warmBoot.storefrontFaqs.length > 0);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     try {

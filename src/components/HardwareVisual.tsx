@@ -73,10 +73,9 @@ export const HardwareVisual: React.FC<HardwareVisualProps> = ({
 
   return (
     <div
-      className={`sb-visual-frame relative overflow-hidden border border-[var(--border-hairline)]/80 transition-colors ${
+      className={`sb-visual-frame relative overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-hairline)]/80 transition-colors ${
         useRealProductPhoto ? 'bg-white' : 'bg-[var(--bg-studio-pad)]'
       } ${className}`}
-      style={{ borderRadius: 'var(--radius-card)' }}
     >
       {showSvgFallback ? (
         <div className="flex h-full w-full items-center justify-center p-4" aria-hidden="true">

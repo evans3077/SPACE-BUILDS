@@ -185,6 +185,46 @@ test('Modular Grid / Blueprint defines CAD drafting surfaces, schematic cadence,
   }
 });
 
+test('Warm Creator & Workspace defines warm oat/parchment surfaces, generous radii, soft motion, and WCAG AA contrast', () => {
+  const orbital = THEME_PRESETS['orbital-command'];
+  const warm = THEME_PRESETS['warm-creator'];
+
+  assert.equal(warm.mode, 'light');
+  assert.equal(warm.heroMode, 'dark');
+  assert.equal(warm.densityProfile, 'warm');
+  assert.equal(warm.tokens.radiusCard, '1rem');
+  assert.equal(warm.tokens.radiusButton, '0.625rem');
+  assert.equal(warm.tokens.heroGridOpacity, '0');
+  assert.ok(parseInt(warm.tokens.motionCardMs, 10) > parseInt(orbital.tokens.motionCardMs, 10));
+
+  // Warm oat canvas, creamy parchment, muted sand, and espresso hero contrast checks
+  assert.ok(getContrastRatio(warm.tokens.textPrimary, warm.tokens.bgCanvas) >= 14);
+  assert.ok(getContrastRatio(warm.tokens.textSecondary, warm.tokens.bgSurfaceMuted) >= 5.0);
+  assert.ok(getContrastRatio(warm.tokens.textHero, warm.tokens.bgHero) >= 15);
+  assert.ok(getContrastRatio(warm.tokens.textHeroMuted, warm.tokens.bgHero) >= 7.5);
+  assert.ok(getContrastRatio(warm.tokens.statusSuccessInk, warm.tokens.bgSurfaceMuted) >= 4.5);
+  assert.ok(getContrastRatio(warm.tokens.statusSaleInk, warm.tokens.bgSurfaceMuted) >= 4.5);
+  assert.ok(getContrastRatio(warm.tokens.statusDangerInk, warm.tokens.bgSurfaceMuted) >= 4.5);
+
+  const personaSlugs = [
+    'ai-workforce',
+    'developers-dream',
+    'home-office-setup',
+    'gamer-setup',
+    'graphic-designer',
+    'content-creator',
+    'mobile-ecosystem',
+  ];
+  for (const slug of personaSlugs) {
+    const persona = getPersonaProfile(slug);
+    const heroMixed = mixHexColors(persona.accentColor, warm.tokens.textHero, 0.42);
+    assert.ok(
+      getContrastRatio(heroMixed, warm.tokens.bgHero) >= 4.5,
+      `${slug} persona mix failed on Warm Creator dark espresso hero (${heroMixed})`
+    );
+  }
+});
+
 test('admin hex overrides remain WCAG AA legible across Studio Minimalist, Orbital Command, and dark Esports theme', () => {
   const palettes = [
     {
@@ -332,4 +372,26 @@ test('resolveBrandColorTokens produces complete CSS var payload for SSR and runt
   assert.equal(blueprint.cssVars['--hero-grid-opacity'], '1');
   assert.equal(blueprint.cssVars['--hero-ambient-opacity'], '0.85');
   assert.ok(getContrastRatio(blueprint.primaryInkOnCanvas, blueprint.cssVars['--bg-canvas']) >= 4.5);
+
+  const warm = resolveBrandColorTokens('warm-creator', {
+    primaryHex: '#B45309',
+    accentHex: '#F59E0B',
+    surfaceTintHex: '#FEF3C7',
+    onPrimaryHex: '#FFFFFF',
+    onAccentHex: '#0F172A',
+  });
+
+  assert.equal(warm.mode, 'light');
+  assert.equal(warm.heroMode, 'dark');
+  assert.equal(warm.cssVars['--bg-canvas'], '#F9F5EE');
+  assert.equal(warm.cssVars['--bg-surface'], '#FFFDF9');
+  assert.equal(warm.cssVars['--bg-surface-muted'], '#F1EADF');
+  assert.equal(warm.cssVars['--bg-hero'], '#1B1612');
+  assert.equal(warm.cssVars['--radius-card'], '1rem');
+  assert.equal(warm.cssVars['--radius-button'], '0.625rem');
+  assert.equal(warm.cssVars['--hero-grid-opacity'], '0');
+  assert.equal(warm.cssVars['--hero-ambient-opacity'], '0.72');
+  assert.equal(warm.cssVars['--status-sale-ink'], '#9A450A');
+  assert.equal(warm.cssVars['--status-danger-ink'], '#B91C1C');
+  assert.ok(getContrastRatio(warm.primaryInkOnCanvas, warm.cssVars['--bg-canvas']) >= 4.5);
 });

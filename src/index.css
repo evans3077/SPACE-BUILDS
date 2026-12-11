@@ -181,7 +181,9 @@
   --display-tracking: -0.02em;
   --hero-grid-opacity: 0;
   --status-success-ink: #047857;
-  --status-sale-ink: #B45309;
+  --status-sale-ink: #9A450A;
+  --status-danger-ink: #B91C1C;
+  --hero-ambient-opacity: 0.72;
 }
 
 /* Theme 6: Compact Mobile-First Express — Fast high-scan utility cadence */
@@ -384,6 +386,54 @@ html[data-theme="studio-minimalist"] .sb-gallery-card:hover .sb-visual-frame {
 html[data-theme="studio-minimalist"] .sb-gallery-card:hover .sb-gallery-img,
 html[data-theme="studio-minimalist"] .sb-gallery-card:focus-within .sb-gallery-img {
   transform: scale3d(1.02, 1.02, 1);
+}
+
+/* Warm Creator & Workspace: sunlit oat desk lookbook, generous radii, soft diffused elevation */
+html[data-theme="warm-creator"] body {
+  background-image:
+    radial-gradient(900px circle at 14% 0%, rgba(217, 119, 6, 0.045), transparent 60%),
+    radial-gradient(760px circle at 86% 24%, rgba(180, 83, 9, 0.035), transparent 62%);
+}
+
+html[data-theme="warm-creator"] .sb-command-panel {
+  border-top-width: 1px;
+  border-top-color: var(--border-hairline);
+  box-shadow: var(--card-shadow);
+}
+
+html[data-theme="warm-creator"] .sb-gallery-card {
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-card);
+  background-color: var(--bg-surface);
+  padding: 0.75rem;
+  box-shadow: var(--card-shadow);
+  transition:
+    transform var(--motion-card, 260ms) var(--motion-ease, cubic-bezier(0.16, 1, 0.3, 1)),
+    border-color var(--motion-fast, 200ms) ease,
+    box-shadow var(--motion-card, 260ms) ease;
+}
+
+html[data-theme="warm-creator"] .sb-gallery-card:hover {
+  transform: translate3d(0, -2px, 0);
+  border-color: color-mix(in srgb, var(--brand-primary) 42%, var(--border-hairline));
+  box-shadow: var(--card-shadow-hover);
+}
+
+html[data-theme="warm-creator"] .sb-gallery-card .sb-visual-frame {
+  border-radius: var(--radius-button);
+  border-color: color-mix(in srgb, var(--border-hairline) 75%, transparent);
+}
+
+html[data-theme="warm-creator"] .sb-community-card {
+  border-top-width: 2px;
+}
+
+html[data-theme="warm-creator"] .sb-faq-list {
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-card);
+  background-color: var(--bg-surface);
+  padding-inline: 1.5rem;
+  box-shadow: var(--card-shadow);
 }
 
 /* Subtle coordinate grid strictly in hero dark command plane */

@@ -225,8 +225,8 @@ export const THEME_PRESETS: Record<ThemeKey, ThemePreset> = {
       displayTracking: '-0.02em',
       heroGridOpacity: '0',
       statusSuccessInk: '#047857',
-      statusSaleInk: '#B45309',
-      statusDangerInk: '#DC2626',
+      statusSaleInk: '#9A450A',
+      statusDangerInk: '#B91C1C',
     },
   },
   'mobile-express': {
@@ -438,9 +438,11 @@ export function resolveBrandColorTokens(
       ? '1.15'
       : preset.themeKey === 'modular-blueprint'
         ? '0.85'
-        : isLightHero
-          ? '0.42'
-          : '1';
+        : preset.themeKey === 'warm-creator'
+          ? '0.72'
+          : isLightHero
+            ? '0.42'
+            : '1';
 
   const cssVars: Record<string, string> = {
     '--bg-canvas': preset.tokens.bgCanvas,
