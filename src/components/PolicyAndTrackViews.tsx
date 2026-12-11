@@ -1,9 +1,10 @@
 import React from 'react';
-import { ArrowLeft, CheckCircle2, FileText, PackageCheck, Search } from 'lucide-react';
+import { CheckCircle2, FileText, PackageCheck, Search } from 'lucide-react';
 import { storeConfig } from '../config/store.config';
 import type { CurrencyConfig, LegalDocument, Order } from '../types';
 import { apiRequest } from '../lib/api';
 import { formatMoney } from '../lib/currency';
+import { Breadcrumbs } from './Breadcrumbs';
 
 interface PolicyViewProps {
   slug: string;
@@ -31,14 +32,14 @@ export const PolicyView: React.FC<PolicyViewProps> = ({ slug, onBackHome }) => {
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:px-8">
-      <button
-        type="button"
-        onClick={onBackHome}
-        className="mb-6 inline-flex items-center gap-2 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-      >
-        <ArrowLeft className="h-4 w-4" />
-        Back to Storefront
-      </button>
+      <Breadcrumbs
+        className="mb-5"
+        items={[
+          { label: 'Home', href: '/', onClick: onBackHome },
+          { label: 'Store Policies' },
+          { label: policy?.title || slug },
+        ]}
+      />
 
       {error && (
         <div className="border border-red-500/30 bg-red-500/10 p-4 text-sm text-[var(--status-danger-ink)]" style={{ borderRadius: 'var(--radius-card)' }}>
@@ -86,6 +87,7 @@ interface OrderTrackViewProps {
   };
   paymentRedirectHint?: string;
   customerToken?: string | null;
+  onNavigate?: (path: string) => void;
 }
 
 function formatPaymentStatusLabel(status?: Order['paymentStatus']): string {
@@ -111,6 +113,7 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
   paymentCapabilities,
   paymentRedirectHint = '',
   customerToken = null,
+  onNavigate,
 }) => {
   const [orderNumber, setOrderNumber] = React.useState(initialOrderNumber);
   const [email, setEmail] = React.useState('');
@@ -220,6 +223,16 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:px-8">
+      <Breadcrumbs
+        className="mb-5"
+        items={[
+          { label: 'Home', href: '/', onClick: () => onNavigate?.('/') },
+          order
+            ? { label: 'Track Order', href: '/track', onClick: () => onNavigate?.('/track') }
+            : { label: 'Track Order' },
+          ...(order ? [{ label: order.orderNumber }] : []),
+        ]}
+      />
       <div
         className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 sm:p-8"
         style={{ borderRadius: 'var(--radius-card)' }}

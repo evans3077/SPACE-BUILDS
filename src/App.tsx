@@ -433,6 +433,7 @@ export const App: React.FC = () => {
               navigate(`/builds/${sb.buildSlug}`);
             }}
             onBackToShop={() => navigate('/shop')}
+            onNavigate={navigate}
             onOpenProduct={(slug) => navigate(`/products/${slug}`)}
             onAddStandaloneItem={handleAddStandaloneItem}
             onLaunchBuildByName={handleLaunchBuildByName}
@@ -452,6 +453,7 @@ export const App: React.FC = () => {
             allBuilds={allBuilds}
             currency={activeCurrency}
             initialBuildSlug={initialBuildName}
+            onNavigate={navigate}
             onCloneBuild={(cloned) => {
               setResumeBuild(cloned);
               navigate(`/builds/${cloned.buildSlug}?saved=${encodeURIComponent(cloned.shareToken)}`);
@@ -468,6 +470,7 @@ export const App: React.FC = () => {
             paymentCapabilities={bootstrap.paymentCapabilities}
             paymentRedirectHint={initialPaymentHint}
             customerToken={customerToken}
+            onNavigate={navigate}
           />
         ) : isAccountOrAuthRoute ? (
           <CustomerPortalView
@@ -495,6 +498,7 @@ export const App: React.FC = () => {
             }}
             onBrowseBuilds={() => navigate('/')}
             onOpenCommunity={() => navigate('/community')}
+            onNavigate={navigate}
             onSavedBuildsChanged={setCustomerSavedBuilds}
           />
         ) : isAdminRoute ? (
@@ -502,6 +506,7 @@ export const App: React.FC = () => {
             adminToken={adminToken}
             isDemoRoute={isAdminDemo}
             onNavigateAdminMode={(demo) => navigate(demo ? '/admin/demo' : '/admin')}
+            onNavigate={navigate}
             onAdminAuthenticated={(token) => setAdminToken(token)}
             onAdminLogout={() => setAdminToken(null)}
             onRefreshStorefront={fetchBootstrapAndHome}
@@ -517,6 +522,7 @@ export const App: React.FC = () => {
             layoutVariant={activeLayoutVariant}
             comparedSkus={comparedProducts.map((p) => p.sku)}
             onToggleCompare={handleToggleCompare}
+            onNavigate={navigate}
             onOpenProduct={(slug) => navigate(`/products/${slug}`)}
             onAddStandaloneItem={handleAddStandaloneItem}
             onLaunchBuildSlug={(buildSlug) => {

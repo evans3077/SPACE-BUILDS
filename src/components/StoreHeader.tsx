@@ -42,8 +42,25 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
   const [shopDropdownOpen, setShopDropdownOpen] = React.useState(false);
   const [mobileShopOpen, setMobileShopOpen] = React.useState(false);
   const shopDropdownRef = React.useRef<HTMLDivElement | null>(null);
+  const headerRef = React.useRef<HTMLElement | null>(null);
   const hoverCloseTimer = React.useRef<number | null>(null);
   const lastHoverOpenAtRef = React.useRef<number>(0);
+
+  React.useEffect(() => {
+    if (typeof window === 'undefined' || !headerRef.current) return;
+    const el = headerRef.current;
+    const syncHeight = () => {
+      document.documentElement.style.setProperty('--sb-header-height', `${el.offsetHeight}px`);
+    };
+    syncHeight();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(syncHeight);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', syncHeight, { passive: true });
+    return () => window.removeEventListener('resize', syncHeight);
+  }, [layoutVariant, mobileMenuOpen]);
 
   const navLinks = React.useMemo(
     () =>
@@ -131,7 +148,7 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
         : 'h-16';
 
   return (
-    <header className={`sticky top-0 z-40 ${headerBorderClass} bg-[var(--bg-surface)]/95 backdrop-blur-md`}>
+    <header ref={headerRef} className={`sticky top-0 z-40 ${headerBorderClass} bg-[var(--bg-surface)]/95 backdrop-blur-md`}>
       <div className={`mx-auto flex ${headerHeightClass} max-w-7xl items-center justify-between gap-4 px-4 sm:gap-8 sm:px-6 lg:px-8`}>
         {/* Left Zone: Store Identity (Theme-Differentiated Chrome) */}
         <div className="flex min-w-0 items-center gap-3">

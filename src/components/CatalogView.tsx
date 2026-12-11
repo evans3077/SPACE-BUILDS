@@ -19,6 +19,8 @@ import { apiRequest } from '../lib/api';
 import { formatMoney, getDisplayProductPrices } from '../lib/currency';
 import { getPersonaProfile } from '../lib/personaProfiles';
 import { HardwareVisual } from './HardwareVisual';
+import { Breadcrumbs } from './Breadcrumbs';
+import { ScrollRevealSubnav } from './ScrollRevealSubnav';
 
 interface CatalogViewProps {
   currency: CurrencyConfig;
@@ -30,6 +32,7 @@ interface CatalogViewProps {
   layoutVariant?: StorefrontLayoutVariant;
   comparedSkus?: string[];
   onToggleCompare?: (product: Product) => void;
+  onNavigate?: (path: string) => void;
   onOpenProduct: (slug: string) => void;
   onAddStandaloneItem: (product: Product) => void;
   onLaunchBuildSlug?: (slug: string) => void;
@@ -49,6 +52,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   layoutVariant = 'command-deck',
   comparedSkus = [],
   onToggleCompare,
+  onNavigate,
   onOpenProduct,
   onAddStandaloneItem,
   onLaunchBuildSlug,
@@ -271,8 +275,36 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
 
   const HeadingTag = isStandalonePage ? 'h1' : 'h2';
 
+  const catalogSectionRef = React.useRef<HTMLElement | null>(null);
+
   return (
-    <section className="sb-section-rhythm mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+    <section ref={catalogSectionRef} className="sb-section-rhythm scroll-mt-32 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      {isStandalonePage && (
+        <Breadcrumbs
+          className="mb-4"
+          items={[
+            { label: 'Home', href: '/', onClick: () => onNavigate?.('/') },
+            activeCategoryObj || activeBuildObj || dealsOnly
+              ? {
+                  label: storeConfig.terminology.catalogTitle,
+                  href: '/shop',
+                  onClick: () => {
+                    clearAllFilters();
+                    onNavigate?.('/shop');
+                  },
+                }
+              : { label: storeConfig.terminology.catalogTitle },
+            ...(activeCategoryObj
+              ? [{ label: activeCategoryObj.name }]
+              : activeBuildObj
+                ? [{ label: `Used in ${activeBuildObj.name}` }]
+                : dealsOnly
+                  ? [{ label: 'Storefront Sales' }]
+                  : []),
+          ]}
+        />
+      )}
+
       {/* Clean Quiet Catalog Header & Controls */}
       <div className="flex flex-col justify-between gap-4 border-b border-[var(--border-hairline)] pb-6 lg:flex-row lg:items-end">
         <div>
@@ -398,60 +430,118 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
         </div>
       </div>
 
-      {/* Persona-Aware Quick Strip (Phase 2.1) */}
-      {builds.length > 0 && (
-        <div className="mt-4 space-y-3">
-          <div
-            className="flex items-center gap-2 overflow-x-auto pb-1"
-            role="group"
-            aria-label="Filter hardware by build persona"
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedBuildName('');
-                setPage(1);
-              }}
-              className={`inline-flex h-10 shrink-0 items-center whitespace-nowrap border px-3 text-xs font-semibold transition-colors ${
-                selectedBuildName === ''
-                  ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
-                  : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]'
-              }`}
-              style={{ borderRadius: 'var(--radius-button)' }}
-            >
-              All Setups
-            </button>
-            {builds.map((b) => {
-              const active = selectedBuildName.toLowerCase() === b.name.toLowerCase();
-              const persona = getPersonaProfile(b.slug, b.name);
-              return (
-                <button
-                  key={b.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedBuildName((prev) => (prev.toLowerCase() === b.name.toLowerCase() ? '' : b.name));
-                    setPage(1);
-                  }}
-                  className={`inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap border px-3 text-xs font-semibold transition-colors ${
-                    active
-                      ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
-                      : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]'
-                  }`}
-                  style={{
-                    borderRadius: 'var(--radius-button)',
-                    borderColor: active ? persona.accentColor : undefined,
-                  }}
+      {/* Persona-Aware Quick Strip + Scroll-Up Subnav (Phase 2.1) */}
+      <ScrollRevealSubnav
+        ariaLabel="Quick Catalog Controls"
+        sectionLabel="Catalog"
+        inlineClassName={builds.length > 0 ? 'mt-4 space-y-3' : 'mt-2'}
+        renderContent={(mode) => {
+          if (mode === 'inline' && builds.length === 0) {
+            return <div className="h-1" aria-hidden="true" />;
+          }
+          return (
+            <div className={mode === 'floating' ? 'flex items-center justify-between gap-2' : 'space-y-3'}>
+              {builds.length > 0 && (
+                <div
+                  className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-0.5"
+                  role="group"
+                  aria-label="Filter hardware by build persona"
                 >
-                  <span
-                    className="h-2 w-2 shrink-0 rounded-full"
-                    style={{ backgroundColor: persona.accentColor }}
-                    aria-hidden="true"
-                  />
-                  <span>Used in {b.name}</span>
-                </button>
-              );
-            })}
-          </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedBuildName('');
+                      setPage(1);
+                    }}
+                    className={`inline-flex shrink-0 items-center whitespace-nowrap border px-3 text-xs font-semibold transition-colors ${
+                      mode === 'floating' ? 'h-9' : 'h-10'
+                    } ${
+                      selectedBuildName === ''
+                        ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]'
+                    }`}
+                    style={{ borderRadius: 'var(--radius-button)' }}
+                  >
+                    All Setups
+                  </button>
+                  {builds.map((b) => {
+                    const active = selectedBuildName.toLowerCase() === b.name.toLowerCase();
+                    const persona = getPersonaProfile(b.slug, b.name);
+                    return (
+                      <button
+                        key={`${mode}-${b.id}`}
+                        type="button"
+                        onClick={() => {
+                          setSelectedBuildName((prev) =>
+                            prev.toLowerCase() === b.name.toLowerCase() ? '' : b.name
+                          );
+                          setPage(1);
+                        }}
+                        className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border px-3 text-xs font-semibold transition-colors ${
+                          mode === 'floating' ? 'h-9' : 'h-10'
+                        } ${
+                          active
+                            ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                            : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]'
+                        }`}
+                        style={{
+                          borderRadius: 'var(--radius-button)',
+                          borderColor: active ? persona.accentColor : undefined,
+                        }}
+                      >
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full"
+                          style={{ backgroundColor: persona.accentColor }}
+                          aria-hidden="true"
+                        />
+                        <span>{mode === 'floating' ? b.name : `Used in ${b.name}`}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {mode === 'floating' && (
+                <div className="flex shrink-0 items-center gap-2">
+                  <select
+                    value={sortMode}
+                    onChange={(e) => {
+                      setSortMode(e.target.value as SortMode);
+                      setPage(1);
+                    }}
+                    className="hidden h-9 cursor-pointer border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs font-semibold text-[var(--text-primary)] sm:inline-flex"
+                    style={{ borderRadius: 'var(--radius-button)' }}
+                    aria-label="Quick sort catalog"
+                  >
+                    <option value="featured">Featured</option>
+                    <option value="price-asc">Price: Low-High</option>
+                    <option value="price-desc">Price: High-Low</option>
+                    <option value="stock-desc">In Stock</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFiltersOpen(true);
+                      catalogSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                    className={`inline-flex h-9 shrink-0 items-center gap-1.5 border px-3 text-xs font-semibold ${
+                      activeFilterCount > 0
+                        ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
+                    }`}
+                    style={{ borderRadius: 'var(--radius-button)' }}
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        }}
+      />
+      {builds.length > 0 && (
+        <div className="mt-3 space-y-3">
 
           {activeBuildObj && onLaunchBuildSlug && (
             <div

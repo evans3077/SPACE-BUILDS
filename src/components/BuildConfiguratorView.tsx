@@ -55,7 +55,9 @@ import {
 import { copyToClipboard } from '../lib/clipboard';
 import { getViewportBucket, trackEcommerceEvent } from './ClientSeoAndAnalytics';
 import { useFocusTrap } from './AccessibleModal';
+import { Breadcrumbs } from './Breadcrumbs';
 import { HardwareVisual } from './HardwareVisual';
+import { ScrollRevealSubnav } from './ScrollRevealSubnav';
 
 function renderConfiguratorPersonaIcon(iconKey: PersonaIconKey, className = 'h-3.5 w-3.5') {
   switch (iconKey) {
@@ -597,17 +599,18 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
       </div>
 
       {/* Top Breadcrumb & Ownership Name Input */}
+      <Breadcrumbs
+        className="mb-3"
+        items={[
+          { label: 'Home', href: '/', onClick: onBackHome },
+          { label: storeConfig.terminology.bundlePlural, href: '/', onClick: onBackHome },
+          { label: build.name },
+        ]}
+      />
+
       <div className="flex flex-col justify-between gap-4 border-b border-[var(--border-hairline)] pb-5 sm:flex-row sm:items-center">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={onBackHome}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              All Space Builds
-            </button>
             <span
               className="inline-flex items-center gap-1 border px-2 py-0.5 text-[11px] font-semibold"
               style={{
@@ -813,32 +816,41 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
         </div>
       )}
 
-      {/* Quick Persona Switcher Strip (Preserves Guided Persona Model Across Mobile & Desktop) */}
+      {/* Quick Persona Switcher Strip + Scroll-Up Subnav */}
       {allBuilds.length > 1 && onSelectBuildSlug && (
-        <div className="mt-4 flex items-center gap-2 overflow-x-auto pb-1" aria-label="Switch persona setup">
-          {allBuilds.map((b) => {
-            const isCurrent = b.slug === build.slug;
-            const bPersona = getPersonaProfile(b.slug, b.name);
-            return (
-              <button
-                key={b.id}
-                type="button"
-                onClick={() => onSelectBuildSlug(b.slug)}
-                className={`shrink-0 whitespace-nowrap border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  isCurrent
-                    ? 'border-transparent bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
-                    : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]/60 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-                style={{
-                  borderRadius: 'var(--radius-button)',
-                  borderColor: isCurrent ? bPersona.accentColor : undefined,
-                }}
-              >
-                {b.name}
-              </button>
-            );
-          })}
-        </div>
+        <ScrollRevealSubnav
+          ariaLabel="Quick Build Switcher"
+          sectionLabel="Builds"
+          inlineClassName="mt-4"
+          renderContent={(mode) => (
+            <div className={`flex items-center gap-2 overflow-x-auto ${mode === 'inline' ? 'pb-1' : 'py-0.5'}`} aria-label="Switch persona setup">
+              {allBuilds.map((b) => {
+                const isCurrent = b.slug === build.slug;
+                const bPersona = getPersonaProfile(b.slug, b.name);
+                return (
+                  <button
+                    key={`${mode}-${b.id}`}
+                    type="button"
+                    onClick={() => onSelectBuildSlug(b.slug)}
+                    className={`inline-flex shrink-0 items-center whitespace-nowrap border px-3 text-xs font-semibold transition-colors ${
+                      mode === 'floating' ? 'h-9' : 'py-1.5'
+                    } ${
+                      isCurrent
+                        ? 'border-transparent bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]/60 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                    style={{
+                      borderRadius: 'var(--radius-button)',
+                      borderColor: isCurrent ? bPersona.accentColor : undefined,
+                    }}
+                  >
+                    {b.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        />
       )}
 
       {/* Early Mobile Tiered Bundle Progress Meter (Above Component Scroll on Mobile) */}

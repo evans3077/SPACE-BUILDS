@@ -42,6 +42,8 @@ import { AdminMarketingTab } from './admin/AdminMarketingTab';
 import { AdminOrdersTab } from './admin/AdminOrdersTab';
 import { AdminStoreSetupTab } from './admin/AdminStoreSetupTab';
 import { AdminThemeColorsTab } from './admin/AdminThemeColorsTab';
+import { Breadcrumbs } from './Breadcrumbs';
+import { ScrollRevealSubnav } from './ScrollRevealSubnav';
 import type {
   AdminAuthStatus,
   AdminOverviewPayload,
@@ -59,6 +61,7 @@ interface AdminDashboardViewProps {
   adminToken: string | null;
   isDemoRoute?: boolean;
   onNavigateAdminMode?: (demo: boolean) => void;
+  onNavigate?: (path: string) => void;
   onAdminAuthenticated: (token: string) => void;
   onAdminLogout: () => void;
   onRefreshStorefront: () => Promise<void>;
@@ -68,6 +71,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   adminToken,
   isDemoRoute = false,
   onNavigateAdminMode,
+  onNavigate,
   onAdminAuthenticated,
   onAdminLogout,
   onRefreshStorefront,
@@ -819,8 +823,23 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     { id: 'guide', label: 'Built-In Admin Guide', icon: BookOpen },
   ];
 
+  const activeTabLabel = tabs.find((t) => t.id === activeTab)?.label || 'Overview';
+
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+      <Breadcrumbs
+        className="mb-4"
+        items={[
+          { label: 'Home', href: '/', onClick: () => onNavigate?.('/') },
+          {
+            label: isDemoMode ? 'Admin Demo Preview' : 'Admin Console',
+            href: isDemoMode ? '/admin/demo' : '/admin',
+            onClick: () => setActiveTab('colors'),
+          },
+          { label: activeTabLabel },
+        ]}
+      />
+
       {isDemoMode && (
         <div
           className="mb-5 flex flex-wrap items-center justify-between gap-3 border border-[var(--brand-primary)] bg-[var(--surface-tint)] px-4 py-3 text-xs text-[var(--on-surface-tint)]"
@@ -906,43 +925,56 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         </div>
       )}
 
-      {/* Scrollable Mobile Tab Rail / Desktop Wrap */}
-      <div
-        className="mt-5 flex gap-2 overflow-x-auto pb-2 md:flex-wrap md:overflow-visible md:pb-0"
-        role="tablist"
-        aria-label="Admin workspace sections"
-      >
-        {tabs.map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap border px-3.5 text-xs font-semibold ${
-                active
-                  ? 'border-transparent'
-                  : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
-              }`}
-              style={
-                active
-                  ? {
-                      backgroundColor: 'var(--brand-primary)',
-                      color: 'var(--on-primary)',
-                      borderRadius: 'var(--radius-button)',
-                    }
-                  : { borderRadius: 'var(--radius-button)' }
-              }
-            >
-              <Icon className="h-3.5 w-3.5" />
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      {/* Scrollable Mobile Tab Rail / Desktop Wrap + Scroll-Up Floating Secondary Menu */}
+      <ScrollRevealSubnav
+        ariaLabel="Quick Admin Section Navigation"
+        sectionLabel="Admin"
+        inlineClassName="mt-5"
+        renderContent={(mode) => (
+          <div
+            className={`flex gap-2 overflow-x-auto ${
+              mode === 'inline'
+                ? 'pb-2 md:flex-wrap md:overflow-visible md:pb-0'
+                : 'py-0.5'
+            }`}
+            role="tablist"
+            aria-label={mode === 'inline' ? 'Admin workspace sections' : 'Admin quick workspace sections'}
+          >
+            {tabs.map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={`${mode}-${tab.id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border px-3 text-xs font-semibold ${
+                    mode === 'floating' ? 'min-h-[38px]' : 'min-h-[44px] px-3.5'
+                  } ${
+                    active
+                      ? 'border-transparent'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
+                  }`}
+                  style={
+                    active
+                      ? {
+                          backgroundColor: 'var(--brand-primary)',
+                          color: 'var(--on-primary)',
+                          borderRadius: 'var(--radius-button)',
+                        }
+                      : { borderRadius: 'var(--radius-button)' }
+                  }
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      />
 
       {activeTab === 'colors' && (
         <AdminThemeColorsTab

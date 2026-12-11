@@ -24,7 +24,9 @@ import { formatMoney, getDisplayProductPrices } from '../lib/currency';
 import { getPersonaProfile, getPersonaSurfaceStyle, STOREFRONT_TRUST_STANDARD } from '../lib/personaProfiles';
 import { buildTechnicalSpecBreakdown } from '../lib/productSpecs';
 import { trackEcommerceEvent } from './ClientSeoAndAnalytics';
+import { Breadcrumbs } from './Breadcrumbs';
 import { HardwareVisual } from './HardwareVisual';
+import { ScrollRevealSubnav } from './ScrollRevealSubnav';
 
 interface ProductDetailViewProps {
   slug: string;
@@ -36,6 +38,7 @@ interface ProductDetailViewProps {
   onSavedBuildUpdated?: (savedBuild: SavedBuild) => void;
   onResumeSavedBuild?: (savedBuild: SavedBuild) => void;
   onBackToShop: () => void;
+  onNavigate?: (path: string) => void;
   onOpenProduct: (slug: string) => void;
   onAddStandaloneItem: (product: Product) => void;
   onLaunchBuildByName: (buildName: string) => void;
@@ -56,6 +59,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   onSavedBuildUpdated,
   onResumeSavedBuild,
   onBackToShop,
+  onNavigate,
   onOpenProduct,
   onAddStandaloneItem,
   onLaunchBuildByName,
@@ -79,6 +83,8 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   const [openFaqIdx, setOpenFaqIdx] = React.useState<number | null>(0);
   const [error, setError] = React.useState('');
   const specsSectionRef = React.useRef<HTMLElement | null>(null);
+  const addonsSectionRef = React.useRef<HTMLElement | null>(null);
+  const faqsSectionRef = React.useRef<HTMLElement | null>(null);
 
   React.useEffect(() => {
     let active = true;
@@ -205,14 +211,99 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
         layoutVariant === 'express-mobile' ? 'py-6 sm:py-8' : 'py-10'
       }`}
     >
-      <button
-        type="button"
-        onClick={onBackToShop}
-        className="mb-6 inline-flex min-h-[44px] items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] sm:mb-8"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" />
-        Back to Catalog
-      </button>
+      <Breadcrumbs
+        className="mb-3"
+        items={[
+          { label: 'Home', href: '/', onClick: () => onNavigate?.('/') },
+          { label: storeConfig.terminology.catalogTitle, href: '/shop', onClick: onBackToShop },
+          {
+            label: product.category,
+            href: `/categories/${product.categorySlug}`,
+            onClick: () =>
+              onNavigate ? onNavigate(`/categories/${product.categorySlug}`) : onBackToShop(),
+          },
+          { label: product.name },
+        ]}
+      />
+
+      <ScrollRevealSubnav
+        ariaLabel="Quick Product Section Menu"
+        sectionLabel="Product"
+        inlineClassName="mb-5"
+        renderContent={(mode) => {
+          const jumpBar = (
+            <div className="flex items-center justify-between gap-2 overflow-x-auto py-0.5">
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                  className="inline-flex h-9 shrink-0 items-center border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
+                  style={{ borderRadius: 'var(--radius-button)' }}
+                >
+                  Overview
+                </button>
+                <button
+                  type="button"
+                  onClick={() => specsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                  className="inline-flex h-9 shrink-0 items-center border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
+                  style={{ borderRadius: 'var(--radius-button)' }}
+                >
+                  Specs
+                </button>
+                <button
+                  type="button"
+                  onClick={() => addonsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                  className="inline-flex h-9 shrink-0 items-center border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
+                  style={{ borderRadius: 'var(--radius-button)' }}
+                >
+                  Add-Ons
+                </button>
+                {product.aeoFaqs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => faqsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                    className="inline-flex h-9 shrink-0 items-center border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
+                    style={{ borderRadius: 'var(--radius-button)' }}
+                  >
+                    FAQs
+                  </button>
+                )}
+              </div>
+              {mode === 'floating' && (
+                <button
+                  type="button"
+                  onClick={() => onAddStandaloneItem(product)}
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 px-3 text-xs font-semibold"
+                  style={{
+                    backgroundColor: 'var(--brand-primary)',
+                    color: 'var(--on-primary)',
+                    borderRadius: 'var(--radius-button)',
+                  }}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Add · {formatMoney(prices.effective, currency)}</span>
+                </button>
+              )}
+            </div>
+          );
+
+          return mode === 'inline' ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={onBackToShop}
+                className="inline-flex min-h-[38px] items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Back to Catalog
+              </button>
+              {jumpBar}
+            </div>
+          ) : (
+            jumpBar
+          );
+        }}
+      />
 
       {layoutVariant === 'performance-lab' && (
         <div
@@ -691,7 +782,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
       <section
         id="technical-specifications"
         ref={specsSectionRef}
-        className="mt-16 border-t border-[var(--border-hairline)] pt-12 scroll-mt-24"
+        className="mt-16 scroll-mt-32 border-t border-[var(--border-hairline)] pt-12"
         aria-labelledby="tech-specs-heading"
       >
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
@@ -840,7 +931,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
       </section>
 
       {/* Essential Companions / Related Add-Ons Strip */}
-      <section className="mt-16 border-t border-[var(--border-hairline)] pt-12" aria-labelledby="related-addons-heading">
+      <section ref={addonsSectionRef} className="mt-16 scroll-mt-32 border-t border-[var(--border-hairline)] pt-12" aria-labelledby="related-addons-heading">
         <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-primary-ink)]">
@@ -929,7 +1020,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
       {/* AEO FAQ Section */}
       {product.aeoFaqs.length > 0 && (
-        <section className="mt-14 border-t border-[var(--border-hairline)] pt-10">
+        <section ref={faqsSectionRef} className="mt-14 scroll-mt-32 border-t border-[var(--border-hairline)] pt-10">
           <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
             Product Questions &amp; Compatibility
           </h2>

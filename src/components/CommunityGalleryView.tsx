@@ -29,7 +29,9 @@ import {
   type PersonaIconKey,
 } from '../lib/personaProfiles';
 import { trackEcommerceEvent } from './ClientSeoAndAnalytics';
+import { Breadcrumbs } from './Breadcrumbs';
 import { HardwareVisual } from './HardwareVisual';
+import { ScrollRevealSubnav } from './ScrollRevealSubnav';
 
 function renderPersonaIcon(iconKey: PersonaIconKey, className = 'h-3.5 w-3.5') {
   switch (iconKey) {
@@ -56,6 +58,7 @@ interface CommunityGalleryViewProps {
   allBuilds: CustomBuild[];
   currency: CurrencyConfig;
   initialBuildSlug?: string;
+  onNavigate?: (path: string) => void;
   onCloneBuild: (savedBuild: SavedBuild) => void;
   onLaunchBuildSlug: (buildSlug: string) => void;
 }
@@ -64,6 +67,7 @@ export const CommunityGalleryView: React.FC<CommunityGalleryViewProps> = ({
   allBuilds,
   currency,
   initialBuildSlug = '',
+  onNavigate,
   onCloneBuild,
   onLaunchBuildSlug,
 }) => {
@@ -154,6 +158,21 @@ export const CommunityGalleryView: React.FC<CommunityGalleryViewProps> = ({
 
   return (
     <div className="sb-section-rhythm mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <Breadcrumbs
+        className="mb-4"
+        items={[
+          { label: 'Home', href: '/', onClick: () => onNavigate?.('/') },
+          selectedBuildMeta
+            ? {
+                label: 'Community Builds',
+                href: '/community',
+                onClick: () => setSelectedPersona(''),
+              }
+            : { label: 'Community Builds' },
+          ...(selectedBuildMeta ? [{ label: selectedBuildMeta.name }] : []),
+        ]}
+      />
+
       {/* Page Header */}
       <div className="flex flex-col justify-between gap-4 border-b border-[var(--border-hairline)] pb-6 md:flex-row md:items-end">
         <div>
@@ -198,66 +217,73 @@ export const CommunityGalleryView: React.FC<CommunityGalleryViewProps> = ({
         </div>
       </div>
 
-      {/* Persona Filter Rail */}
-      <div
-        className="mt-6 flex items-center gap-2 overflow-x-auto pb-2"
-        role="tablist"
-        aria-label="Filter community builds by setup type"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={selectedPersona === ''}
-          onClick={() => setSelectedPersona('')}
-          className={`inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap border px-3.5 text-xs font-semibold transition-colors ${
-            selectedPersona === ''
-              ? 'border-transparent'
-              : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-          }`}
-          style={
-            selectedPersona === ''
-              ? {
-                  backgroundColor: 'var(--brand-primary)',
-                  color: 'var(--on-primary)',
-                  borderRadius: 'var(--radius-button)',
-                }
-              : { borderRadius: 'var(--radius-button)' }
-          }
-        >
-          <Sparkles className="h-3.5 w-3.5" />
-          <span>All Setups</span>
-        </button>
-
-        {allBuilds.map((b) => {
-          const isSelected = selectedPersona === b.slug;
-          const bPersona = getPersonaProfile(b.slug, b.name);
-          const bSurface = getPersonaSurfaceStyle(b.slug, b.name);
-          return (
+      {/* Persona Filter Rail + Scroll-Up Subnav */}
+      <ScrollRevealSubnav
+        ariaLabel="Quick Community Setup Filter"
+        sectionLabel="Community"
+        inlineClassName="mt-6"
+        renderContent={(mode) => (
+          <div
+            className={`flex items-center gap-2 overflow-x-auto ${mode === 'inline' ? 'pb-2' : 'py-0.5'}`}
+            role="tablist"
+            aria-label={mode === 'inline' ? 'Filter community builds by setup type' : 'Quick filter community builds'}
+          >
             <button
-              key={b.id}
               type="button"
               role="tab"
-              aria-selected={isSelected}
-              onClick={() => setSelectedPersona(b.slug)}
+              aria-selected={selectedPersona === ''}
+              onClick={() => setSelectedPersona('')}
               className={`inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap border px-3.5 text-xs font-semibold transition-colors ${
-                isSelected
-                  ? 'text-[var(--text-primary)]'
+                selectedPersona === ''
+                  ? 'border-transparent'
                   : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
-              style={{
-                borderRadius: 'var(--radius-button)',
-                borderColor: isSelected ? bSurface.accentColor : undefined,
-                backgroundColor: isSelected ? bSurface.tintBg : undefined,
-              }}
+              style={
+                selectedPersona === ''
+                  ? {
+                      backgroundColor: 'var(--brand-primary)',
+                      color: 'var(--on-primary)',
+                      borderRadius: 'var(--radius-button)',
+                    }
+                  : { borderRadius: 'var(--radius-button)' }
+              }
             >
-              <span style={{ color: bSurface.inkColor }}>
-                {renderPersonaIcon(bPersona.iconKey, 'h-3.5 w-3.5')}
-              </span>
-              <span>{b.name}</span>
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>All Setups</span>
             </button>
-          );
-        })}
-      </div>
+
+            {allBuilds.map((b) => {
+              const isSelected = selectedPersona === b.slug;
+              const bPersona = getPersonaProfile(b.slug, b.name);
+              const bSurface = getPersonaSurfaceStyle(b.slug, b.name);
+              return (
+                <button
+                  key={`${mode}-${b.id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => setSelectedPersona((prev) => (prev === b.slug ? '' : b.slug))}
+                  className={`inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap border px-3.5 text-xs font-semibold transition-colors ${
+                    isSelected
+                      ? 'text-[var(--text-primary)]'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                  style={{
+                    borderRadius: 'var(--radius-button)',
+                    borderColor: isSelected ? bSurface.accentColor : undefined,
+                    backgroundColor: isSelected ? bSurface.tintBg : undefined,
+                  }}
+                >
+                  <span style={{ color: bSurface.inkColor }}>
+                    {renderPersonaIcon(bPersona.iconKey, 'h-3.5 w-3.5')}
+                  </span>
+                  <span>{b.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      />
 
       {error && (
         <p className="mt-4 border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs font-semibold text-[var(--status-danger-ink)]" style={{ borderRadius: 'var(--radius-button)' }}>
