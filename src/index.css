@@ -33,6 +33,11 @@
   --hero-grid-opacity: 1;
   --status-success-ink: #047857;
   --status-sale-ink: #B45309;
+  --hero-status-success-ink: #34D399;
+  --hero-status-sale-ink: #FBBF24;
+  --hero-surface-hover: rgba(255, 255, 255, 0.025);
+  --hero-spec-bg: rgba(255, 255, 255, 0.025);
+  --hero-ambient-opacity: 1;
 
   --brand-primary: #0284C7;
   --on-primary: #FFFFFF;
@@ -51,30 +56,35 @@
 :root[data-theme="studio-minimalist"] {
   --bg-canvas: #FAF9F6;
   --bg-surface: #FFFFFF;
-  --bg-surface-muted: #F3F2EE;
-  --bg-studio-pad: #EFECE6;
-  --bg-hero: #141416;
-  --bg-hero-card: #1C1C20;
-  --text-primary: #141416;
-  --text-secondary: #66666E;
-  --text-hero: #FAFAFA;
-  --text-hero-muted: #A1A1AA;
-  --border-hairline: #E6E4DD;
-  --border-hero: #2C2C32;
+  --bg-surface-muted: #F3F1EC;
+  --bg-studio-pad: #EDEAE2;
+  --bg-hero: #F1EFE9;
+  --bg-hero-card: #FAF9F5;
+  --text-primary: #161513;
+  --text-secondary: #5F5D57;
+  --text-hero: #161513;
+  --text-hero-muted: #5C5953;
+  --border-hairline: #E3E0D7;
+  --border-hero: #DBD7CC;
   --radius-card: 0.125rem;
   --radius-button: 0.125rem;
   --card-shadow: none;
-  --card-shadow-hover: 0 8px 20px -16px rgba(20, 20, 22, 0.12);
-  --section-py: 4rem;
+  --card-shadow-hover: 0 12px 28px -20px rgba(22, 21, 19, 0.14);
+  --section-py: 4.25rem;
   --grid-gap: 2.25rem;
   --motion-fast: 220ms;
   --motion-card: 300ms;
-  --motion-carousel: 340ms;
+  --motion-carousel: 360ms;
   --motion-ease: cubic-bezier(0.16, 1, 0.3, 1);
   --display-tracking: -0.025em;
   --hero-grid-opacity: 0;
   --status-success-ink: #047857;
-  --status-sale-ink: #B45309;
+  --status-sale-ink: #9A450A;
+  --hero-status-success-ink: #047857;
+  --hero-status-sale-ink: #9A450A;
+  --hero-surface-hover: rgba(22, 21, 19, 0.04);
+  --hero-spec-bg: rgba(22, 21, 19, 0.03);
+  --hero-ambient-opacity: 0.42;
 }
 
 /* Theme 3: Esports & Rig Lab — Deep obsidian performance arena */
@@ -278,6 +288,30 @@ html[data-theme="esports-rig-lab"] .sb-command-panel {
 
 html[data-theme="modular-blueprint"] .sb-command-panel {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--border-hairline) 75%, transparent), var(--card-shadow);
+}
+
+/* Studio Minimalist: quiet sunlit gallery canvas, whisper 1px hairlines, no heavy command bars */
+html[data-theme="studio-minimalist"] body {
+  background-image: none;
+}
+
+html[data-theme="studio-minimalist"] .sb-command-panel {
+  border-top-width: 1px;
+  border-top-color: var(--border-hairline);
+  box-shadow: none;
+}
+
+html[data-theme="studio-minimalist"] .sb-community-card {
+  border-top-width: 2px;
+}
+
+html[data-theme="studio-minimalist"] .sb-gallery-card:hover .sb-visual-frame {
+  border-color: color-mix(in srgb, var(--text-primary) 26%, var(--border-hairline));
+}
+
+html[data-theme="studio-minimalist"] .sb-gallery-card:hover .sb-gallery-img,
+html[data-theme="studio-minimalist"] .sb-gallery-card:focus-within .sb-gallery-img {
+  transform: scale3d(1.02, 1.02, 1);
 }
 
 /* Subtle coordinate grid strictly in hero dark command plane */

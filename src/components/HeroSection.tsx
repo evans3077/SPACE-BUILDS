@@ -442,7 +442,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
 
   return (
     <section
-      className="relative w-full overflow-hidden bg-[var(--bg-hero)] text-[var(--text-hero)]"
+      className="relative w-full overflow-hidden border-b border-[var(--border-hero)] bg-[var(--bg-hero)] text-[var(--text-hero)]"
       aria-label="Custom Workstation Builds"
       onFocusCapture={(e) => {
         const target = e.target as HTMLElement | null;
@@ -534,6 +534,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                   className="pointer-events-none absolute inset-0 z-0"
                   style={{
                     background: `radial-gradient(640px circle at 24% 50%, ${surface.glowBg}, transparent 68%)`,
+                    opacity: 'var(--hero-ambient-opacity, 1)',
                   }}
                   aria-hidden="true"
                 />
@@ -564,18 +565,18 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                       className="h-full w-full object-cover object-center"
                     />
                   )}
-                  {/* Seamless Left-Edge Blend Into Dark Copy Column (Desktop/Laptop) */}
+                  {/* Seamless Left-Edge Blend Into Copy Column (Desktop/Laptop) */}
                   <div
-                    className="pointer-events-none absolute inset-y-0 left-0 hidden w-28 bg-gradient-to-r from-[var(--bg-hero)] via-[var(--bg-hero)]/55 to-transparent lg:block"
+                    className="pointer-events-none absolute inset-y-0 left-0 hidden w-32 bg-gradient-to-r from-[var(--bg-hero)] via-[var(--bg-hero)]/65 to-transparent lg:block"
                     aria-hidden="true"
                   />
-                  {/* Bottom Edge Blend on Mobile & Subtle Corner Contrast Scrim */}
+                  {/* Bottom Edge Blend on Mobile Stacked View */}
                   <div
-                    className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[var(--bg-hero)] via-[var(--bg-hero)]/45 to-transparent lg:h-16 lg:from-[var(--bg-hero)]/65 lg:via-transparent"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[var(--bg-hero)] via-[var(--bg-hero)]/50 to-transparent lg:hidden"
                     aria-hidden="true"
                   />
                   <span
-                    className="font-mono-num pointer-events-none absolute bottom-3 right-4 border border-[var(--border-hero)] bg-[var(--bg-hero)]/85 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-hero)] backdrop-blur-xs"
+                    className="font-mono-num pointer-events-none absolute bottom-3 right-4 border border-[var(--border-hero)] bg-[var(--bg-hero)]/90 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-hero)] backdrop-blur-xs"
                     style={{ borderRadius: 'var(--radius-button)' }}
                   >
                     {build.slots.length} Slots · Category-Locked
@@ -591,7 +592,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                         style={{
                           backgroundColor: surface.tintBg,
                           borderColor: surface.borderTint,
-                          color: `color-mix(in srgb, ${surface.accentColor} 68%, #ffffff)`,
+                          color: `color-mix(in srgb, ${surface.accentColor} 42%, var(--text-hero))`,
                           borderRadius: 'var(--radius-button)',
                         }}
                       >
@@ -613,7 +614,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                       </p>
                     )}
 
-                    <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-[var(--text-hero)]/80 sm:text-[13px]">
+                    <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-[var(--text-hero)]/85 sm:text-[13px]">
                       {persona.whoItIsFor}
                     </p>
 
@@ -621,7 +622,10 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                       <span className="font-mono-num text-2xl font-bold tracking-tight text-[var(--text-hero)] sm:text-[1.75rem]">
                         {formatMoney(snap.netBuildTotal, activeCurrency)}
                       </span>
-                      <span className="font-mono-num text-xs font-medium text-emerald-400">
+                      <span
+                        className="font-mono-num text-xs font-medium"
+                        style={{ color: 'var(--hero-status-success-ink, #34D399)' }}
+                      >
                         Includes {snap.fullTierPercent}% full-stack savings
                       </span>
                     </div>
@@ -679,7 +683,10 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                       </span>
                       <span aria-hidden="true">·</span>
                       <span className="inline-flex items-center gap-1">
-                        <ShieldCheck className="h-3 w-3 shrink-0 text-emerald-400" />
+                        <ShieldCheck
+                          className="h-3 w-3 shrink-0"
+                          style={{ color: 'var(--hero-status-success-ink, #34D399)' }}
+                        />
                         <span>3-Yr Warranty</span>
                       </span>
                       <span aria-hidden="true">·</span>
@@ -768,7 +775,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                   className={`group relative flex h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-left transition-colors sm:px-3.5 ${
                     isSelected
                       ? 'text-[var(--text-hero)]'
-                      : 'border-transparent text-[var(--text-hero-muted)] hover:bg-white/[0.02] hover:text-[var(--text-hero)]'
+                      : 'border-transparent text-[var(--text-hero-muted)] hover:bg-[var(--hero-surface-hover)] hover:text-[var(--text-hero)]'
                   }`}
                   style={
                     isSelected
@@ -784,7 +791,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                     style={
                       isSelected
                         ? {
-                            color: `color-mix(in srgb, ${tabSurface.accentColor} 68%, #ffffff)`,
+                            color: `color-mix(in srgb, ${tabSurface.accentColor} 42%, var(--text-hero))`,
                             borderColor: tabSurface.borderTint,
                             backgroundColor: 'var(--bg-hero)',
                             borderRadius: 'var(--radius-button)',
@@ -879,7 +886,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                           <li key={bullet} className="flex items-start gap-1.5">
                             <CheckCircle2
                               className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                              style={{ color: inspectedPersona.accentColor }}
+                              style={{
+                                color: `color-mix(in srgb, ${inspectedPersona.accentColor} 48%, var(--text-hero))`,
+                              }}
                             />
                             <span>{bullet}</span>
                           </li>
@@ -956,13 +965,16 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                     {inspectedTiers.map((tier) => (
                       <div
                         key={tier.id}
-                        className="border border-[var(--border-hero)] bg-white/[0.02] px-3 py-2"
+                        className="border border-[var(--border-hero)] bg-[var(--hero-spec-bg)] px-3 py-2"
                         style={{ borderRadius: 'var(--radius-button)' }}
                       >
                         <span className="block font-mono-num text-[11px] text-[var(--text-hero-muted)]">
                           {tier.minCompletionPercent}%+ stack
                         </span>
-                        <span className="font-mono-num font-bold text-emerald-400">
+                        <span
+                          className="font-mono-num font-bold"
+                          style={{ color: 'var(--hero-status-success-ink, #34D399)' }}
+                        >
                           -{tier.discountPercent}% off
                         </span>
                       </div>
@@ -972,14 +984,20 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
 
                 <div className="space-y-1.5 border-t border-[var(--border-hero)] pt-4 text-xs">
                   {inspectedSnapshot.storefrontSaleSavings > 0 && (
-                    <div className="flex items-center justify-between text-amber-300">
+                    <div
+                      className="flex items-center justify-between"
+                      style={{ color: 'var(--hero-status-sale-ink, #FBBF24)' }}
+                    >
                       <span>Storefront sale savings</span>
                       <span className="font-mono-num font-semibold">
                         -{formatMoney(inspectedSnapshot.storefrontSaleSavings, activeCurrency)}
                       </span>
                     </div>
                   )}
-                  <div className="flex items-center justify-between text-emerald-400">
+                  <div
+                    className="flex items-center justify-between"
+                    style={{ color: 'var(--hero-status-success-ink, #34D399)' }}
+                  >
                     <span>Full-stack tier discount ({inspectedSnapshot.fullTierPercent}%)</span>
                     <span className="font-mono-num font-semibold">
                       -{formatMoney(inspectedSnapshot.buildTierDiscount, activeCurrency)}

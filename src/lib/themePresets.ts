@@ -1,6 +1,7 @@
 import type { BrandColorScheme, ThemeKey } from '../types';
 
 export type ThemeCanvasMode = 'light' | 'dark';
+export type HeroSurfaceMode = 'light' | 'dark';
 
 export interface ThemeTokens {
   bgCanvas: string;
@@ -35,6 +36,7 @@ export interface ThemePreset {
   themeKey: ThemeKey;
   displayName: string;
   mode: ThemeCanvasMode;
+  heroMode: HeroSurfaceMode;
   surfaceGrammar: string;
   densityProfile: 'balanced' | 'airy' | 'high-energy' | 'schematic' | 'warm' | 'compact';
   tokens: ThemeTokens;
@@ -45,6 +47,7 @@ export const THEME_PRESETS: Record<ThemeKey, ThemePreset> = {
     themeKey: 'orbital-command',
     displayName: 'Orbital Command',
     mode: 'light',
+    heroMode: 'dark',
     surfaceGrammar: 'Telemetry command-deck slate hero with razor-hairline precision gallery cards',
     densityProfile: 'balanced',
     tokens: {
@@ -80,41 +83,43 @@ export const THEME_PRESETS: Record<ThemeKey, ThemePreset> = {
     themeKey: 'studio-minimalist',
     displayName: 'Studio Minimalist',
     mode: 'light',
-    surfaceGrammar: 'Sunlit alabaster gallery planes with whisper hairlines and unhurried whitespace',
+    heroMode: 'light',
+    surfaceGrammar: 'Sunlit alabaster & warm stone gallery planes with whisper 1px hairlines and unhurried whitespace',
     densityProfile: 'airy',
     tokens: {
       bgCanvas: '#FAF9F6',
       bgSurface: '#FFFFFF',
-      bgSurfaceMuted: '#F3F2EE',
-      bgStudioPad: '#EFECE6',
-      bgHero: '#141416',
-      bgHeroCard: '#1C1C20',
-      textPrimary: '#141416',
-      textSecondary: '#66666E',
-      textHero: '#FAFAFA',
-      textHeroMuted: '#A1A1AA',
-      borderHairline: '#E6E4DD',
-      borderHero: '#2C2C32',
+      bgSurfaceMuted: '#F3F1EC',
+      bgStudioPad: '#EDEAE2',
+      bgHero: '#F1EFE9',
+      bgHeroCard: '#FAF9F5',
+      textPrimary: '#161513',
+      textSecondary: '#5F5D57',
+      textHero: '#161513',
+      textHeroMuted: '#5C5953',
+      borderHairline: '#E3E0D7',
+      borderHero: '#DBD7CC',
       radiusCard: '0.125rem',
       radiusButton: '0.125rem',
       cardShadow: 'none',
-      cardShadowHover: '0 8px 20px -16px rgba(20, 20, 22, 0.12)',
-      sectionPy: '4rem',
+      cardShadowHover: '0 12px 28px -20px rgba(22, 21, 19, 0.14)',
+      sectionPy: '4.25rem',
       gridGap: '2.25rem',
       motionFastMs: '220ms',
       motionCardMs: '300ms',
-      motionCarouselMs: '340ms',
+      motionCarouselMs: '360ms',
       motionEase: 'cubic-bezier(0.16, 1, 0.3, 1)',
       displayTracking: '-0.025em',
       heroGridOpacity: '0',
       statusSuccessInk: '#047857',
-      statusSaleInk: '#B45309',
+      statusSaleInk: '#9A450A',
     },
   },
   'esports-rig-lab': {
     themeKey: 'esports-rig-lab',
     displayName: 'Esports & Rig Lab',
     mode: 'dark',
+    heroMode: 'dark',
     surfaceGrammar: 'Deep obsidian carbon arena with bold edge definition and rapid response feel',
     densityProfile: 'high-energy',
     tokens: {
@@ -150,6 +155,7 @@ export const THEME_PRESETS: Record<ThemeKey, ThemePreset> = {
     themeKey: 'modular-blueprint',
     displayName: 'Modular Grid / Blueprint',
     mode: 'light',
+    heroMode: 'dark',
     surfaceGrammar: 'Tactile CAD drafting grid with crisp 1px module cells and structural borders',
     densityProfile: 'schematic',
     tokens: {
@@ -185,6 +191,7 @@ export const THEME_PRESETS: Record<ThemeKey, ThemePreset> = {
     themeKey: 'warm-creator',
     displayName: 'Warm Creator & Workspace',
     mode: 'light',
+    heroMode: 'dark',
     surfaceGrammar: 'Warm oat & creamy parchment desk lookbook with generous radii and gentle lift',
     densityProfile: 'warm',
     tokens: {
@@ -220,6 +227,7 @@ export const THEME_PRESETS: Record<ThemeKey, ThemePreset> = {
     themeKey: 'mobile-express',
     displayName: 'Compact Mobile-First Express',
     mode: 'light',
+    heroMode: 'dark',
     surfaceGrammar: 'Tight vertical cadence with high-legibility borders and fast thumb-reach rhythm',
     densityProfile: 'compact',
     tokens: {
@@ -365,6 +373,7 @@ export function balanceSurfaceTint(
 export interface ResolvedThemeBrandTokens {
   themeKey: ThemeKey;
   mode: ThemeCanvasMode;
+  heroMode: HeroSurfaceMode;
   primaryHex: string;
   onPrimaryHex: string;
   primaryInkOnCanvas: string;
@@ -376,6 +385,8 @@ export interface ResolvedThemeBrandTokens {
   heroBadgeBg: string;
   heroBadgeBorder: string;
   heroBadgeInk: string;
+  heroStatusSuccessInk: string;
+  heroStatusSaleInk: string;
   cssVars: Record<string, string>;
 }
 
@@ -396,10 +407,21 @@ export function resolveBrandColorTokens(
   const surfaceTintHex = balanceSurfaceTint(preset.themeKey, rawSurfaceTint, primaryHex);
   const onSurfaceTintHex = pickContrastForeground(surfaceTintHex, '#F8FAFC', preset.tokens.textPrimary);
 
+  const isLightHero = preset.heroMode === 'light';
   const [pr, pg, pb] = parseHexRgb(primaryHex);
-  const heroBadgeBg = `rgba(${pr}, ${pg}, ${pb}, 0.14)`;
-  const heroBadgeBorder = `rgba(${pr}, ${pg}, ${pb}, 0.42)`;
+  const heroBadgeBg = isLightHero
+    ? `rgba(${pr}, ${pg}, ${pb}, 0.08)`
+    : `rgba(${pr}, ${pg}, ${pb}, 0.14)`;
+  const heroBadgeBorder = isLightHero
+    ? `rgba(${pr}, ${pg}, ${pb}, 0.28)`
+    : `rgba(${pr}, ${pg}, ${pb}, 0.42)`;
   const heroBadgeInk = ensureInkContrast(accentHex, preset.tokens.bgHero, 4.5);
+  const heroStatusSuccessInk = isLightHero
+    ? ensureInkContrast(preset.tokens.statusSuccessInk, preset.tokens.bgHero, 4.5)
+    : '#34D399';
+  const heroStatusSaleInk = isLightHero
+    ? ensureInkContrast(preset.tokens.statusSaleInk, preset.tokens.bgHero, 4.5)
+    : '#FBBF24';
 
   const cssVars: Record<string, string> = {
     '--bg-canvas': preset.tokens.bgCanvas,
@@ -428,6 +450,11 @@ export function resolveBrandColorTokens(
     '--hero-grid-opacity': preset.tokens.heroGridOpacity,
     '--status-success-ink': preset.tokens.statusSuccessInk,
     '--status-sale-ink': preset.tokens.statusSaleInk,
+    '--hero-status-success-ink': heroStatusSuccessInk,
+    '--hero-status-sale-ink': heroStatusSaleInk,
+    '--hero-surface-hover': isLightHero ? 'rgba(22, 21, 19, 0.04)' : 'rgba(255, 255, 255, 0.025)',
+    '--hero-spec-bg': isLightHero ? 'rgba(22, 21, 19, 0.03)' : 'rgba(255, 255, 255, 0.025)',
+    '--hero-ambient-opacity': isLightHero ? '0.42' : '1',
     '--brand-primary': primaryHex,
     '--on-primary': onPrimaryHex,
     '--brand-primary-ink': primaryInkOnCanvas,
@@ -444,6 +471,7 @@ export function resolveBrandColorTokens(
   return {
     themeKey: preset.themeKey,
     mode: preset.mode,
+    heroMode: preset.heroMode,
     primaryHex,
     onPrimaryHex,
     primaryInkOnCanvas,
@@ -455,6 +483,8 @@ export function resolveBrandColorTokens(
     heroBadgeBg,
     heroBadgeBorder,
     heroBadgeInk,
+    heroStatusSuccessInk,
+    heroStatusSaleInk,
     cssVars,
   };
 }

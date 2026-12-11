@@ -1,0 +1,121 @@
+import React from 'react';
+import { ArrowLeftRight, X } from 'lucide-react';
+import type { CurrencyConfig, Product } from '../types';
+import { formatMoney, getDisplayProductPrices } from '../lib/currency';
+
+interface ComparisonTrayProps {
+  products: Product[];
+  maxItems?: number;
+  limitNotice: string;
+  currency: CurrencyConfig;
+  onRemoveProduct: (sku: string) => void;
+  onClearAll: () => void;
+  onOpenCompare: () => void;
+}
+
+export const ComparisonTray: React.FC<ComparisonTrayProps> = ({
+  products,
+  maxItems = 4,
+  limitNotice,
+  currency,
+  onRemoveProduct,
+  onClearAll,
+  onOpenCompare,
+}) => {
+  if (products.length === 0) return null;
+
+  const canCompare = products.length >= 2;
+
+  return (
+    <aside
+      aria-label="Product comparison tray"
+      className="fixed bottom-3 left-1/2 z-40 w-[calc(100%-1.5rem)] max-w-5xl -translate-x-1/2 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2.5 shadow-xl"
+      style={{ borderRadius: 'var(--radius-card)' }}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {/* Selected items summary */}
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <div className="hidden shrink-0 items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)] sm:inline-flex">
+            <ArrowLeftRight className="h-3.5 w-3.5 text-[var(--brand-primary)]" />
+            <span>Compare</span>
+            <span className="font-mono-num text-[var(--text-secondary)]">
+              ({products.length}/{maxItems})
+            </span>
+          </div>
+
+          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-0.5">
+            {products.map((product) => {
+              const price = getDisplayProductPrices(product, currency).effective;
+              return (
+                <div
+                  key={product.sku}
+                  className="inline-flex max-w-[200px] shrink-0 items-center gap-2 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2.5 py-1 text-xs"
+                  style={{ borderRadius: 'var(--radius-button)' }}
+                >
+                  <span className="truncate font-medium text-[var(--text-primary)]" title={product.name}>
+                    {product.brand} · {product.name}
+                  </span>
+                  <span className="font-mono-num hidden shrink-0 text-[11px] text-[var(--text-secondary)] lg:inline">
+                    {formatMoney(price, currency)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveProduct(product.sku)}
+                    aria-label={`Remove ${product.name} from comparison`}
+                    className="inline-flex h-4 w-4 shrink-0 items-center justify-center text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Actions */}
+        <div className="flex shrink-0 items-center gap-2.5">
+          {limitNotice && (
+            <span role="status" className="hidden text-xs font-medium text-amber-600 md:inline">
+              {limitNotice}
+            </span>
+          )}
+
+          <button
+            type="button"
+            onClick={onClearAll}
+            className="whitespace-nowrap px-2 py-1.5 text-xs font-semibold text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+          >
+            Clear
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenCompare}
+            disabled={!canCompare}
+            className={`inline-flex h-9 items-center gap-1.5 whitespace-nowrap px-4 text-xs font-semibold transition-all ${
+              canCompare
+                ? 'cursor-pointer active:scale-[0.98]'
+                : 'cursor-not-allowed border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] opacity-80'
+            }`}
+            style={
+              canCompare
+                ? {
+                    backgroundColor: 'var(--brand-primary)',
+                    color: 'var(--on-primary)',
+                    borderRadius: 'var(--radius-button)',
+                  }
+                : { borderRadius: 'var(--radius-button)' }
+            }
+          >
+            <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              {canCompare
+                ? `Compare (${products.length})`
+                : 'Select 1 more'}
+            </span>
+          </button>
+        </div>
+      </div>
+    </aside>
+  );
+};

@@ -644,10 +644,13 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                   onClick={() => setDealsOnly((prev) => !prev)}
                   className={`inline-flex h-9 items-center justify-between border px-3 text-xs font-semibold transition-colors ${
                     dealsOnly
-                      ? 'border-transparent bg-amber-600 text-white'
-                      : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-primary)] hover:border-amber-600'
+                      ? 'border-transparent text-white'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-primary)] hover:border-[var(--status-sale-ink)]'
                   }`}
-                  style={{ borderRadius: 'var(--radius-button)' }}
+                  style={{
+                    borderRadius: 'var(--radius-button)',
+                    backgroundColor: dealsOnly ? 'var(--status-sale-ink)' : undefined,
+                  }}
                 >
                   <span className="inline-flex items-center gap-1.5">
                     <Tag className="h-3.5 w-3.5" />

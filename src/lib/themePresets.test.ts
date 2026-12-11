@@ -6,8 +6,10 @@ import {
   getContrastRatio,
   getThemePreset,
   isDarkCanvasTheme,
+  mixHexColors,
   resolveBrandColorTokens,
 } from './themePresets';
+import { getPersonaProfile } from './personaProfiles';
 
 const ALL_THEME_KEYS: ThemeKey[] = [
   'orbital-command',
@@ -31,6 +33,7 @@ test('all 6 themes define distinct visual mood, radius, spacing cadence, and mot
 
     const sig = [
       preset.mode,
+      preset.heroMode,
       preset.densityProfile,
       preset.tokens.bgCanvas,
       preset.tokens.radiusCard,
@@ -44,58 +47,135 @@ test('all 6 themes define distinct visual mood, radius, spacing cadence, and mot
   assert.equal(getThemePreset('unknown-theme').themeKey, 'orbital-command');
   assert.equal(isDarkCanvasTheme('esports-rig-lab'), true);
   assert.equal(isDarkCanvasTheme('orbital-command'), false);
+  assert.equal(isDarkCanvasTheme('studio-minimalist'), false);
 });
 
 test('Orbital Command preserves high contrast on primary text, secondary text, and hero plane', () => {
   const orbital = THEME_PRESETS['orbital-command'];
+  assert.equal(orbital.heroMode, 'dark');
   assert.ok(getContrastRatio(orbital.tokens.textPrimary, orbital.tokens.bgCanvas) >= 10);
   assert.ok(getContrastRatio(orbital.tokens.textSecondary, orbital.tokens.bgSurface) >= 4.5);
   assert.ok(getContrastRatio(orbital.tokens.textHero, orbital.tokens.bgHero) >= 12);
 });
 
-test('admin hex overrides remain WCAG AA legible across Orbital Command and dark Esports theme', () => {
-  const customBrand = {
-    primaryHex: '#EAB308', // bright yellow primary CTA
-    accentHex: '#38BDF8', // pale sky accent
-    surfaceTintHex: '#FEF9C3', // bright pale surface tint
-    onPrimaryHex: '#0F172A',
-    onAccentHex: '#0F172A',
-  };
+test('Studio Minimalist defines sunlit light hero, airy spacing, unhurried motion, and WCAG AA contrast', () => {
+  const orbital = THEME_PRESETS['orbital-command'];
+  const studio = THEME_PRESETS['studio-minimalist'];
 
-  for (const key of ALL_THEME_KEYS) {
-    const preset = getThemePreset(key);
-    const resolved = resolveBrandColorTokens(key, customBrand);
+  assert.equal(studio.mode, 'light');
+  assert.equal(studio.heroMode, 'light');
+  assert.equal(studio.densityProfile, 'airy');
+  assert.equal(studio.tokens.cardShadow, 'none');
+  assert.equal(studio.tokens.heroGridOpacity, '0');
+  assert.ok(parseFloat(studio.tokens.sectionPy) > parseFloat(orbital.tokens.sectionPy));
+  assert.ok(parseFloat(studio.tokens.gridGap) > parseFloat(orbital.tokens.gridGap));
+  assert.ok(parseInt(studio.tokens.motionCardMs, 10) > parseInt(orbital.tokens.motionCardMs, 10));
+  assert.ok(parseInt(studio.tokens.motionCarouselMs, 10) > parseInt(orbital.tokens.motionCarouselMs, 10));
 
-    // Button text on primary CTA meets >= 4.5:1
+  // Sunlit hero & gallery surface contrast checks
+  assert.ok(getContrastRatio(studio.tokens.textPrimary, studio.tokens.bgCanvas) >= 12);
+  assert.ok(getContrastRatio(studio.tokens.textSecondary, studio.tokens.bgSurface) >= 5.5);
+  assert.ok(getContrastRatio(studio.tokens.textHero, studio.tokens.bgHero) >= 12);
+  assert.ok(getContrastRatio(studio.tokens.textHeroMuted, studio.tokens.bgHero) >= 5.5);
+  assert.ok(getContrastRatio(studio.tokens.textHero, studio.tokens.bgHeroCard) >= 12);
+
+  // All 7 persona accent mixes (42% accent + 58% textHero) stay >= 4.5:1 on both Studio light hero and Orbital dark hero
+  const personaSlugs = [
+    'ai-workforce',
+    'developers-dream',
+    'home-office-setup',
+    'gamer-setup',
+    'graphic-designer',
+    'content-creator',
+    'mobile-ecosystem',
+  ];
+  for (const slug of personaSlugs) {
+    const persona = getPersonaProfile(slug);
+    const studioMixed = mixHexColors(persona.accentColor, studio.tokens.textHero, 0.42);
+    const orbitalMixed = mixHexColors(persona.accentColor, orbital.tokens.textHero, 0.42);
     assert.ok(
-      getContrastRatio(resolved.primaryHex, resolved.onPrimaryHex) >= 4.5,
-      `${key} CTA contrast failed`
+      getContrastRatio(studioMixed, studio.tokens.bgHero) >= 4.5,
+      `${slug} persona mix contrast on Studio Minimalist light hero failed (${studioMixed})`
     );
-
-    // Surface tint remains balanced & readable even when admin picks light tint on dark theme
     assert.ok(
-      getContrastRatio(resolved.surfaceTintHex, resolved.onSurfaceTintHex) >= 4.5,
-      `${key} surface tint text contrast failed`
+      getContrastRatio(orbitalMixed, orbital.tokens.bgHero) >= 4.5,
+      `${slug} persona mix contrast on Orbital Command dark hero failed (${orbitalMixed})`
     );
+  }
+});
 
-    // Canvas-safe accent ink always meets >= 4.5:1 on that theme's canvas
-    assert.ok(
-      getContrastRatio(resolved.accentInkOnCanvas, preset.tokens.bgCanvas) >= 4.5,
-      `${key} accent ink contrast on canvas failed`
-    );
+test('admin hex overrides remain WCAG AA legible across Studio Minimalist, Orbital Command, and dark Esports theme', () => {
+  const palettes = [
+    {
+      primaryHex: '#EAB308', // bright yellow primary CTA
+      accentHex: '#38BDF8', // pale sky accent
+      surfaceTintHex: '#FEF9C3', // bright pale surface tint
+      onPrimaryHex: '#0F172A',
+      onAccentHex: '#0F172A',
+    },
+    {
+      primaryHex: '#10B981', // bright mid-tone emerald
+      accentHex: '#F472B6', // pastel pink accent
+      surfaceTintHex: '#0F172A', // very dark tint pick tested against light canvas
+      onPrimaryHex: '#FFFFFF',
+      onAccentHex: '#0F172A',
+    },
+  ];
 
-    // Dark theme surface tint must stay dark rather than washing out into a bright card
-    if (preset.mode === 'dark') {
+  for (const customBrand of palettes) {
+    for (const key of ALL_THEME_KEYS) {
+      const preset = getThemePreset(key);
+      const resolved = resolveBrandColorTokens(key, customBrand);
+
+      // Button text on primary CTA meets >= 4.5:1
       assert.ok(
-        getContrastRatio('#F8FAFC', resolved.surfaceTintHex) >= 7,
-        `${key} dark surface tint washed out`
+        getContrastRatio(resolved.primaryHex, resolved.onPrimaryHex) >= 4.5,
+        `${key} CTA contrast failed`
       );
+
+      // Surface tint remains balanced & readable even when admin picks light tint on dark theme or dark tint on light theme
+      assert.ok(
+        getContrastRatio(resolved.surfaceTintHex, resolved.onSurfaceTintHex) >= 4.5,
+        `${key} surface tint text contrast failed`
+      );
+
+      // Canvas-safe primary & accent ink always meets >= 4.5:1 on that theme's canvas
+      assert.ok(
+        getContrastRatio(resolved.primaryInkOnCanvas, preset.tokens.bgCanvas) >= 4.5,
+        `${key} primary ink contrast on canvas failed`
+      );
+      assert.ok(
+        getContrastRatio(resolved.accentInkOnCanvas, preset.tokens.bgCanvas) >= 4.5,
+        `${key} accent ink contrast on canvas failed`
+      );
+
+      // Hero badge & hero status inks always meet >= 4.5:1 on hero surface
+      assert.ok(
+        getContrastRatio(resolved.heroBadgeInk, preset.tokens.bgHero) >= 4.5,
+        `${key} hero badge ink contrast on hero failed`
+      );
+      assert.ok(
+        getContrastRatio(resolved.heroStatusSuccessInk, preset.tokens.bgHero) >= 4.5,
+        `${key} hero success status contrast on hero failed`
+      );
+      assert.ok(
+        getContrastRatio(resolved.heroStatusSaleInk, preset.tokens.bgHero) >= 4.5,
+        `${key} hero sale status contrast on hero failed`
+      );
+
+      // Dark theme surface tint must stay dark rather than washing out into a bright card
+      if (preset.mode === 'dark') {
+        assert.ok(
+          getContrastRatio('#F8FAFC', resolved.surfaceTintHex) >= 7,
+          `${key} dark surface tint washed out`
+        );
+      }
     }
   }
 });
 
 test('resolveBrandColorTokens produces complete CSS var payload for SSR and runtime injection', () => {
-  const resolved = resolveBrandColorTokens('orbital-command', {
+  const orbital = resolveBrandColorTokens('orbital-command', {
     primaryHex: '#0284C7',
     accentHex: '#38BDF8',
     surfaceTintHex: '#F0F9FF',
@@ -103,8 +183,24 @@ test('resolveBrandColorTokens produces complete CSS var payload for SSR and runt
     onAccentHex: '#0F172A',
   });
 
-  assert.equal(resolved.cssVars['--brand-primary'], '#0284C7');
-  assert.equal(resolved.cssVars['--on-primary'], '#FFFFFF');
-  assert.equal(resolved.cssVars['--hero-grid-opacity'], '1');
-  assert.ok(resolved.cssVars['--motion-carousel']);
+  assert.equal(orbital.heroMode, 'dark');
+  assert.equal(orbital.cssVars['--brand-primary'], '#0284C7');
+  assert.equal(orbital.cssVars['--on-primary'], '#FFFFFF');
+  assert.equal(orbital.cssVars['--hero-grid-opacity'], '1');
+  assert.ok(orbital.cssVars['--motion-carousel']);
+
+  const studio = resolveBrandColorTokens('studio-minimalist', {
+    primaryHex: '#EAB308',
+    accentHex: '#38BDF8',
+    surfaceTintHex: '#FEF9C3',
+    onPrimaryHex: '#0F172A',
+    onAccentHex: '#0F172A',
+  });
+
+  assert.equal(studio.heroMode, 'light');
+  assert.equal(studio.cssVars['--bg-hero'], '#F1EFE9');
+  assert.equal(studio.cssVars['--bg-hero-card'], '#FAF9F5');
+  assert.equal(studio.cssVars['--hero-grid-opacity'], '0');
+  assert.equal(studio.cssVars['--card-shadow'], 'none');
+  assert.ok(getContrastRatio(studio.heroBadgeInk, studio.cssVars['--bg-hero']) >= 4.5);
 });

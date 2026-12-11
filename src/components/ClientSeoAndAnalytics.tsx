@@ -111,6 +111,7 @@ export const ClientSeoAndAnalytics: React.FC<ClientSeoAndAnalyticsProps> = ({
     const resolved = resolveBrandColorTokens(activeTheme?.themeKey, brandColors);
     root.dataset.theme = resolved.themeKey;
     root.dataset.themeMode = resolved.mode;
+    root.dataset.heroMode = resolved.heroMode;
     for (const [cssVar, cssValue] of Object.entries(resolved.cssVars)) {
       root.style.setProperty(cssVar, cssValue);
     }

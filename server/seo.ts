@@ -211,6 +211,7 @@ function buildRouteHeadModel(req: Request, db: SpaceBuildsDatabase) {
     canonical,
     themeKey: resolvedTheme.themeKey,
     themeMode: resolvedTheme.mode,
+    heroMode: resolvedTheme.heroMode,
     extraHeadTags: tags.join('\n    '),
   };
 }
@@ -220,14 +221,14 @@ export function buildSsrHeadTags(req: Request, db: SpaceBuildsDatabase): string 
 }
 
 export function applySsrHeadToHtml(template: string, req: Request, db: SpaceBuildsDatabase): string {
-  const { title, description, themeKey, themeMode, extraHeadTags } = buildRouteHeadModel(req, db);
+  const { title, description, themeKey, themeMode, heroMode, extraHeadTags } = buildRouteHeadModel(req, db);
   const safeTitle = escapeHtml(title);
   const safeDesc = escapeHtml(description);
 
   return template
     .replace(
       /<html\s+lang="([^"]*)"(?![^>]*data-theme=)/i,
-      `<html lang="$1" data-theme="${escapeHtml(themeKey)}" data-theme-mode="${escapeHtml(themeMode)}"`
+      `<html lang="$1" data-theme="${escapeHtml(themeKey)}" data-theme-mode="${escapeHtml(themeMode)}" data-hero-mode="${escapeHtml(heroMode)}"`
     )
     .replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`)
     .replace(

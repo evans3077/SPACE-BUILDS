@@ -242,7 +242,7 @@ export const CommunityGalleryView: React.FC<CommunityGalleryViewProps> = ({
                 backgroundColor: isSelected ? bSurface.tintBg : undefined,
               }}
             >
-              <span style={{ color: bSurface.accentColor }}>
+              <span style={{ color: bSurface.inkColor }}>
                 {renderPersonaIcon(bPersona.iconKey, 'h-3.5 w-3.5')}
               </span>
               <span>{b.name}</span>
@@ -305,7 +305,7 @@ export const CommunityGalleryView: React.FC<CommunityGalleryViewProps> = ({
             return (
               <article
                 key={item.id}
-                className="sb-command-panel sb-card-hover flex flex-col justify-between border border-[var(--border-hairline)] border-t-4 bg-[var(--bg-surface)] p-5"
+                className="sb-command-panel sb-community-card sb-card-hover flex flex-col justify-between border border-[var(--border-hairline)] border-t-4 bg-[var(--bg-surface)] p-5"
                 style={{
                   borderRadius: 'var(--radius-card)',
                   borderTopColor: surface.accentColor,
@@ -395,8 +395,8 @@ export const CommunityGalleryView: React.FC<CommunityGalleryViewProps> = ({
                         Includes {item.appliedTierPercent}% Bundle Tier (-{formatMoney(item.buildTierDiscountDisplay, currency)})
                       </p>
                     </div>
-                    <span className="font-mono-num inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--brand-primary-ink)]">
-                      <Layers className="h-3.5 w-3.5" />
+                    <span className="font-mono-num inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] font-semibold text-[var(--brand-primary-ink)]">
+                      <Layers className="h-3.5 w-3.5 shrink-0" />
                       <span>{item.itemCount} items</span>
                     </span>
                   </div>

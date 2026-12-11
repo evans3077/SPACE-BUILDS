@@ -180,10 +180,31 @@ test('6-Theme switching, admin hex overrides, and SSR HTML token injection prese
       get: () => 'localhost:3000',
     } as never;
 
-    // 1. Default theme is Orbital Command with light mode and hero command grid
+    // 1. Explicitly activate default Orbital Command theme and ensure an active FAQ exists for SSR assertions
+    const activateOrbital = await fetch(`${baseUrl}/api/admin/themes/activate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ themeKey: 'orbital-command' }),
+    });
+    assert.equal(activateOrbital.status, 200);
+
+    const faqSeedRes = await fetch(`${baseUrl}/api/admin/faqs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        topic: 'builds',
+        question: 'Can Studio Minimalist keep custom workstation slots synchronized?',
+        answer: 'Yes, all 6 themes share identical slot locks, pricing, and tier discounts.',
+        displayOrder: 1,
+        isActive: true,
+      }),
+    });
+    assert.equal(faqSeedRes.status, 201);
+
     const orbitalHtml = applySsrHeadToHtml(templateHtml, fakeReq, getDb());
     assert.ok(orbitalHtml.includes('data-theme="orbital-command"'));
     assert.ok(orbitalHtml.includes('data-theme-mode="light"'));
+    assert.ok(orbitalHtml.includes('data-hero-mode="dark"'));
     assert.ok(orbitalHtml.includes('id="sb-ssr-theme-vars"'));
     assert.ok(orbitalHtml.includes('--hero-grid-opacity:1'));
 
@@ -217,10 +238,11 @@ test('6-Theme switching, admin hex overrides, and SSR HTML token injection prese
     const esportsHtml = applySsrHeadToHtml(templateHtml, fakeReq, getDb());
     assert.ok(esportsHtml.includes('data-theme="esports-rig-lab"'));
     assert.ok(esportsHtml.includes('data-theme-mode="dark"'));
+    assert.ok(esportsHtml.includes('data-hero-mode="dark"'));
     assert.ok(esportsHtml.includes('--brand-primary:#EAB308'));
     assert.ok(esportsHtml.includes('--on-primary:#0B1220'));
 
-    // 4. Switch to Studio Minimalist and verify hero grid turns off cleanly while USD/GBP/KES remain active
+    // 4. Switch to Studio Minimalist and verify sunlit light-hero vars, zero hero grid, FAQs, and USD/GBP/KES remain active
     const switchStudio = await fetch(`${baseUrl}/api/admin/themes/activate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -230,7 +252,12 @@ test('6-Theme switching, admin hex overrides, and SSR HTML token injection prese
 
     const studioHtml = applySsrHeadToHtml(templateHtml, fakeReq, getDb());
     assert.ok(studioHtml.includes('data-theme="studio-minimalist"'));
+    assert.ok(studioHtml.includes('data-theme-mode="light"'));
+    assert.ok(studioHtml.includes('data-hero-mode="light"'));
+    assert.ok(studioHtml.includes('--bg-hero:#F1EFE9'));
+    assert.ok(studioHtml.includes('--hero-status-success-ink:'));
     assert.ok(studioHtml.includes('--hero-grid-opacity:0'));
+    assert.ok(studioHtml.includes('"@type":"FAQPage"'));
 
     const boot = await fetch(`${baseUrl}/api/storefront/bootstrap`).then((r) => r.json());
     const currencyCodes = (boot.currencies as Array<{ code: string; isActive: boolean }>)
@@ -239,6 +266,7 @@ test('6-Theme switching, admin hex overrides, and SSR HTML token injection prese
     assert.ok(currencyCodes.includes('USD'));
     assert.ok(currencyCodes.includes('GBP'));
     assert.ok(currencyCodes.includes('KES'));
+    assert.ok(Array.isArray(boot.storefrontFaqs) && boot.storefrontFaqs.length > 0);
     assert.equal(boot.activeTheme.themeKey, 'studio-minimalist');
     assert.equal(boot.brandColors.primaryHex, '#EAB308');
   } finally {
