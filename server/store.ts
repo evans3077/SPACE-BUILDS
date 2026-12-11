@@ -17,10 +17,12 @@ import type {
   ReferralRuleConfig,
   SavedBuild,
   SocialAccount,
+  StorefrontFaqItem,
   StoreProfile,
   ThemeConfig,
   ThemeKey,
 } from '../src/types';
+import { DEFAULT_STOREFRONT_FAQS } from '../src/lib/storefrontFaqs';
 import { buildValidatedColorScheme, hashPassword } from './security';
 import { SEED_CATALOG } from './seedCatalog';
 
@@ -46,6 +48,7 @@ export interface SpaceBuildsDatabase {
   analytics: AnalyticsIntegration;
   referralRules: ReferralRuleConfig;
   adminGuide: AdminGuideArticle[];
+  storefrontFaqs: StorefrontFaqItem[];
   products: Product[];
   builds: CustomBuild[];
   promotions: CustomerPromotion[];
@@ -1424,6 +1427,7 @@ Referral commissions follow the store's active open-book commission rules and cl
     analytics,
     referralRules,
     adminGuide,
+    storefrontFaqs: DEFAULT_STOREFRONT_FAQS.map((faq) => ({ ...faq })),
     products,
     builds,
     promotions,
@@ -1541,6 +1545,11 @@ export function getDb(): SpaceBuildsDatabase {
           alexSaved.notes ||
           'Calibrated dual 27-inch BenQ 4K workflow + Wacom Cintiq 16 for brand and packaging sprints.';
         alexSaved.cloneCount = typeof alexSaved.cloneCount === 'number' ? alexSaved.cloneCount : 19;
+        updatedCommunitySeeds = true;
+      }
+
+      if (!Array.isArray(parsed.storefrontFaqs)) {
+        parsed.storefrontFaqs = DEFAULT_STOREFRONT_FAQS.map((faq) => ({ ...faq }));
         updatedCommunitySeeds = true;
       }
 

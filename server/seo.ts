@@ -1,5 +1,5 @@
 import type { Request } from 'express';
-import { STOREFRONT_FAQS } from '../src/lib/storefrontFaqs';
+import { sortActiveStorefrontFaqs } from '../src/lib/storefrontFaqs';
 import { escapeHtml } from './security';
 import { getActiveTheme, getCategorySummaries, type SpaceBuildsDatabase } from './store';
 
@@ -163,11 +163,12 @@ function buildRouteHeadModel(req: Request, db: SpaceBuildsDatabase) {
     description = `Browse real customer workstation, developer, creator, and gaming builds on ${storeName} and clone any setup straight into the configurator.`;
   }
 
-  if (reqPath === '/' || reqPath === '/shop' || reqPath === '/community') {
+  const activeStorefrontFaqs = sortActiveStorefrontFaqs(db.storefrontFaqs || []);
+  if ((reqPath === '/' || reqPath === '/shop' || reqPath === '/community') && activeStorefrontFaqs.length > 0) {
     jsonLdBlocks.push({
       '@context': 'https://schema.org',
       '@type': 'FAQPage',
-      mainEntity: STOREFRONT_FAQS.map((faq) => ({
+      mainEntity: activeStorefrontFaqs.map((faq) => ({
         '@type': 'Question',
         name: faq.question,
         acceptedAnswer: { '@type': 'Answer', text: faq.answer },

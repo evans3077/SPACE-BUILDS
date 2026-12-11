@@ -10,8 +10,15 @@ import type {
   ReferralRuleConfig,
   SavedBuild,
   SocialAccount,
+  StorefrontFaqItem,
+  StorefrontFaqTopic,
   ThemeKey,
 } from '../src/types';
+import {
+  getTopicLabelForFaqTopic,
+  sanitizeFaqRelatedPath,
+  sortActiveStorefrontFaqs,
+} from '../src/lib/storefrontFaqs';
 import { calculateCartQuote, getAllowedSwapProductsForSlot, validateStrictCategorySwap } from './pricing';
 import {
   buildValidatedColorScheme,
@@ -131,6 +138,7 @@ export function createApiApp(): express.Express {
         title: l.title,
         isFinalized: l.isFinalized,
       })),
+      storefrontFaqs: sortActiveStorefrontFaqs(db.storefrontFaqs || []),
     });
   });
 
@@ -870,6 +878,7 @@ export function createApiApp(): express.Express {
       referralRules: db.referralRules,
       referralLedger: db.referralLedger,
       adminGuide: db.adminGuide,
+      storefrontFaqs: (db.storefrontFaqs || []).slice().sort((a, b) => a.displayOrder - b.displayOrder),
       products: db.products,
       builds: db.builds,
       orders: db.orders,
@@ -983,6 +992,119 @@ export function createApiApp(): express.Express {
     doc.updatedAt = new Date().toISOString();
     saveDb(db);
     res.json({ policy: doc });
+  });
+
+  app.post('/api/admin/faqs', requireAdmin, (req, res) => {
+    const db = getDb();
+    const body = req.body as Partial<StorefrontFaqItem>;
+    const question = (body.question || '').trim();
+    const answer = (body.answer || '').trim();
+    if (!question || !answer) {
+      res.status(400).json({ error: 'Both question and answer are required.' });
+      return;
+    }
+    const validTopics: StorefrontFaqTopic[] = ['builds', 'shipping', 'warranty', 'general'];
+    const topic: StorefrontFaqTopic = validTopics.includes(body.topic as StorefrontFaqTopic)
+      ? (body.topic as StorefrontFaqTopic)
+      : 'general';
+    const nextOrder =
+      typeof body.displayOrder === 'number' && Number.isFinite(body.displayOrder)
+        ? body.displayOrder
+        : (db.storefrontFaqs || []).length + 1;
+    const cleanPath = sanitizeFaqRelatedPath(body.relatedLinkPath);
+    const cleanLabel = cleanPath ? (body.relatedLinkLabel || '').trim() || undefined : undefined;
+
+    const item: StorefrontFaqItem = {
+      id: `faq-${crypto.randomBytes(4).toString('hex')}`,
+      topic,
+      topicLabel: (body.topicLabel || '').trim() || getTopicLabelForFaqTopic(topic),
+      question: question.slice(0, 240),
+      answer: answer.slice(0, 1500),
+      ...(cleanLabel && cleanPath
+        ? { relatedLinkLabel: cleanLabel.slice(0, 80), relatedLinkPath: cleanPath }
+        : {}),
+      displayOrder: nextOrder,
+      isActive: body.isActive ?? true,
+    };
+
+    if (!Array.isArray(db.storefrontFaqs)) {
+      db.storefrontFaqs = [];
+    }
+    db.storefrontFaqs.push(item);
+    db.storefrontFaqs.sort((a, b) => a.displayOrder - b.displayOrder);
+    saveDb(db);
+    res.status(201).json({ faq: item, storefrontFaqs: db.storefrontFaqs });
+  });
+
+  app.put('/api/admin/faqs/:id', requireAdmin, (req, res) => {
+    const db = getDb();
+    const faq = (db.storefrontFaqs || []).find((f) => f.id === req.params.id);
+    if (!faq) {
+      res.status(404).json({ error: 'Storefront FAQ item not found.' });
+      return;
+    }
+    const body = req.body as Partial<StorefrontFaqItem>;
+    if (typeof body.question === 'string') {
+      const q = body.question.trim();
+      if (!q) {
+        res.status(400).json({ error: 'FAQ question cannot be empty.' });
+        return;
+      }
+      faq.question = q.slice(0, 240);
+    }
+    if (typeof body.answer === 'string') {
+      const a = body.answer.trim();
+      if (!a) {
+        res.status(400).json({ error: 'FAQ answer cannot be empty.' });
+        return;
+      }
+      faq.answer = a.slice(0, 1500);
+    }
+    const validTopics: StorefrontFaqTopic[] = ['builds', 'shipping', 'warranty', 'general'];
+    if (body.topic && validTopics.includes(body.topic as StorefrontFaqTopic)) {
+      faq.topic = body.topic as StorefrontFaqTopic;
+      faq.topicLabel = (body.topicLabel || '').trim() || getTopicLabelForFaqTopic(faq.topic);
+    } else if (typeof body.topicLabel === 'string' && body.topicLabel.trim()) {
+      faq.topicLabel = body.topicLabel.trim().slice(0, 60);
+    }
+    if (typeof body.displayOrder === 'number' && Number.isFinite(body.displayOrder)) {
+      faq.displayOrder = body.displayOrder;
+    }
+    if (typeof body.isActive === 'boolean') {
+      faq.isActive = body.isActive;
+    }
+    if (body.relatedLinkPath !== undefined || body.relatedLinkLabel !== undefined) {
+      const nextPath =
+        body.relatedLinkPath !== undefined
+          ? sanitizeFaqRelatedPath(body.relatedLinkPath)
+          : faq.relatedLinkPath;
+      const nextLabel =
+        body.relatedLinkLabel !== undefined
+          ? body.relatedLinkLabel.trim()
+          : faq.relatedLinkLabel || '';
+      if (nextPath && nextLabel) {
+        faq.relatedLinkPath = nextPath;
+        faq.relatedLinkLabel = nextLabel.slice(0, 80);
+      } else {
+        delete faq.relatedLinkPath;
+        delete faq.relatedLinkLabel;
+      }
+    }
+    db.storefrontFaqs.sort((a, b) => a.displayOrder - b.displayOrder);
+    saveDb(db);
+    res.json({ faq, storefrontFaqs: db.storefrontFaqs });
+  });
+
+  app.delete('/api/admin/faqs/:id', requireAdmin, (req, res) => {
+    const db = getDb();
+    const before = (db.storefrontFaqs || []).length;
+    db.storefrontFaqs = (db.storefrontFaqs || []).filter((f) => f.id !== req.params.id);
+    if (db.storefrontFaqs.length === before) {
+      res.status(404).json({ error: 'Storefront FAQ item not found.' });
+      return;
+    }
+    saveDb(db);
+    res.json({ deleted: true, storefrontFaqs: db.storefrontFaqs });
   });
 
   app.put('/api/admin/analytics', requireAdmin, (req, res) => {

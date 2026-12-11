@@ -140,3 +140,10 @@
 1. [x] **Shared FAQ Knowledge Base & Unit Tests (`src/lib/storefrontFaqs.ts`, `src/lib/storefrontFaqs.test.ts`, `server/seo.ts`):** Define structured Q&A coverage for Custom PC Builds, Shipping & Fulfillment, and Warranty & Returns backed by `FAQPage` JSON-LD on key storefront routes and `node:test` verification.
 2. [x] **Storefront FAQ Accordion Section (`src/components/StorefrontFaqSection.tsx`, `src/App.tsx`):** Render a clean, theme-adaptive, topic-filterable interactive accordion section at the bottom of the Home page (`/`) and public storefront pages (`/shop`, `/categories/*`, `/community`, `/builds/*`, `/products/*`, `/track`, `/policies/*`, `/account`) just above the footer.
 3. [x] **Verification & Close-Out:** Passed `12/12` `node:test` specs, `compile_applet`, `lint_applet` (`tsc --noEmit`), and live Desktop (`1440x900`) + Mobile (`390x844`) Playwright verification across `/`, `/shop`, `/community`, `/track`, `/policies/return-policy`, and `/admin` exclusion.
+
+---
+
+## Active Enhancement — 100% Admin-Dependent Storefront FAQs (Commercial Template Control) *(Completed & Verified)*
+1. [x] **Database, Seed & API CRUD (`src/types.ts`, `src/lib/storefrontFaqs.ts`, `server/store.ts`, `server/app.ts`, `server/seo.ts`):** Store `storefrontFaqs` in persistent DB with safe migration, expose active ordered FAQs via `/api/storefront/bootstrap` + `FAQPage` SSR JSON-LD, and add authenticated Admin `POST`/`PUT`/`DELETE /api/admin/faqs` endpoints.
+2. [x] **Storefront & Admin UI (`src/components/StorefrontFaqSection.tsx`, `src/App.tsx`, `src/components/AdminDashboardView.tsx`):** Drive the storefront FAQ accordion strictly from server bootstrap (auto-hiding when empty), and add a dedicated `Storefront FAQs` management tab in the Admin Dashboard to create, edit, reorder, categorize, toggle visibility, and delete FAQs.
+3. [x] **Verification & Close-Out:** Passed 15/15 unit & API integration tests, `compile_applet`, `lint_applet` (`tsc --noEmit`), and live Desktop (`1440x900`) + Mobile (`390x844`) Playwright verification with interactive topic filtering and SSR `FAQPage` schema parity.

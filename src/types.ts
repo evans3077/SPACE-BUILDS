@@ -358,6 +358,20 @@ export interface CartQuoteResponse {
   totalSavingsDisplay: number;
 }
 
+export type StorefrontFaqTopic = 'builds' | 'shipping' | 'warranty' | 'general';
+
+export interface StorefrontFaqItem {
+  id: string;
+  topic: StorefrontFaqTopic;
+  topicLabel: string;
+  question: string;
+  answer: string;
+  relatedLinkLabel?: string;
+  relatedLinkPath?: string;
+  displayOrder: number;
+  isActive: boolean;
+}
+
 export interface StorefrontBootstrap {
   storeProfile: StoreProfile;
   themes: ThemeConfig[];
@@ -368,4 +382,5 @@ export interface StorefrontBootstrap {
   analytics: AnalyticsIntegration;
   referralRules: ReferralRuleConfig;
   legalDocs: Array<Pick<LegalDocument, 'slug' | 'title' | 'isFinalized'>>;
+  storefrontFaqs: StorefrontFaqItem[];
 }

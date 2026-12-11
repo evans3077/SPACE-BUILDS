@@ -296,7 +296,8 @@ export const App: React.FC = () => {
   } else if (currentPath === '/admin') {
     pageTitle = `Admin Console | ${bootstrap.storeProfile.storeName}`;
   }
-  const showStorefrontFaq = currentPath !== '/admin';
+  const storefrontFaqs = bootstrap.storefrontFaqs || [];
+  const showStorefrontFaq = currentPath !== '/admin' && storefrontFaqs.length > 0;
   const faqDefaultOpenFirst = !buildMatch && !productMatch;
 
   return (
@@ -478,6 +479,7 @@ export const App: React.FC = () => {
 
       {showStorefrontFaq && (
         <StorefrontFaqSection
+          faqs={storefrontFaqs}
           onNavigate={navigate}
           defaultOpenFirst={faqDefaultOpenFirst}
           extraBottomPadding={Boolean(buildMatch)}

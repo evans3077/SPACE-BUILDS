@@ -33,11 +33,14 @@ import type {
   ReferralLedgerEntry,
   ReferralRuleConfig,
   SocialAccount,
+  StorefrontFaqItem,
+  StorefrontFaqTopic,
   StoreProfile,
   ThemeConfig,
   ThemeKey,
 } from '../types';
 import { apiRequest } from '../lib/api';
+import { STOREFRONT_FAQ_TOPIC_OPTIONS, getTopicLabelForFaqTopic } from '../lib/storefrontFaqs';
 
 interface AdminDashboardViewProps {
   adminToken: string | null;
@@ -53,6 +56,7 @@ interface AdminOverviewPayload {
   currencies: CurrencyConfig[];
   socialAccounts: SocialAccount[];
   legalDocuments: LegalDocument[];
+  storefrontFaqs: StorefrontFaqItem[];
   analytics: AnalyticsIntegration;
   referralRules: ReferralRuleConfig;
   referralLedger: ReferralLedgerEntry[];
@@ -70,6 +74,7 @@ type AdminTab =
   | 'catalog'
   | 'orders'
   | 'marketing'
+  | 'faqs'
   | 'legal'
   | 'guide';
 
@@ -220,6 +225,16 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [analyticsDraft, setAnalyticsDraft] = React.useState<AnalyticsIntegration | null>(null);
   const [referralDraft, setReferralDraft] = React.useState<ReferralRuleConfig | null>(null);
   const [legalDrafts, setLegalDrafts] = React.useState<Record<string, LegalDocument>>({});
+  const [faqDrafts, setFaqDrafts] = React.useState<Record<string, StorefrontFaqItem>>({});
+  const [newFaqForm, setNewFaqForm] = React.useState({
+    topic: 'builds' as StorefrontFaqTopic,
+    question: '',
+    answer: '',
+    relatedLinkLabel: '',
+    relatedLinkPath: '',
+    displayOrder: '10',
+    isActive: true,
+  });
   const [buildDrafts, setBuildDrafts] = React.useState<Record<string, CustomBuild>>({});
   const [addonDrafts, setAddonDrafts] = React.useState<Record<string, string>>({});
   const [productEditDrafts, setProductEditDrafts] = React.useState<
@@ -297,6 +312,16 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       lMap[doc.slug] = doc;
     });
     setLegalDrafts(lMap);
+
+    const fMap: Record<string, StorefrontFaqItem> = {};
+    (res.storefrontFaqs || []).forEach((faq) => {
+      fMap[faq.id] = faq;
+    });
+    setFaqDrafts(fMap);
+    setNewFaqForm((prev) => ({
+      ...prev,
+      displayOrder: String((res.storefrontFaqs?.length || 0) + 1),
+    }));
 
     const bMap: Record<string, CustomBuild> = {};
     res.builds.forEach((b) => {
@@ -804,6 +829,80 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     }
   };
 
+  const handleCreateFaq = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorBanner('');
+    try {
+      await apiRequest('/api/admin/faqs', {
+        method: 'POST',
+        token: adminToken,
+        body: {
+          topic: newFaqForm.topic,
+          topicLabel: getTopicLabelForFaqTopic(newFaqForm.topic),
+          question: newFaqForm.question,
+          answer: newFaqForm.answer,
+          relatedLinkLabel: newFaqForm.relatedLinkLabel.trim() || undefined,
+          relatedLinkPath: newFaqForm.relatedLinkPath.trim() || undefined,
+          displayOrder: Number(newFaqForm.displayOrder) || 1,
+          isActive: newFaqForm.isActive,
+        },
+      });
+      setNewFaqForm({
+        topic: 'builds',
+        question: '',
+        answer: '',
+        relatedLinkLabel: '',
+        relatedLinkPath: '',
+        displayOrder: String((data.storefrontFaqs?.length || 0) + 2),
+        isActive: true,
+      });
+      await Promise.all([loadAdminOverview(), onRefreshStorefront()]);
+      showNotice('Created new storefront FAQ item.');
+    } catch (err) {
+      setErrorBanner((err as Error).message);
+    }
+  };
+
+  const handleSaveFaq = async (id: string) => {
+    const draft = faqDrafts[id];
+    if (!draft) return;
+    setErrorBanner('');
+    try {
+      await apiRequest(`/api/admin/faqs/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        token: adminToken,
+        body: {
+          topic: draft.topic,
+          topicLabel: getTopicLabelForFaqTopic(draft.topic),
+          question: draft.question,
+          answer: draft.answer,
+          relatedLinkLabel: draft.relatedLinkLabel ?? '',
+          relatedLinkPath: draft.relatedLinkPath ?? '',
+          displayOrder: Number(draft.displayOrder) || 1,
+          isActive: draft.isActive,
+        },
+      });
+      await Promise.all([loadAdminOverview(), onRefreshStorefront()]);
+      showNotice(`Saved FAQ "${draft.question.slice(0, 48)}${draft.question.length > 48 ? '...' : ''}".`);
+    } catch (err) {
+      setErrorBanner((err as Error).message);
+    }
+  };
+
+  const handleDeleteFaq = async (id: string) => {
+    setErrorBanner('');
+    try {
+      await apiRequest(`/api/admin/faqs/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        token: adminToken,
+      });
+      await Promise.all([loadAdminOverview(), onRefreshStorefront()]);
+      showNotice('Removed storefront FAQ item.');
+    } catch (err) {
+      setErrorBanner((err as Error).message);
+    }
+  };
+
   const distinctCategories = Array.from(
     new Map(data.products.map((p) => [p.categorySlug, p.category])).entries()
   );
@@ -882,6 +981,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           { id: 'catalog' as const, label: 'Catalog & Sales', icon: Sliders },
           { id: 'orders' as const, label: `Orders (${data.orders.length})`, icon: Package },
           { id: 'marketing' as const, label: 'Promos, Referrals & Pixels', icon: Share2 },
+          { id: 'faqs' as const, label: `Storefront FAQs (${data.storefrontFaqs?.length || 0})`, icon: HelpCircle },
           { id: 'legal' as const, label: 'Legal Policies', icon: FileText },
           { id: 'guide' as const, label: 'Built-In Admin Guide', icon: BookOpen },
         ].map((tab) => {
@@ -2446,7 +2546,358 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         </div>
       )}
 
-      {/* Tab 7: Editable Legal & Return Policies */}
+      {/* Tab 7: Storefront FAQs (100% Admin-Managed) */}
+      {activeTab === 'faqs' && (
+        <div className="mt-6 space-y-6">
+          <div
+            className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5"
+            style={{ borderRadius: 'var(--radius-card)' }}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
+                  Storefront FAQ Accordion Manager
+                </h2>
+                <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                  Every question shown in the public FAQ accordion and structured <code className="font-mono-num">FAQPage</code> search schema is controlled here. If all FAQs are hidden or deleted, the FAQ section disappears cleanly from the storefront.
+                </p>
+              </div>
+              <AdminHelpTip
+                article={findGuideArticle('faq')}
+                fallbackTitle="Admin-Driven Storefront FAQs"
+                fallbackBody="Customize questions, categories, display order, visibility, and optional internal action links. Changes sync live to the storefront accordion and SSR FAQ schema."
+                onOpenFullGuide={() => setActiveTab('guide')}
+              />
+            </div>
+
+            <form onSubmit={handleCreateFaq} className="mt-5 grid grid-cols-1 gap-3 border-t border-[var(--border-hairline)] pt-5 text-xs sm:grid-cols-12">
+              <div className="sm:col-span-12">
+                <h3 className="flex items-center gap-1.5 font-display text-sm font-bold text-[var(--text-primary)]">
+                  <Plus className="h-4 w-4 text-[var(--brand-primary)]" />
+                  Add New Storefront FAQ
+                </h3>
+              </div>
+
+              <div className="sm:col-span-4">
+                <label htmlFor="new-faq-topic" className="block font-semibold text-[var(--text-primary)]">
+                  Topic Category
+                </label>
+                <select
+                  id="new-faq-topic"
+                  value={newFaqForm.topic}
+                  onChange={(e) =>
+                    setNewFaqForm((p) => ({ ...p, topic: e.target.value as StorefrontFaqTopic }))
+                  }
+                  className="mt-1 h-10 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2.5 text-xs font-semibold"
+                  style={{ borderRadius: 'var(--radius-button)' }}
+                >
+                  {STOREFRONT_FAQ_TOPIC_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="sm:col-span-3">
+                <label htmlFor="new-faq-order" className="block font-semibold text-[var(--text-primary)]">
+                  Display Order
+                </label>
+                <input
+                  id="new-faq-order"
+                  type="number"
+                  min={1}
+                  value={newFaqForm.displayOrder}
+                  onChange={(e) => setNewFaqForm((p) => ({ ...p, displayOrder: e.target.value }))}
+                  className="font-mono-num mt-1 h-10 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-xs"
+                  style={{ borderRadius: 'var(--radius-button)' }}
+                />
+              </div>
+
+              <div className="flex items-end pb-2 sm:col-span-5">
+                <label className="inline-flex items-center gap-2 font-semibold text-[var(--text-primary)]">
+                  <input
+                    type="checkbox"
+                    checked={newFaqForm.isActive}
+                    onChange={(e) => setNewFaqForm((p) => ({ ...p, isActive: e.target.checked }))}
+                  />
+                  Visible on Storefront Immediately
+                </label>
+              </div>
+
+              <div className="sm:col-span-12">
+                <label htmlFor="new-faq-question" className="block font-semibold text-[var(--text-primary)]">
+                  Question
+                </label>
+                <input
+                  id="new-faq-question"
+                  type="text"
+                  required
+                  placeholder="e.g. Do you offer custom fleet invoicing for studio teams?"
+                  value={newFaqForm.question}
+                  onChange={(e) => setNewFaqForm((p) => ({ ...p, question: e.target.value }))}
+                  className="mt-1 h-10 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-sm"
+                  style={{ borderRadius: 'var(--radius-button)' }}
+                />
+              </div>
+
+              <div className="sm:col-span-12">
+                <label htmlFor="new-faq-answer" className="block font-semibold text-[var(--text-primary)]">
+                  Answer
+                </label>
+                <textarea
+                  id="new-faq-answer"
+                  required
+                  rows={3}
+                  placeholder="Provide a concise, buyer-ready answer..."
+                  value={newFaqForm.answer}
+                  onChange={(e) => setNewFaqForm((p) => ({ ...p, answer: e.target.value }))}
+                  className="mt-1 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] p-3 text-sm"
+                  style={{ borderRadius: 'var(--radius-button)' }}
+                />
+              </div>
+
+              <div className="sm:col-span-5">
+                <label htmlFor="new-faq-link-label" className="block font-semibold text-[var(--text-primary)]">
+                  Optional Link Label
+                </label>
+                <input
+                  id="new-faq-link-label"
+                  type="text"
+                  placeholder="e.g. Read Return & Warranty Policy"
+                  value={newFaqForm.relatedLinkLabel}
+                  onChange={(e) => setNewFaqForm((p) => ({ ...p, relatedLinkLabel: e.target.value }))}
+                  className="mt-1 h-9 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-xs"
+                  style={{ borderRadius: 'var(--radius-button)' }}
+                />
+              </div>
+
+              <div className="sm:col-span-5">
+                <label htmlFor="new-faq-link-path" className="block font-semibold text-[var(--text-primary)]">
+                  Optional Internal Path (/...)
+                </label>
+                <input
+                  id="new-faq-link-path"
+                  type="text"
+                  placeholder="e.g. /policies/return-policy or /track"
+                  value={newFaqForm.relatedLinkPath}
+                  onChange={(e) => setNewFaqForm((p) => ({ ...p, relatedLinkPath: e.target.value }))}
+                  className="font-mono-num mt-1 h-9 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-xs"
+                  style={{ borderRadius: 'var(--radius-button)' }}
+                />
+              </div>
+
+              <div className="flex items-end sm:col-span-2">
+                <button
+                  type="submit"
+                  className="h-9 w-full font-semibold"
+                  style={{
+                    backgroundColor: 'var(--brand-primary)',
+                    color: 'var(--on-primary)',
+                    borderRadius: 'var(--radius-button)',
+                  }}
+                >
+                  Create FAQ
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {(data.storefrontFaqs || []).length === 0 ? (
+            <div
+              className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]"
+              style={{ borderRadius: 'var(--radius-card)' }}
+            >
+              No storefront FAQs configured yet. Add an item above to display the FAQ accordion on public storefront pages.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {(data.storefrontFaqs || []).map((faq) => {
+                const draft = faqDrafts[faq.id] || faq;
+                return (
+                  <div
+                    key={faq.id}
+                    className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 text-xs"
+                    style={{ borderRadius: 'var(--radius-card)' }}
+                  >
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                      <div className="sm:col-span-6">
+                        <label className="block font-semibold text-[var(--text-primary)]">
+                          Question
+                        </label>
+                        <input
+                          type="text"
+                          value={draft.question}
+                          onChange={(e) =>
+                            setFaqDrafts((prev) => ({
+                              ...prev,
+                              [faq.id]: { ...draft, question: e.target.value },
+                            }))
+                          }
+                          aria-label={`Question for ${faq.id}`}
+                          className="mt-1 h-9 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-sm font-medium"
+                          style={{ borderRadius: 'var(--radius-button)' }}
+                        />
+                      </div>
+
+                      <div className="sm:col-span-3">
+                        <label className="block font-semibold text-[var(--text-primary)]">
+                          Topic
+                        </label>
+                        <select
+                          value={draft.topic}
+                          onChange={(e) => {
+                            const nextTopic = e.target.value as StorefrontFaqTopic;
+                            setFaqDrafts((prev) => ({
+                              ...prev,
+                              [faq.id]: {
+                                ...draft,
+                                topic: nextTopic,
+                                topicLabel: getTopicLabelForFaqTopic(nextTopic),
+                              },
+                            }));
+                          }}
+                          aria-label={`Topic for ${faq.id}`}
+                          className="mt-1 h-9 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2 font-semibold"
+                          style={{ borderRadius: 'var(--radius-button)' }}
+                        >
+                          {STOREFRONT_FAQ_TOPIC_OPTIONS.map((opt) => (
+                            <option key={opt.id} value={opt.id}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="sm:col-span-1">
+                        <label className="block font-semibold text-[var(--text-primary)]">
+                          Order
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          value={draft.displayOrder}
+                          onChange={(e) =>
+                            setFaqDrafts((prev) => ({
+                              ...prev,
+                              [faq.id]: {
+                                ...draft,
+                                displayOrder: Number(e.target.value) || 1,
+                              },
+                            }))
+                          }
+                          aria-label={`Order for ${faq.id}`}
+                          className="font-mono-num mt-1 h-9 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2 text-center"
+                          style={{ borderRadius: 'var(--radius-button)' }}
+                        />
+                      </div>
+
+                      <div className="flex items-end pb-2 sm:col-span-2">
+                        <label className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+                          <input
+                            type="checkbox"
+                            checked={draft.isActive}
+                            onChange={(e) =>
+                              setFaqDrafts((prev) => ({
+                                ...prev,
+                                [faq.id]: { ...draft, isActive: e.target.checked },
+                              }))
+                            }
+                          />
+                          Visible
+                        </label>
+                      </div>
+
+                      <div className="sm:col-span-12">
+                        <label className="block font-semibold text-[var(--text-primary)]">
+                          Answer
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={draft.answer}
+                          onChange={(e) =>
+                            setFaqDrafts((prev) => ({
+                              ...prev,
+                              [faq.id]: { ...draft, answer: e.target.value },
+                            }))
+                          }
+                          aria-label={`Answer for ${faq.id}`}
+                          className="mt-1 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] p-3 text-sm"
+                          style={{ borderRadius: 'var(--radius-button)' }}
+                        />
+                      </div>
+
+                      <div className="sm:col-span-5">
+                        <label className="block font-semibold text-[var(--text-secondary)]">
+                          Optional Action Link Label
+                        </label>
+                        <input
+                          type="text"
+                          value={draft.relatedLinkLabel || ''}
+                          onChange={(e) =>
+                            setFaqDrafts((prev) => ({
+                              ...prev,
+                              [faq.id]: { ...draft, relatedLinkLabel: e.target.value },
+                            }))
+                          }
+                          placeholder="e.g. Track an Existing Order"
+                          className="mt-1 h-9 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3"
+                          style={{ borderRadius: 'var(--radius-button)' }}
+                        />
+                      </div>
+
+                      <div className="sm:col-span-4">
+                        <label className="block font-semibold text-[var(--text-secondary)]">
+                          Optional Internal Route Path (/...)
+                        </label>
+                        <input
+                          type="text"
+                          value={draft.relatedLinkPath || ''}
+                          onChange={(e) =>
+                            setFaqDrafts((prev) => ({
+                              ...prev,
+                              [faq.id]: { ...draft, relatedLinkPath: e.target.value },
+                            }))
+                          }
+                          placeholder="/track or /policies/return-policy"
+                          className="font-mono-num mt-1 h-9 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3"
+                          style={{ borderRadius: 'var(--radius-button)' }}
+                        />
+                      </div>
+
+                      <div className="flex items-end justify-end gap-2 sm:col-span-3">
+                        <button
+                          type="button"
+                          onClick={() => handleSaveFaq(faq.id)}
+                          className="inline-flex h-9 flex-1 items-center justify-center px-3 font-semibold"
+                          style={{
+                            backgroundColor: 'var(--brand-primary)',
+                            color: 'var(--on-primary)',
+                            borderRadius: 'var(--radius-button)',
+                          }}
+                        >
+                          Save FAQ
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteFaq(faq.id)}
+                          aria-label={`Delete FAQ ${faq.question}`}
+                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] hover:border-red-500 hover:text-red-600"
+                          style={{ borderRadius: 'var(--radius-button)' }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Tab 8: Editable Legal & Return Policies */}
       {activeTab === 'legal' && (
         <div className="mt-6 space-y-6">
           {Object.values(legalDrafts).map((doc) => (
@@ -2500,7 +2951,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         </div>
       )}
 
-      {/* Tab 8: Built-In Searchable Admin Guide */}
+      {/* Tab 9: Built-In Searchable Admin Guide */}
       {activeTab === 'guide' && (
         <div className="mt-6 space-y-4">
           <div className="relative max-w-md">

@@ -2,6 +2,123 @@
 import crypto2 from "node:crypto";
 import express from "express";
 
+// src/lib/storefrontFaqs.ts
+var STOREFRONT_FAQ_TOPIC_OPTIONS = [
+  { id: "builds", label: "Custom PC Builds" },
+  { id: "shipping", label: "Shipping & Fulfillment" },
+  { id: "warranty", label: "Warranty & Returns" },
+  { id: "general", label: "General Store Policies" }
+];
+function getTopicLabelForFaqTopic(topic) {
+  return STOREFRONT_FAQ_TOPIC_OPTIONS.find((opt) => opt.id === topic)?.label || "General Store Policies";
+}
+var DEFAULT_STOREFRONT_FAQS = [
+  {
+    id: "faq-build-compatibility",
+    topic: "builds",
+    topicLabel: "Custom PC Builds",
+    question: "How does the store guarantee parts in a custom PC build are compatible?",
+    answer: "Every slot in our custom builds uses strict category-locked swap pools curated by hardware engineers. You can upgrade a GPU, monitor, dock, or keyboard freely within its matched category without risking incompatible form factors or disqualifying your bundle savings.",
+    relatedLinkLabel: "Explore Community Builds",
+    relatedLinkPath: "/community",
+    displayOrder: 1,
+    isActive: true
+  },
+  {
+    id: "faq-build-tiers",
+    topic: "builds",
+    topicLabel: "Custom PC Builds",
+    question: "How do tiered bundle discounts work compared to storefront sale prices?",
+    answer: "Tiered bundle discounts scale with how many slots you keep active in your configuration: 3% off at 50%+ slots, 5% off at 60%+, 7% off at 80%+, and 10% off at 100% completion. Tier discounts are calculated transparently on the server and remain separate from individual product sale markdowns.",
+    relatedLinkLabel: "Open AI Workforce Configurator",
+    relatedLinkPath: "/builds/ai-workforce",
+    displayOrder: 2,
+    isActive: true
+  },
+  {
+    id: "faq-build-multiunit",
+    topic: "builds",
+    topicLabel: "Custom PC Builds",
+    question: "Can I add extra monitors, NVMe drives, or accessories to a custom build?",
+    answer: "Yes. Supported display, storage, and accessory slots let you increment quantities (such as dual or triple monitors with matching monitor arms) right inside the configurator, or append any compatible standalone gear from the catalog directly into your saved setup.",
+    displayOrder: 3,
+    isActive: true
+  },
+  {
+    id: "faq-shipping-timeline",
+    topic: "shipping",
+    topicLabel: "Shipping & Fulfillment",
+    question: "How long does bench testing and shipping take for a custom build?",
+    answer: "Most custom builds and standalone hardware ship bench-tested within 2\u20134 business days after order verification. Before dispatch, technicians run thermal load checks, BIOS/firmware updates, and memory stability burn-in.",
+    relatedLinkLabel: "Track an Existing Order",
+    relatedLinkPath: "/track",
+    displayOrder: 4,
+    isActive: true
+  },
+  {
+    id: "faq-shipping-tracking",
+    topic: "shipping",
+    topicLabel: "Shipping & Fulfillment",
+    question: "Are shipments insured and how do I track assembly milestones?",
+    answer: "Every workstation, monitor, and component order travels via priority insured courier with protective foam-in-place packaging. You can monitor assembly bench check-ins, burn-in completion, and courier handoff timestamps in real time on our Order Tracking page or in your Member Portal.",
+    relatedLinkLabel: "Go to Order Tracker",
+    relatedLinkPath: "/track",
+    displayOrder: 5,
+    isActive: true
+  },
+  {
+    id: "faq-shipping-currency",
+    topic: "shipping",
+    topicLabel: "Shipping & Fulfillment",
+    question: "Which currencies and regions are supported at checkout?",
+    answer: "Our storefront supports configurable regional multi-currency pricing such as USD ($), GBP (\xA3), and KES, switchable anytime from the storefront footer or inside the build configurator. All itemized hardware subtotals, sale savings, and bundle discounts stay synchronized at checkout.",
+    displayOrder: 6,
+    isActive: true
+  },
+  {
+    id: "faq-warranty-coverage",
+    topic: "warranty",
+    topicLabel: "Warranty & Returns",
+    question: "What does the 3-Year Hardware & Assembly Warranty cover?",
+    answer: "All custom workstation setups include a 3-Year Hardware & Assembly Warranty covering assembly workmanship, diagnostics, and parts-level manufacturer warranty coordination. Standalone retail components also retain full original manufacturer warranties.",
+    relatedLinkLabel: "Read Return & Warranty Policy",
+    relatedLinkPath: "/policies/return-policy",
+    displayOrder: 7,
+    isActive: true
+  },
+  {
+    id: "faq-warranty-doa",
+    topic: "warranty",
+    topicLabel: "Warranty & Returns",
+    question: "What happens if an item arrives damaged or dead-on-arrival (DOA)?",
+    answer: "Report any transit damage or hardware defect within 7 days of delivery for priority courier replacement or a full refund with zero restocking fees. Support coordinates rapid swaps directly so your studio or engineering workflow is never stalled.",
+    relatedLinkLabel: "View Return & Warranty Policy",
+    relatedLinkPath: "/policies/return-policy",
+    displayOrder: 8,
+    isActive: true
+  },
+  {
+    id: "faq-warranty-returns",
+    topic: "warranty",
+    topicLabel: "Warranty & Returns",
+    question: "How does the 30-day return window work for custom bundles?",
+    answer: "Unopened hardware and undamaged custom build components may be returned within 30 days of delivery. If you keep most of a custom build and return an individual component, bundle tier discounts adjust proportionally to reflect the retained slots.",
+    displayOrder: 9,
+    isActive: true
+  }
+];
+function sortActiveStorefrontFaqs(faqs) {
+  return faqs.filter((item) => item.isActive).slice().sort((a, b) => a.displayOrder - b.displayOrder);
+}
+function sanitizeFaqRelatedPath(rawPath) {
+  const trimmed = (rawPath || "").trim();
+  if (!trimmed) return void 0;
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) {
+    return void 0;
+  }
+  return trimmed;
+}
+
 // server/store.ts
 import fs from "node:fs";
 import path from "node:path";
@@ -2200,6 +2317,7 @@ Referral commissions follow the store's active open-book commission rules and cl
     analytics,
     referralRules,
     adminGuide,
+    storefrontFaqs: DEFAULT_STOREFRONT_FAQS.map((faq) => ({ ...faq })),
     products,
     builds,
     promotions,
@@ -2300,6 +2418,10 @@ function getDb() {
         alexSaved.authorDisplayName = alexSaved.authorDisplayName || "Alex R.";
         alexSaved.notes = alexSaved.notes || "Calibrated dual 27-inch BenQ 4K workflow + Wacom Cintiq 16 for brand and packaging sprints.";
         alexSaved.cloneCount = typeof alexSaved.cloneCount === "number" ? alexSaved.cloneCount : 19;
+        updatedCommunitySeeds = true;
+      }
+      if (!Array.isArray(parsed.storefrontFaqs)) {
+        parsed.storefrontFaqs = DEFAULT_STOREFRONT_FAQS.map((faq) => ({ ...faq }));
         updatedCommunitySeeds = true;
       }
       if (repairedNumericSpecs || updatedCommunitySeeds) {
@@ -2981,7 +3103,8 @@ function createApiApp() {
         slug: l.slug,
         title: l.title,
         isFinalized: l.isFinalized
-      }))
+      })),
+      storefrontFaqs: sortActiveStorefrontFaqs(db.storefrontFaqs || [])
     });
   });
   app.get("/api/storefront/home", (_req, res) => {
@@ -3597,6 +3720,7 @@ function createApiApp() {
       referralRules: db.referralRules,
       referralLedger: db.referralLedger,
       adminGuide: db.adminGuide,
+      storefrontFaqs: (db.storefrontFaqs || []).slice().sort((a, b) => a.displayOrder - b.displayOrder),
       products: db.products,
       builds: db.builds,
       orders: db.orders,
@@ -3698,6 +3822,101 @@ function createApiApp() {
     doc.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
     saveDb(db);
     res.json({ policy: doc });
+  });
+  app.post("/api/admin/faqs", requireAdmin, (req, res) => {
+    const db = getDb();
+    const body = req.body;
+    const question = (body.question || "").trim();
+    const answer = (body.answer || "").trim();
+    if (!question || !answer) {
+      res.status(400).json({ error: "Both question and answer are required." });
+      return;
+    }
+    const validTopics = ["builds", "shipping", "warranty", "general"];
+    const topic = validTopics.includes(body.topic) ? body.topic : "general";
+    const nextOrder = typeof body.displayOrder === "number" && Number.isFinite(body.displayOrder) ? body.displayOrder : (db.storefrontFaqs || []).length + 1;
+    const cleanPath = sanitizeFaqRelatedPath(body.relatedLinkPath);
+    const cleanLabel = cleanPath ? (body.relatedLinkLabel || "").trim() || void 0 : void 0;
+    const item = {
+      id: `faq-${crypto2.randomBytes(4).toString("hex")}`,
+      topic,
+      topicLabel: (body.topicLabel || "").trim() || getTopicLabelForFaqTopic(topic),
+      question: question.slice(0, 240),
+      answer: answer.slice(0, 1500),
+      ...cleanLabel && cleanPath ? { relatedLinkLabel: cleanLabel.slice(0, 80), relatedLinkPath: cleanPath } : {},
+      displayOrder: nextOrder,
+      isActive: body.isActive ?? true
+    };
+    if (!Array.isArray(db.storefrontFaqs)) {
+      db.storefrontFaqs = [];
+    }
+    db.storefrontFaqs.push(item);
+    db.storefrontFaqs.sort((a, b) => a.displayOrder - b.displayOrder);
+    saveDb(db);
+    res.status(201).json({ faq: item, storefrontFaqs: db.storefrontFaqs });
+  });
+  app.put("/api/admin/faqs/:id", requireAdmin, (req, res) => {
+    const db = getDb();
+    const faq = (db.storefrontFaqs || []).find((f) => f.id === req.params.id);
+    if (!faq) {
+      res.status(404).json({ error: "Storefront FAQ item not found." });
+      return;
+    }
+    const body = req.body;
+    if (typeof body.question === "string") {
+      const q = body.question.trim();
+      if (!q) {
+        res.status(400).json({ error: "FAQ question cannot be empty." });
+        return;
+      }
+      faq.question = q.slice(0, 240);
+    }
+    if (typeof body.answer === "string") {
+      const a = body.answer.trim();
+      if (!a) {
+        res.status(400).json({ error: "FAQ answer cannot be empty." });
+        return;
+      }
+      faq.answer = a.slice(0, 1500);
+    }
+    const validTopics = ["builds", "shipping", "warranty", "general"];
+    if (body.topic && validTopics.includes(body.topic)) {
+      faq.topic = body.topic;
+      faq.topicLabel = (body.topicLabel || "").trim() || getTopicLabelForFaqTopic(faq.topic);
+    } else if (typeof body.topicLabel === "string" && body.topicLabel.trim()) {
+      faq.topicLabel = body.topicLabel.trim().slice(0, 60);
+    }
+    if (typeof body.displayOrder === "number" && Number.isFinite(body.displayOrder)) {
+      faq.displayOrder = body.displayOrder;
+    }
+    if (typeof body.isActive === "boolean") {
+      faq.isActive = body.isActive;
+    }
+    if (body.relatedLinkPath !== void 0 || body.relatedLinkLabel !== void 0) {
+      const nextPath = body.relatedLinkPath !== void 0 ? sanitizeFaqRelatedPath(body.relatedLinkPath) : faq.relatedLinkPath;
+      const nextLabel = body.relatedLinkLabel !== void 0 ? body.relatedLinkLabel.trim() : faq.relatedLinkLabel || "";
+      if (nextPath && nextLabel) {
+        faq.relatedLinkPath = nextPath;
+        faq.relatedLinkLabel = nextLabel.slice(0, 80);
+      } else {
+        delete faq.relatedLinkPath;
+        delete faq.relatedLinkLabel;
+      }
+    }
+    db.storefrontFaqs.sort((a, b) => a.displayOrder - b.displayOrder);
+    saveDb(db);
+    res.json({ faq, storefrontFaqs: db.storefrontFaqs });
+  });
+  app.delete("/api/admin/faqs/:id", requireAdmin, (req, res) => {
+    const db = getDb();
+    const before = (db.storefrontFaqs || []).length;
+    db.storefrontFaqs = (db.storefrontFaqs || []).filter((f) => f.id !== req.params.id);
+    if (db.storefrontFaqs.length === before) {
+      res.status(404).json({ error: "Storefront FAQ item not found." });
+      return;
+    }
+    saveDb(db);
+    res.json({ deleted: true, storefrontFaqs: db.storefrontFaqs });
   });
   app.put("/api/admin/analytics", requireAdmin, (req, res) => {
     const db = getDb();
