@@ -1,5 +1,6 @@
 import type { Request } from 'express';
 import { sortActiveStorefrontFaqs } from '../src/lib/storefrontFaqs';
+import { resolveBrandColorTokens } from '../src/lib/themePresets';
 import { escapeHtml } from './security';
 import { getActiveTheme, getCategorySummaries, type SpaceBuildsDatabase } from './store';
 
@@ -193,12 +194,25 @@ function buildRouteHeadModel(req: Request, db: SpaceBuildsDatabase) {
     );
   }
 
+  const resolvedTheme = resolveBrandColorTokens(activeTheme.themeKey, db.brandColors);
+  const inlineThemeCss = Object.entries(resolvedTheme.cssVars)
+    .map(([k, v]) => `${k}:${v}`)
+    .join(';');
+  tags.push(`<style id="sb-ssr-theme-vars">:root{${inlineThemeCss}}</style>`);
+
   for (const block of jsonLdBlocks) {
     const safeJson = JSON.stringify(block).replace(/</g, '\\u003c');
     tags.push(`<script type="application/ld+json">${safeJson}</script>`);
   }
 
-  return { title, description, canonical, extraHeadTags: tags.join('\n    ') };
+  return {
+    title,
+    description,
+    canonical,
+    themeKey: resolvedTheme.themeKey,
+    themeMode: resolvedTheme.mode,
+    extraHeadTags: tags.join('\n    '),
+  };
 }
 
 export function buildSsrHeadTags(req: Request, db: SpaceBuildsDatabase): string {
@@ -206,11 +220,15 @@ export function buildSsrHeadTags(req: Request, db: SpaceBuildsDatabase): string 
 }
 
 export function applySsrHeadToHtml(template: string, req: Request, db: SpaceBuildsDatabase): string {
-  const { title, description, extraHeadTags } = buildRouteHeadModel(req, db);
+  const { title, description, themeKey, themeMode, extraHeadTags } = buildRouteHeadModel(req, db);
   const safeTitle = escapeHtml(title);
   const safeDesc = escapeHtml(description);
 
   return template
+    .replace(
+      /<html\s+lang="([^"]*)"(?![^>]*data-theme=)/i,
+      `<html lang="$1" data-theme="${escapeHtml(themeKey)}" data-theme-mode="${escapeHtml(themeMode)}"`
+    )
     .replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`)
     .replace(
       /<meta\s+name="description"[\s\S]*?\/>/i,

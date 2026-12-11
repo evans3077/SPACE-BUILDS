@@ -74,17 +74,21 @@ export const StorefrontFaqSection: React.FC<StorefrontFaqSectionProps> = ({
     <section
       id="storefront-faq"
       aria-labelledby="storefront-faq-heading"
-      className="mt-16 scroll-mt-24 border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
+      className="mt-12 scroll-mt-24 border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
     >
       <div
-        className={`mx-auto max-w-7xl px-4 pt-14 sm:px-6 sm:pt-16 lg:px-8 ${
-          extraBottomPadding ? 'pb-20 sm:pb-16' : 'pb-14 sm:pb-16'
+        className={`mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 ${
+          extraBottomPadding ? 'pb-20 sm:pb-0' : ''
         }`}
+        style={{
+          paddingTop: 'var(--section-py, 3rem)',
+          paddingBottom: extraBottomPadding ? undefined : 'var(--section-py, 3rem)',
+        }}
       >
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:gap-12">
           {/* Editorial Intro & Policy Bridges */}
           <div className="lg:col-span-4">
-            <p className="text-xs font-semibold text-[var(--brand-primary)]">
+            <p className="text-xs font-semibold text-[var(--brand-primary-ink)]">
               Builds, Shipping &amp; Warranty Guide
             </p>
             <h2
@@ -109,7 +113,7 @@ export const StorefrontFaqSection: React.FC<StorefrontFaqSectionProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('/policies/return-policy')}
-                className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap text-[var(--brand-primary)] transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)]"
+                className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap text-[var(--brand-primary-ink)] transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)]"
               >
                 <span>Return &amp; Warranty Policy</span>
                 <ArrowRight className="h-3.5 w-3.5 shrink-0" />
@@ -117,7 +121,7 @@ export const StorefrontFaqSection: React.FC<StorefrontFaqSectionProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('/track')}
-                className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap text-[var(--text-primary)] transition-colors hover:text-[var(--brand-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)]"
+                className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap text-[var(--text-primary)] transition-colors hover:text-[var(--brand-primary-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)]"
               >
                 <span>Track an Order</span>
                 <ArrowRight className="h-3.5 w-3.5 shrink-0" />
@@ -184,7 +188,7 @@ export const StorefrontFaqSection: React.FC<StorefrontFaqSectionProps> = ({
                         aria-expanded={isOpen}
                         aria-controls={panelId}
                         onClick={() => setOpenId((prev) => getNextFaqOpenId(prev, faq.id))}
-                        className="flex min-h-[56px] w-full items-center justify-between gap-4 py-4 text-left transition-colors hover:text-[var(--brand-primary)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--brand-primary)] sm:py-5"
+                        className="flex min-h-[56px] w-full items-center justify-between gap-4 py-4 text-left transition-colors hover:text-[var(--brand-primary-ink)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--brand-primary)] sm:py-5"
                       >
                         <span className="min-w-0 flex-1">
                           {activeTopic === 'all' && (
@@ -198,7 +202,7 @@ export const StorefrontFaqSection: React.FC<StorefrontFaqSectionProps> = ({
                         </span>
                         <ChevronDown
                           className={`h-4 w-4 shrink-0 text-[var(--text-secondary)] transition-transform duration-150 ${
-                            isOpen ? 'rotate-180 text-[var(--brand-primary)]' : ''
+                            isOpen ? 'rotate-180 text-[var(--brand-primary-ink)]' : ''
                           }`}
                           aria-hidden="true"
                         />
@@ -221,7 +225,7 @@ export const StorefrontFaqSection: React.FC<StorefrontFaqSectionProps> = ({
                             <button
                               type="button"
                               onClick={() => onNavigate(safePath)}
-                              className="mt-3 inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-[var(--brand-primary)] underline-offset-4 hover:underline"
+                              className="mt-3 inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-[var(--brand-primary-ink)] underline-offset-4 hover:underline"
                             >
                               <span>{faq.relatedLinkLabel}</span>
                               <ArrowRight className="h-3.5 w-3.5 shrink-0" />

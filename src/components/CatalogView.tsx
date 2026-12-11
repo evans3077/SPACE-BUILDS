@@ -163,7 +163,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   const HeadingTag = isStandalonePage ? 'h1' : 'h2';
 
   return (
-    <section className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+    <section className="sb-section-rhythm mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
       {/* Clean Quiet Catalog Header & Controls */}
       <div className="flex flex-col justify-between gap-4 border-b border-[var(--border-hairline)] pb-6 lg:flex-row lg:items-end">
         <div>
@@ -183,7 +183,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             {activeBuildObj && (
               <>
                 <span aria-hidden="true"> · </span>
-                <span className="font-medium text-[var(--brand-primary)]">{activeBuildObj.name}</span>
+                <span className="font-medium text-[var(--brand-primary-ink)]">{activeBuildObj.name}</span>
               </>
             )}
             {activeCategoryObj && (
@@ -213,7 +213,9 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             {dealsOnly && (
               <>
                 <span aria-hidden="true"> · </span>
-                <span className="font-semibold text-amber-600">Storefront Sales</span>
+                <span className="font-semibold" style={{ color: 'var(--status-sale-ink)' }}>
+                  Storefront Sales
+                </span>
               </>
             )}
             {activeFilterCount > 0 && (
@@ -222,7 +224,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                 <button
                   type="button"
                   onClick={clearAllFilters}
-                  className="font-semibold text-[var(--brand-primary)] underline-offset-4 hover:underline"
+                  className="font-semibold text-[var(--brand-primary-ink)] underline-offset-4 hover:underline"
                 >
                   Clear filters
                 </button>
@@ -270,7 +272,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             aria-controls="catalog-filter-drawer"
             className={`inline-flex h-10 shrink-0 items-center gap-2 border px-3.5 text-xs font-semibold transition-colors ${
               filtersOpen || activeFilterCount > 0
-                ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--brand-primary)]'
+                ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
                 : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
             }`}
             style={{ borderRadius: 'var(--radius-button)' }}
@@ -297,7 +299,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
               onClick={() => setSelectedBuildName('')}
               className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap border px-3 text-xs font-semibold transition-colors ${
                 selectedBuildName === ''
-                  ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--brand-primary)]'
+                  ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
                   : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]'
               }`}
               style={{ borderRadius: 'var(--radius-button)' }}
@@ -335,14 +337,14 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
 
           {activeBuildObj && onLaunchBuildSlug && (
             <div
-              className="flex flex-col justify-between gap-3 border border-[var(--border-hairline)] bg-[var(--surface-tint)] px-4 py-3 sm:flex-row sm:items-center"
+              className="sb-command-panel flex flex-col justify-between gap-3 border border-[var(--border-hairline)] bg-[var(--surface-tint)] px-4 py-3 sm:flex-row sm:items-center"
               style={{ borderRadius: 'var(--radius-card)' }}
             >
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-[var(--text-primary)]">
+                <p className="text-xs font-semibold text-[var(--on-surface-tint)]">
                   Showing hardware compatible with {activeBuildObj.name}
                 </p>
-                <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                <p className="mt-0.5 text-[11px] text-[var(--on-surface-tint)]/80">
                   Bundle parts together in the configurator to save up to{' '}
                   {Math.max(...activeBuildObj.discountTiers.filter((t) => t.isActive).map((t) => t.discountPercent), 10)}% on your full stack.
                 </p>
@@ -370,7 +372,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
       {filtersOpen && (
         <div
           id="catalog-filter-drawer"
-          className="sb-panel-reveal mt-6 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6"
+          className="sb-command-panel sb-panel-reveal mt-6 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6"
           style={{ borderRadius: 'var(--radius-card)' }}
         >
           <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-4">
@@ -382,7 +384,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                 <button
                   type="button"
                   onClick={clearAllFilters}
-                  className="text-xs font-semibold text-[var(--brand-primary)] hover:underline"
+                  className="text-xs font-semibold text-[var(--brand-primary-ink)] hover:underline"
                 >
                   Reset all
                 </button>
@@ -469,7 +471,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                       onClick={() => setSelectedSubcategory('')}
                       className={`h-8 border px-2.5 text-xs font-medium transition-colors ${
                         selectedSubcategory === ''
-                          ? 'border-[var(--brand-primary)] text-[var(--brand-primary)]'
+                          ? 'border-[var(--brand-primary)] text-[var(--brand-primary-ink)]'
                           : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                       }`}
                       style={{ borderRadius: 'var(--radius-button)' }}
@@ -483,7 +485,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                         onClick={() => setSelectedSubcategory(sub)}
                         className={`h-8 border px-2.5 text-xs font-medium transition-colors ${
                           selectedSubcategory === sub
-                            ? 'border-[var(--brand-primary)] text-[var(--brand-primary)]'
+                            ? 'border-[var(--brand-primary)] text-[var(--brand-primary-ink)]'
                             : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                         }`}
                         style={{ borderRadius: 'var(--radius-button)' }}
@@ -558,7 +560,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                         onClick={() => setSelectedSpec((prev) => (prev === spec ? '' : spec))}
                         className={`h-7 border px-2.5 text-[11px] font-semibold transition-colors ${
                           active
-                            ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--brand-primary)]'
+                            ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
                             : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]'
                         }`}
                         style={{ borderRadius: 'var(--radius-button)' }}
@@ -659,7 +661,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                   onClick={() => setInStockOnly((prev) => !prev)}
                   className={`inline-flex h-9 items-center justify-between border px-3 text-xs font-semibold transition-colors ${
                     inStockOnly
-                      ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--brand-primary)]'
+                      ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
                       : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
                   }`}
                   style={{ borderRadius: 'var(--radius-button)' }}
@@ -709,7 +711,10 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           </button>
         </div>
       ) : (
-        <div className="mt-8 grid grid-cols-2 gap-x-4 gap-y-9 sm:gap-x-7 sm:gap-y-12 lg:grid-cols-3">
+        <div
+          className="mt-8 grid grid-cols-2 gap-x-4 gap-y-9 sm:gap-y-12 lg:grid-cols-3"
+          style={{ columnGap: 'var(--grid-gap, 1.75rem)' }}
+        >
           {sortedProducts.map((product) => {
             const prices = getDisplayProductPrices(product, currency);
             return (
@@ -737,7 +742,10 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                   </button>
 
                   {prices.onSale && (
-                    <span className="pointer-events-none absolute left-3 top-3 text-[11px] font-semibold uppercase tracking-wider text-amber-700">
+                    <span
+                      className="font-mono-num pointer-events-none absolute left-3 top-3 text-[11px] font-semibold uppercase tracking-wider"
+                      style={{ color: 'var(--status-sale-ink)' }}
+                    >
                       {product.saleBadgeText || 'Sale'}
                     </span>
                   )}
@@ -789,7 +797,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                   <p className="text-[11px] font-medium uppercase tracking-[0.1em] text-[var(--text-secondary)]">
                     {product.brand}
                   </p>
-                  <h3 className="font-display mt-1 line-clamp-2 text-sm font-semibold leading-snug text-[var(--text-primary)] transition-colors group-hover:text-[var(--brand-primary)] sm:text-[15px]">
+                  <h3 className="font-display mt-1 line-clamp-2 text-sm font-semibold leading-snug text-[var(--text-primary)] transition-colors group-hover:text-[var(--brand-primary-ink)] sm:text-[15px]">
                     {product.name}
                   </h3>
                   <p className="mt-1.5 flex items-baseline gap-2">
@@ -804,7 +812,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                   </p>
                   {product.builds.length > 0 && (
                     <p className="mt-1.5 flex items-center gap-1 text-[11px] font-medium text-[var(--text-secondary)]">
-                      <Layers className="h-3 w-3 shrink-0 text-[var(--brand-primary)]" />
+                      <Layers className="h-3 w-3 shrink-0 text-[var(--brand-primary-ink)]" />
                       <span className="truncate">
                         {product.builds.length === 1
                           ? `In ${product.builds[0]}`

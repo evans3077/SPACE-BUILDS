@@ -73,7 +73,7 @@ export const HardwareVisual: React.FC<HardwareVisualProps> = ({
 
   return (
     <div
-      className={`relative overflow-hidden border border-[var(--border-hairline)]/60 ${
+      className={`sb-visual-frame relative overflow-hidden border border-[var(--border-hairline)]/80 transition-colors ${
         useRealProductPhoto ? 'bg-white' : 'bg-[var(--bg-studio-pad)]'
       } ${className}`}
       style={{ borderRadius: 'var(--radius-card)' }}

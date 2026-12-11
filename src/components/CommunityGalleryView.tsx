@@ -145,11 +145,11 @@ export const CommunityGalleryView: React.FC<CommunityGalleryViewProps> = ({
   const selectedBuildMeta = allBuilds.find((b) => b.slug === selectedPersona);
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+    <div className="sb-section-rhythm mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
       {/* Page Header */}
       <div className="flex flex-col justify-between gap-4 border-b border-[var(--border-hairline)] pb-6 md:flex-row md:items-end">
         <div>
-          <p className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--brand-primary)]">
+          <p className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--brand-primary-ink)]">
             <Users className="h-3.5 w-3.5" />
             <span>Verified Customer Stacks</span>
           </p>
@@ -293,7 +293,10 @@ export const CommunityGalleryView: React.FC<CommunityGalleryViewProps> = ({
           </button>
         </div>
       ) : (
-        <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+        <div
+          className="mt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3"
+          style={{ gap: 'var(--grid-gap, 1.5rem)' }}
+        >
           {communityBuilds.map((item) => {
             const persona = getPersonaProfile(item.buildSlug, item.buildName);
             const surface = getPersonaSurfaceStyle(item.buildSlug, item.buildName);
@@ -302,7 +305,7 @@ export const CommunityGalleryView: React.FC<CommunityGalleryViewProps> = ({
             return (
               <article
                 key={item.id}
-                className="flex flex-col justify-between border border-[var(--border-hairline)] border-t-4 bg-[var(--bg-surface)] p-5 shadow-xs transition-shadow hover:shadow-md"
+                className="sb-command-panel sb-card-hover flex flex-col justify-between border border-[var(--border-hairline)] border-t-4 bg-[var(--bg-surface)] p-5"
                 style={{
                   borderRadius: 'var(--radius-card)',
                   borderTopColor: surface.accentColor,
@@ -364,7 +367,7 @@ export const CommunityGalleryView: React.FC<CommunityGalleryViewProps> = ({
                           </p>
                         </div>
                         {slot.qty > 1 && (
-                          <span className="font-mono-num shrink-0 font-bold text-[var(--brand-primary)]">
+                          <span className="font-mono-num shrink-0 font-bold text-[var(--brand-primary-ink)]">
                             ×{slot.qty}
                           </span>
                         )}
@@ -385,11 +388,14 @@ export const CommunityGalleryView: React.FC<CommunityGalleryViewProps> = ({
                       <span className="font-mono-num text-xl font-bold text-[var(--text-primary)]">
                         {formatMoney(item.netTotalDisplay, currency)}
                       </span>
-                      <p className="text-[11px] font-semibold text-emerald-600">
+                      <p
+                        className="font-mono-num text-[11px] font-semibold"
+                        style={{ color: 'var(--status-success-ink)' }}
+                      >
                         Includes {item.appliedTierPercent}% Bundle Tier (-{formatMoney(item.buildTierDiscountDisplay, currency)})
                       </p>
                     </div>
-                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--brand-primary)]">
+                    <span className="font-mono-num inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--brand-primary-ink)]">
                       <Layers className="h-3.5 w-3.5" />
                       <span>{item.itemCount} items</span>
                     </span>
@@ -419,7 +425,10 @@ export const CommunityGalleryView: React.FC<CommunityGalleryViewProps> = ({
                       style={{ borderRadius: 'var(--radius-button)' }}
                     >
                       {copiedId === item.id ? (
-                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                        <Check
+                          className="h-3.5 w-3.5"
+                          style={{ color: 'var(--status-success-ink)' }}
+                        />
                       ) : (
                         <Copy className="h-3.5 w-3.5" />
                       )}

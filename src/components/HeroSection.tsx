@@ -531,15 +531,21 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               >
                 {/* Subtle Per-Persona Ambient Backdrop Glow */}
                 <div
-                  className="pointer-events-none absolute inset-0"
+                  className="pointer-events-none absolute inset-0 z-0"
                   style={{
                     background: `radial-gradient(640px circle at 24% 50%, ${surface.glowBg}, transparent 68%)`,
                   }}
                   aria-hidden="true"
                 />
 
+                {/* Orbital Command & Blueprint Coordinate Grid (Strictly Masked on Copy Plane) */}
+                <div
+                  className="sb-hero-command-grid pointer-events-none absolute inset-0 z-0"
+                  aria-hidden="true"
+                />
+
                 {/* Edge-to-Edge Hardware Photography (Full-Width Flush Top on Mobile, Flush Top/Bottom/Right on Laptop & Desktop) */}
-                <div className="relative aspect-[16/10] w-full overflow-hidden bg-[var(--bg-hero-card)] sm:aspect-[16/9] lg:absolute lg:inset-y-0 lg:right-0 lg:aspect-auto lg:w-[58%] xl:w-[57%]">
+                <div className="relative z-[1] aspect-[16/10] w-full overflow-hidden bg-[var(--bg-hero-card)] sm:aspect-[16/9] lg:absolute lg:inset-y-0 lg:right-0 lg:aspect-auto lg:w-[58%] xl:w-[57%]">
                   {failedImgs[build.slug] || !imgSrc ? (
                     <div
                       className="flex h-full w-full items-center justify-center bg-[var(--bg-hero-card)]"
@@ -565,11 +571,11 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                   />
                   {/* Bottom Edge Blend on Mobile & Subtle Corner Contrast Scrim */}
                   <div
-                    className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[var(--bg-hero)] via-[var(--bg-hero)]/45 to-transparent lg:h-16 lg:from-[#080c14]/60 lg:via-transparent"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[var(--bg-hero)] via-[var(--bg-hero)]/45 to-transparent lg:h-16 lg:from-[var(--bg-hero)]/65 lg:via-transparent"
                     aria-hidden="true"
                   />
                   <span
-                    className="pointer-events-none absolute bottom-3 right-4 border border-white/15 bg-[#080c14]/80 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-200 backdrop-blur-xs"
+                    className="font-mono-num pointer-events-none absolute bottom-3 right-4 border border-[var(--border-hero)] bg-[var(--bg-hero)]/85 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-hero)] backdrop-blur-xs"
                     style={{ borderRadius: 'var(--radius-button)' }}
                   >
                     {build.slots.length} Slots · Category-Locked
@@ -592,30 +598,30 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                         {renderPersonaIcon(persona.iconKey, 'h-3 w-3 shrink-0')}
                         <span>{build.name}</span>
                       </span>
-                      <span className="truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+                      <span className="truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-hero-muted)]">
                         {persona.tabTagline}
                       </span>
                     </div>
 
                     {isCardVisible ? (
-                      <h1 className="font-display mt-2.5 text-2xl font-bold leading-[1.12] tracking-tight text-white sm:text-3xl lg:text-[2.15rem]">
+                      <h1 className="font-display mt-2.5 text-2xl font-bold leading-[1.12] tracking-tight text-[var(--text-hero)] sm:text-3xl lg:text-[2.15rem]">
                         {build.heroHeadline}
                       </h1>
                     ) : (
-                      <p className="font-display mt-2.5 text-2xl font-bold leading-[1.12] tracking-tight text-white sm:text-3xl lg:text-[2.15rem]">
+                      <p className="font-display mt-2.5 text-2xl font-bold leading-[1.12] tracking-tight text-[var(--text-hero)] sm:text-3xl lg:text-[2.15rem]">
                         {build.heroHeadline}
                       </p>
                     )}
 
-                    <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-slate-300 sm:text-[13px]">
+                    <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-[var(--text-hero)]/80 sm:text-[13px]">
                       {persona.whoItIsFor}
                     </p>
 
                     <div className="mt-3.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                      <span className="font-mono-num text-2xl font-bold tracking-tight text-white sm:text-[1.75rem]">
+                      <span className="font-mono-num text-2xl font-bold tracking-tight text-[var(--text-hero)] sm:text-[1.75rem]">
                         {formatMoney(snap.netBuildTotal, activeCurrency)}
                       </span>
-                      <span className="text-xs font-medium text-emerald-400">
+                      <span className="font-mono-num text-xs font-medium text-emerald-400">
                         Includes {snap.fullTierPercent}% full-stack savings
                       </span>
                     </div>
@@ -654,19 +660,19 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                         }}
                         aria-expanded={isDetailsOpen}
                         aria-controls="hero-build-details"
-                        className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-slate-300 transition-colors hover:text-white sm:h-11 sm:text-sm"
+                        className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-[var(--text-hero)]/85 transition-colors hover:text-[var(--text-hero)] sm:h-11 sm:text-sm"
                       >
                         <span>{isDetailsOpen ? 'Hide specs' : 'Specs & parts'}</span>
                         <ChevronDown
-                          className={`h-4 w-4 shrink-0 text-slate-400 transition-transform duration-200 ${
-                            isDetailsOpen ? 'rotate-180 text-[var(--brand-accent)]' : ''
+                          className={`h-4 w-4 shrink-0 text-[var(--text-hero-muted)] transition-transform duration-200 ${
+                            isDetailsOpen ? 'rotate-180 text-[var(--hero-badge-ink)]' : ''
                           }`}
                         />
                       </button>
                     </div>
 
                     {/* Single Compact Trust Strip */}
-                    <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
+                    <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--text-hero-muted)]">
                       <span className="inline-flex items-center gap-1">
                         <Truck className="h-3 w-3 shrink-0" />
                         <span>Ships in 2–4 days</span>
@@ -682,7 +688,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                           type="button"
                           tabIndex={isCardVisible ? 0 : -1}
                           onClick={() => onOpenPolicy('return-policy')}
-                          className="inline-flex items-center gap-1 text-slate-300 underline decoration-white/25 underline-offset-4 transition-colors hover:text-white"
+                          className="inline-flex items-center gap-1 text-[var(--text-hero)]/85 underline decoration-[var(--border-hero)] underline-offset-4 transition-colors hover:text-[var(--text-hero)]"
                         >
                           <RotateCcw className="h-3 w-3" />
                           <span>30-Day Returns</span>
@@ -704,7 +710,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
 
       {/* Compact Single-Row Persona Switcher Rail */}
       <div
-        className="border-t border-white/10 bg-[#080c14]"
+        className="border-t border-[var(--border-hero)] bg-[var(--bg-hero)]"
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => {
           setIsHovered(false);
@@ -712,17 +718,17 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
         }}
       >
         <div className="mx-auto flex max-w-7xl flex-col sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between border-b border-white/10 px-4 py-1 text-[11px] text-slate-400 sm:hidden">
+          <div className="flex items-center justify-between border-b border-[var(--border-hero)] px-4 py-1 text-[11px] text-[var(--text-hero-muted)] sm:hidden">
             <span className="font-medium uppercase tracking-wider">Swipe or Pick Build</span>
             <div className="flex items-center gap-2">
               <span className="font-mono-num">
-                0{activeBuildIndex + 1} / 0{builds.length}
+                {String(activeBuildIndex + 1).padStart(2, '0')} / {String(builds.length).padStart(2, '0')}
               </span>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
                   onClick={() => selectBuildByIndex(activeBuildIndex - 1, 'arrow')}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded border border-white/10 text-slate-300 active:scale-95"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded border border-[var(--border-hero)] text-[var(--text-hero)]/85 active:scale-95"
                   aria-label="Previous build"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
@@ -730,7 +736,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                 <button
                   type="button"
                   onClick={() => selectBuildByIndex(activeBuildIndex + 1, 'arrow')}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded border border-white/10 text-slate-300 active:scale-95"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded border border-[var(--border-hero)] text-[var(--text-hero)]/85 active:scale-95"
                   aria-label="Next build"
                 >
                   <ChevronRight className="h-3.5 w-3.5" />
@@ -761,29 +767,31 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                   onClick={() => selectBuildByIndex(idx, 'tab')}
                   className={`group relative flex h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-left transition-colors sm:px-3.5 ${
                     isSelected
-                      ? 'text-white'
-                      : 'border-transparent text-slate-400 hover:bg-white/[0.02] hover:text-slate-200'
+                      ? 'text-[var(--text-hero)]'
+                      : 'border-transparent text-[var(--text-hero-muted)] hover:bg-white/[0.02] hover:text-[var(--text-hero)]'
                   }`}
                   style={
                     isSelected
                       ? {
-                          borderBottomColor: 'rgba(255, 255, 255, 0.12)',
+                          borderBottomColor: 'var(--border-hero)',
                           backgroundColor: tabSurface.tintBg,
                         }
                       : undefined
                   }
                 >
                   <span
-                    className="inline-flex h-5 w-5 items-center justify-center rounded border transition-colors"
+                    className="inline-flex h-5 w-5 items-center justify-center border transition-colors"
                     style={
                       isSelected
                         ? {
                             color: `color-mix(in srgb, ${tabSurface.accentColor} 68%, #ffffff)`,
                             borderColor: tabSurface.borderTint,
-                            backgroundColor: 'rgba(8, 12, 20, 0.5)',
+                            backgroundColor: 'var(--bg-hero)',
+                            borderRadius: 'var(--radius-button)',
                           }
                         : {
                             borderColor: 'transparent',
+                            borderRadius: 'var(--radius-button)',
                           }
                     }
                   >
@@ -808,14 +816,14 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
           </div>
 
           <div className="hidden shrink-0 items-center gap-1 py-1.5 sm:flex">
-            <span className="font-mono-num mr-2 text-[11px] tracking-wider text-slate-500">
-              0{activeBuildIndex + 1} / 0{builds.length}
+            <span className="font-mono-num mr-2 text-[11px] tracking-wider text-[var(--text-hero-muted)]">
+              {String(activeBuildIndex + 1).padStart(2, '0')} / {String(builds.length).padStart(2, '0')}
             </span>
 
             <button
               type="button"
               onClick={() => setUserPaused((p) => !p)}
-              className="inline-flex h-8 w-8 items-center justify-center text-slate-400 transition-colors hover:text-white active:scale-95"
+              className="inline-flex h-8 w-8 items-center justify-center text-[var(--text-hero-muted)] transition-colors hover:text-[var(--text-hero)] active:scale-95"
               aria-label={userPaused ? 'Resume auto-sliding builds' : 'Pause auto-sliding builds'}
               aria-pressed={userPaused}
             >
@@ -824,7 +832,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             <button
               type="button"
               onClick={() => selectBuildByIndex(activeBuildIndex - 1, 'arrow')}
-              className="inline-flex h-8 w-8 items-center justify-center text-slate-400 transition-colors hover:text-white active:scale-95"
+              className="inline-flex h-8 w-8 items-center justify-center text-[var(--text-hero-muted)] transition-colors hover:text-[var(--text-hero)] active:scale-95"
               aria-label="Previous workstation build"
             >
               <ChevronLeft className="h-4 w-4" />
@@ -832,7 +840,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             <button
               type="button"
               onClick={() => selectBuildByIndex(activeBuildIndex + 1, 'arrow')}
-              className="inline-flex h-8 w-8 items-center justify-center text-slate-400 transition-colors hover:text-white active:scale-95"
+              className="inline-flex h-8 w-8 items-center justify-center text-[var(--text-hero-muted)] transition-colors hover:text-[var(--text-hero)] active:scale-95"
               aria-label="Next workstation build"
             >
               <ChevronRight className="h-4 w-4" />
@@ -845,28 +853,28 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
       {inspectedBuild && inspectedSnapshot && (
         <div
           id="hero-build-details"
-          className="sb-panel-reveal border-t border-white/10 bg-[#0b101b]"
+          className="sb-panel-reveal border-t border-[var(--border-hero)] bg-[var(--bg-hero-card)]"
         >
           <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
             {(() => {
               const inspectedPersona = getPersonaProfile(inspectedBuild.slug, inspectedBuild.name);
               return (
                 <>
-                  <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/10 pb-5">
+                  <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--border-hero)] pb-5">
                     <div className="max-w-3xl">
-                      <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-accent)]">
+                      <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--hero-badge-ink)]">
                         <Sparkles className="h-3.5 w-3.5" />
                         <span>{inspectedPersona.popularityCue}</span>
                         {(monthlyOrdersByBuild[inspectedBuild.slug] ?? 0) > 0 && (
-                          <span className="font-mono-num text-slate-300">
+                          <span className="font-mono-num text-[var(--text-hero)]/85">
                             · {monthlyOrdersByBuild[inspectedBuild.slug]} built this month
                           </span>
                         )}
                       </p>
-                      <p className="mt-1.5 text-sm leading-relaxed text-slate-200">
+                      <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-hero)]/90">
                         {inspectedBuild.heroSubcopy}
                       </p>
-                      <ul className="mt-3 grid grid-cols-1 gap-2 text-xs text-slate-300 sm:grid-cols-3">
+                      <ul className="mt-3 grid grid-cols-1 gap-2 text-xs text-[var(--text-hero)]/80 sm:grid-cols-3">
                         {inspectedPersona.outcomeBullets.slice(0, 3).map((bullet) => (
                           <li key={bullet} className="flex items-start gap-1.5">
                             <CheckCircle2
@@ -905,7 +913,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                       <button
                         type="button"
                         onClick={() => setDetailsOpenSlug(null)}
-                        className="inline-flex h-9 w-9 items-center justify-center text-slate-400 transition-colors hover:text-white"
+                        className="inline-flex h-9 w-9 items-center justify-center text-[var(--text-hero-muted)] transition-colors hover:text-[var(--text-hero)]"
                         aria-label="Close specs and parts"
                       >
                         <X className="h-4 w-4" />
@@ -917,41 +925,41 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             })()}
 
             <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-12">
-              <ul className="divide-y divide-white/10 lg:col-span-8">
+              <ul className="divide-y divide-[var(--border-hero)] lg:col-span-8">
                 {inspectedSnapshot.slotRows.map(({ slot, product, prices }) => (
                   <li
                     key={slot.id}
                     className="flex items-center justify-between gap-4 py-2.5 text-xs"
                   >
                     <div className="min-w-0">
-                      <span className="text-[11px] font-medium text-slate-400">
+                      <span className="text-[11px] font-medium text-[var(--text-hero-muted)]">
                         {slot.roleLabel}
                         {slot.allowMultiUnit ? ' · Multi-unit ready' : ''}
                       </span>
-                      <p className="truncate font-semibold text-white">
+                      <p className="truncate font-semibold text-[var(--text-hero)]">
                         {product ? product.name : slot.defaultSku}
                       </p>
                     </div>
-                    <span className="font-mono-num shrink-0 font-semibold text-slate-200">
+                    <span className="font-mono-num shrink-0 font-semibold text-[var(--text-hero)]/90">
                       {prices ? formatMoney(prices.effective, activeCurrency) : '—'}
                     </span>
                   </li>
                 ))}
               </ul>
 
-              <div className="flex flex-col justify-between gap-4 border-t border-white/10 pt-5 lg:col-span-4 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
+              <div className="flex flex-col justify-between gap-4 border-t border-[var(--border-hero)] pt-5 lg:col-span-4 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-hero-muted)]">
                     Bundle Tier Milestones
                   </p>
                   <div className="mt-3 grid grid-cols-2 gap-2.5 text-xs">
                     {inspectedTiers.map((tier) => (
                       <div
                         key={tier.id}
-                        className="border border-white/10 bg-white/[0.02] px-3 py-2"
+                        className="border border-[var(--border-hero)] bg-white/[0.02] px-3 py-2"
                         style={{ borderRadius: 'var(--radius-button)' }}
                       >
-                        <span className="block font-mono-num text-[11px] text-slate-400">
+                        <span className="block font-mono-num text-[11px] text-[var(--text-hero-muted)]">
                           {tier.minCompletionPercent}%+ stack
                         </span>
                         <span className="font-mono-num font-bold text-emerald-400">
@@ -962,7 +970,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                   </div>
                 </div>
 
-                <div className="space-y-1.5 border-t border-white/10 pt-4 text-xs">
+                <div className="space-y-1.5 border-t border-[var(--border-hero)] pt-4 text-xs">
                   {inspectedSnapshot.storefrontSaleSavings > 0 && (
                     <div className="flex items-center justify-between text-amber-300">
                       <span>Storefront sale savings</span>
@@ -977,8 +985,8 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                       -{formatMoney(inspectedSnapshot.buildTierDiscount, activeCurrency)}
                     </span>
                   </div>
-                  <div className="flex items-baseline justify-between pt-1.5 text-white">
-                    <span className="text-slate-400">Net full-stack total</span>
+                  <div className="flex items-baseline justify-between pt-1.5 text-[var(--text-hero)]">
+                    <span className="text-[var(--text-hero-muted)]">Net full-stack total</span>
                     <span className="font-mono-num text-base font-bold">
                       {formatMoney(inspectedSnapshot.netBuildTotal, activeCurrency)}
                     </span>

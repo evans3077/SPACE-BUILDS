@@ -41,6 +41,7 @@ import type {
 } from '../types';
 import { apiRequest } from '../lib/api';
 import { STOREFRONT_FAQ_TOPIC_OPTIONS, getTopicLabelForFaqTopic } from '../lib/storefrontFaqs';
+import { getThemePreset } from '../lib/themePresets';
 
 interface AdminDashboardViewProps {
   adminToken: string | null;
@@ -1040,61 +1041,107 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </div>
 
             <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {data.themes.map((theme) => (
-                <div
-                  key={theme.themeKey}
-                  className={`flex flex-col justify-between border p-4 text-xs transition-colors ${
-                    theme.isActive
-                      ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)]'
-                      : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]'
-                  }`}
-                  style={{ borderRadius: 'var(--radius-card)' }}
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-display text-sm font-bold text-[var(--text-primary)]">
-                        {theme.displayName}
-                      </span>
-                      <span
-                        className={`font-semibold ${
-                          theme.isActive ? 'text-[var(--brand-primary)]' : 'text-[var(--text-secondary)]'
+              {data.themes.map((theme) => {
+                const preset = getThemePreset(theme.themeKey);
+                return (
+                  <div
+                    key={theme.themeKey}
+                    className={`flex flex-col justify-between border p-4 text-xs transition-colors ${
+                      theme.isActive
+                        ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-primary)]'
+                    }`}
+                    style={{ borderRadius: 'var(--radius-card)' }}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-display text-sm font-bold">
+                          {theme.displayName}
+                        </span>
+                        <span
+                          className={`font-semibold ${
+                            theme.isActive
+                              ? 'text-[var(--on-surface-tint)]'
+                              : 'text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {theme.isActive ? 'Active' : theme.isDefault ? 'Default' : 'Available'}
+                        </span>
+                      </div>
+
+                      {/* Theme Surface & Mood Swatch Preview */}
+                      <div
+                        className="mt-2.5 flex items-center justify-between gap-2 border border-[var(--border-hairline)]/80 bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px] text-[var(--text-secondary)]"
+                        style={{ borderRadius: 'var(--radius-button)' }}
+                      >
+                        <span className="font-mono-num uppercase tracking-wider">
+                          {preset.mode} · {preset.densityProfile}
+                        </span>
+                        <span className="flex items-center gap-1" aria-hidden="true">
+                          <span
+                            className="h-3.5 w-3.5 border border-black/15"
+                            style={{ backgroundColor: preset.tokens.bgHero, borderRadius: '2px' }}
+                            title="Hero plane"
+                          />
+                          <span
+                            className="h-3.5 w-3.5 border border-black/15"
+                            style={{ backgroundColor: preset.tokens.bgCanvas, borderRadius: '2px' }}
+                            title="Page canvas"
+                          />
+                          <span
+                            className="h-3.5 w-3.5 border border-black/15"
+                            style={{ backgroundColor: preset.tokens.bgSurface, borderRadius: '2px' }}
+                            title="Card surface"
+                          />
+                          <span
+                            className="h-3.5 w-3.5 border border-black/15"
+                            style={{ backgroundColor: preset.tokens.borderHairline, borderRadius: '2px' }}
+                            title="Hairline border"
+                          />
+                        </span>
+                      </div>
+
+                      <p
+                        className={`mt-2 ${
+                          theme.isActive
+                            ? 'text-[var(--on-surface-tint)]/85'
+                            : 'text-[var(--text-secondary)]'
                         }`}
                       >
-                        {theme.isActive ? 'Active' : theme.isDefault ? 'Default' : 'Available'}
-                      </span>
+                        {theme.visualCharacter}
+                      </p>
+                      <p className="mt-1 text-[11px] font-medium">
+                        Best for: {theme.bestFit}
+                      </p>
                     </div>
-                    <p className="mt-1.5 text-[var(--text-secondary)]">{theme.visualCharacter}</p>
-                    <p className="mt-1 text-[11px] font-medium text-[var(--text-primary)]">
-                      Best for: {theme.bestFit}
-                    </p>
-                  </div>
 
-                  <button
-                    type="button"
-                    disabled={theme.isActive}
-                    onClick={() => handleActivateTheme(theme.themeKey)}
-                    className={`mt-4 inline-flex h-8 w-full items-center justify-center font-semibold ${
-                      theme.isActive ? 'opacity-70 cursor-default' : ''
-                    }`}
-                    style={
-                      theme.isActive
-                        ? {
-                            backgroundColor: 'var(--bg-surface)',
-                            color: 'var(--brand-primary)',
-                            border: '1px solid var(--brand-primary)',
-                            borderRadius: 'var(--radius-button)',
-                          }
-                        : {
-                            backgroundColor: 'var(--brand-primary)',
-                            color: 'var(--on-primary)',
-                            borderRadius: 'var(--radius-button)',
-                          }
-                    }
-                  >
-                    {theme.isActive ? 'Currently Active' : `Activate ${theme.displayName}`}
-                  </button>
-                </div>
-              ))}
+                    <button
+                      type="button"
+                      disabled={theme.isActive}
+                      onClick={() => handleActivateTheme(theme.themeKey)}
+                      className={`mt-4 inline-flex h-8 w-full items-center justify-center font-semibold ${
+                        theme.isActive ? 'cursor-default opacity-80' : ''
+                      }`}
+                      style={
+                        theme.isActive
+                          ? {
+                              backgroundColor: 'var(--bg-surface)',
+                              color: 'var(--brand-primary-ink)',
+                              border: '1px solid var(--brand-primary)',
+                              borderRadius: 'var(--radius-button)',
+                            }
+                          : {
+                              backgroundColor: 'var(--brand-primary)',
+                              color: 'var(--on-primary)',
+                              borderRadius: 'var(--radius-button)',
+                            }
+                      }
+                    >
+                      {theme.isActive ? 'Currently Active' : `Activate ${theme.displayName}`}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
 

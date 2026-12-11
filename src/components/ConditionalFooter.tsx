@@ -61,14 +61,14 @@ export const ConditionalFooter: React.FC<ConditionalFooterProps> = ({
         noTopMargin ? '' : 'mt-20'
       } border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]`}
     >
-      <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
+      <div className="sb-section-rhythm mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-12">
           {/* Store Profile & About */}
           <div className="md:col-span-5">
             <h2 className="font-display text-lg font-bold tracking-tight text-[var(--text-primary)]">
               {storeProfile.storeName}
             </h2>
-            <p className="mt-1 text-xs font-semibold uppercase tracking-[0.1em] text-[var(--brand-primary)]">
+            <p className="mt-1 text-xs font-semibold uppercase tracking-[0.1em] text-[var(--brand-primary-ink)]">
               {storeProfile.tagline}
             </p>
             <p className="mt-3 max-w-md text-sm leading-relaxed">
@@ -193,19 +193,19 @@ export const ConditionalFooter: React.FC<ConditionalFooterProps> = ({
             </h3>
             <div className="mt-3.5 space-y-2.5 text-sm">
               <div className="flex items-start gap-2.5">
-                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-primary)]" />
+                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-primary-ink)]" />
                 <span>
                   {storeProfile.physicalAddress}, {storeProfile.city}, {storeProfile.country}
                 </span>
               </div>
               <div className="flex items-center gap-2.5">
-                <Mail className="h-4 w-4 shrink-0 text-[var(--brand-primary)]" />
+                <Mail className="h-4 w-4 shrink-0 text-[var(--brand-primary-ink)]" />
                 <a href={`mailto:${storeProfile.supportEmail}`} className="transition-colors hover:text-[var(--text-primary)]">
                   {storeProfile.supportEmail}
                 </a>
               </div>
               <div className="flex items-center gap-2.5">
-                <Phone className="h-4 w-4 shrink-0 text-[var(--brand-primary)]" />
+                <Phone className="h-4 w-4 shrink-0 text-[var(--brand-primary-ink)]" />
                 <span>{storeProfile.supportPhone}</span>
               </div>
             </div>
@@ -247,7 +247,7 @@ export const ConditionalFooter: React.FC<ConditionalFooterProps> = ({
               e.preventDefault();
               onNavigate('/admin');
             }}
-            className="font-medium text-[var(--text-primary)] transition-colors hover:text-[var(--brand-primary)]"
+            className="font-medium text-[var(--text-primary)] transition-colors hover:text-[var(--brand-primary-ink)]"
           >
             Store Admin Console
           </a>

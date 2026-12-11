@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import type { AnalyticsIntegration, BrandColorScheme, ThemeConfig } from '../types';
+import { resolveBrandColorTokens } from '../lib/themePresets';
 
 export type EcommerceEventName =
   | 'view_item'
@@ -104,17 +105,15 @@ export const ClientSeoAndAnalytics: React.FC<ClientSeoAndAnalyticsProps> = ({
   pageDescription,
   canonicalPath,
 }) => {
-  // Apply validated hex CSS variables and active theme token set cleanly
+  // Apply validated, contrast-balanced hex CSS variables and active theme preset cleanly
   useEffect(() => {
     const root = document.documentElement;
-    if (activeTheme?.themeKey) {
-      root.dataset.theme = activeTheme.themeKey;
+    const resolved = resolveBrandColorTokens(activeTheme?.themeKey, brandColors);
+    root.dataset.theme = resolved.themeKey;
+    root.dataset.themeMode = resolved.mode;
+    for (const [cssVar, cssValue] of Object.entries(resolved.cssVars)) {
+      root.style.setProperty(cssVar, cssValue);
     }
-    root.style.setProperty('--brand-primary', brandColors.primaryHex);
-    root.style.setProperty('--on-primary', brandColors.onPrimaryHex);
-    root.style.setProperty('--brand-accent', brandColors.accentHex);
-    root.style.setProperty('--on-accent', brandColors.onAccentHex);
-    root.style.setProperty('--surface-tint', brandColors.surfaceTintHex);
   }, [activeTheme, brandColors]);
 
   // Sync dynamic document title, OpenGraph, Twitter, and canonical link on SPA navigation

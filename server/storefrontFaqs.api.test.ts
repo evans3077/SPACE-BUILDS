@@ -143,3 +143,112 @@ test('Admin FAQ CRUD lifecycle controls /api/storefront/bootstrap and SSR FAQPag
     }
   }
 });
+
+test('6-Theme switching, admin hex overrides, and SSR HTML token injection preserve multi-currency storefront state', async () => {
+  if (fs.existsSync('/tmp/space-builds-db.json')) {
+    fs.unlinkSync('/tmp/space-builds-db.json');
+  }
+  const { createApiApp } = await import('./app');
+  const { applySsrHeadToHtml } = await import('./seo');
+  const { getDb } = await import('./store');
+
+  const app = createApiApp();
+  const server = await new Promise<import('node:http').Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+
+  try {
+    const addr = server.address();
+    assert.ok(addr && typeof addr === 'object');
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    const loginRes = await fetch(`${baseUrl}/api/admin/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ passcode: 'admin-faq-test-passcode' }),
+    });
+    assert.equal(loginRes.status, 200);
+    const { token } = (await loginRes.json()) as { token: string };
+
+    const templateHtml =
+      '<!doctype html><html lang="en"><head><title>x</title><meta name="description" content="x" /><!--SSR_HEAD--></head><body></body></html>';
+    const fakeReq = {
+      headers: {},
+      originalUrl: '/',
+      path: '/',
+      protocol: 'http',
+      get: () => 'localhost:3000',
+    } as never;
+
+    // 1. Default theme is Orbital Command with light mode and hero command grid
+    const orbitalHtml = applySsrHeadToHtml(templateHtml, fakeReq, getDb());
+    assert.ok(orbitalHtml.includes('data-theme="orbital-command"'));
+    assert.ok(orbitalHtml.includes('data-theme-mode="light"'));
+    assert.ok(orbitalHtml.includes('id="sb-ssr-theme-vars"'));
+    assert.ok(orbitalHtml.includes('--hero-grid-opacity:1'));
+
+    // 2. Apply bright custom hexes and verify invalid hex is cleanly rejected
+    const badColorRes = await fetch(`${baseUrl}/api/admin/appearance/colors`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ primaryHex: 'not-a-hex' }),
+    });
+    assert.equal(badColorRes.status, 400);
+
+    const goodColorRes = await fetch(`${baseUrl}/api/admin/appearance/colors`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        primaryHex: '#EAB308',
+        accentHex: '#38BDF8',
+        surfaceTintHex: '#FEF9C3',
+      }),
+    });
+    assert.equal(goodColorRes.status, 200);
+
+    // 3. Switch to dark Esports & Rig Lab theme and verify SSR HTML injects dark surface vars + contrasting primary ink
+    const switchEsports = await fetch(`${baseUrl}/api/admin/themes/activate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ themeKey: 'esports-rig-lab' }),
+    });
+    assert.equal(switchEsports.status, 200);
+
+    const esportsHtml = applySsrHeadToHtml(templateHtml, fakeReq, getDb());
+    assert.ok(esportsHtml.includes('data-theme="esports-rig-lab"'));
+    assert.ok(esportsHtml.includes('data-theme-mode="dark"'));
+    assert.ok(esportsHtml.includes('--brand-primary:#EAB308'));
+    assert.ok(esportsHtml.includes('--on-primary:#0B1220'));
+
+    // 4. Switch to Studio Minimalist and verify hero grid turns off cleanly while USD/GBP/KES remain active
+    const switchStudio = await fetch(`${baseUrl}/api/admin/themes/activate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ themeKey: 'studio-minimalist' }),
+    });
+    assert.equal(switchStudio.status, 200);
+
+    const studioHtml = applySsrHeadToHtml(templateHtml, fakeReq, getDb());
+    assert.ok(studioHtml.includes('data-theme="studio-minimalist"'));
+    assert.ok(studioHtml.includes('--hero-grid-opacity:0'));
+
+    const boot = await fetch(`${baseUrl}/api/storefront/bootstrap`).then((r) => r.json());
+    const currencyCodes = (boot.currencies as Array<{ code: string; isActive: boolean }>)
+      .filter((c) => c.isActive)
+      .map((c) => c.code);
+    assert.ok(currencyCodes.includes('USD'));
+    assert.ok(currencyCodes.includes('GBP'));
+    assert.ok(currencyCodes.includes('KES'));
+    assert.equal(boot.activeTheme.themeKey, 'studio-minimalist');
+    assert.equal(boot.brandColors.primaryHex, '#EAB308');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    try {
+      if (fs.existsSync('/tmp/space-builds-db.json')) {
+        fs.unlinkSync('/tmp/space-builds-db.json');
+      }
+    } catch {
+      // Ignore cleanup failures in ephemeral /tmp
+    }
+  }
+});
