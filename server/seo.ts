@@ -1,4 +1,5 @@
 import type { Request } from 'express';
+import { STOREFRONT_FAQS } from '../src/lib/storefrontFaqs';
 import { escapeHtml } from './security';
 import { getActiveTheme, getCategorySummaries, type SpaceBuildsDatabase } from './store';
 
@@ -160,6 +161,18 @@ function buildRouteHeadModel(req: Request, db: SpaceBuildsDatabase) {
   } else if (reqPath === '/community') {
     title = `Community Custom Builds Gallery | ${storeName}`;
     description = `Browse real customer workstation, developer, creator, and gaming builds on ${storeName} and clone any setup straight into the configurator.`;
+  }
+
+  if (reqPath === '/' || reqPath === '/shop' || reqPath === '/community') {
+    jsonLdBlocks.push({
+      '@context': 'https://schema.org',
+      '@type': 'FAQPage',
+      mainEntity: STOREFRONT_FAQS.map((faq) => ({
+        '@type': 'Question',
+        name: faq.question,
+        acceptedAnswer: { '@type': 'Answer', text: faq.answer },
+      })),
+    });
   }
 
   const tags: string[] = [

@@ -24,6 +24,7 @@ import { HeroSection } from './components/HeroSection';
 import { OrderTrackView, PolicyView } from './components/PolicyAndTrackViews';
 import { ProductDetailView } from './components/ProductDetailView';
 import { SecondaryEcosystemSection } from './components/SecondaryEcosystemSection';
+import { StorefrontFaqSection } from './components/StorefrontFaqSection';
 import { StoreHeader } from './components/StoreHeader';
 
 interface HomePayload {
@@ -295,6 +296,8 @@ export const App: React.FC = () => {
   } else if (currentPath === '/admin') {
     pageTitle = `Admin Console | ${bootstrap.storeProfile.storeName}`;
   }
+  const showStorefrontFaq = currentPath !== '/admin';
+  const faqDefaultOpenFirst = !buildMatch && !productMatch;
 
   return (
     <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -473,6 +476,14 @@ export const App: React.FC = () => {
         )}
       </main>
 
+      {showStorefrontFaq && (
+        <StorefrontFaqSection
+          onNavigate={navigate}
+          defaultOpenFirst={faqDefaultOpenFirst}
+          extraBottomPadding={Boolean(buildMatch)}
+        />
+      )}
+
       <ConditionalFooter
         storeProfile={bootstrap.storeProfile}
         currencies={bootstrap.currencies}
@@ -481,6 +492,7 @@ export const App: React.FC = () => {
         confirmedSocials={bootstrap.confirmedSocials}
         legalDocs={bootstrap.legalDocs}
         onNavigate={navigate}
+        noTopMargin={showStorefrontFaq}
       />
 
       <CartDrawer

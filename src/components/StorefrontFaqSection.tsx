@@ -1,0 +1,209 @@
+import React from 'react';
+import { ArrowRight, ChevronDown } from 'lucide-react';
+import {
+  STOREFRONT_FAQS,
+  STOREFRONT_FAQ_TOPICS,
+  filterStorefrontFaqs,
+  getNextFaqOpenId,
+  type StorefrontFaqTopic,
+} from '../lib/storefrontFaqs';
+
+interface StorefrontFaqSectionProps {
+  onNavigate: (path: string) => void;
+  defaultOpenFirst?: boolean;
+  extraBottomPadding?: boolean;
+}
+
+export const StorefrontFaqSection: React.FC<StorefrontFaqSectionProps> = ({
+  onNavigate,
+  defaultOpenFirst = true,
+  extraBottomPadding = false,
+}) => {
+  const [activeTopic, setActiveTopic] = React.useState<StorefrontFaqTopic>('all');
+  const [openId, setOpenId] = React.useState<string | null>(
+    defaultOpenFirst ? STOREFRONT_FAQS[0]?.id ?? null : null
+  );
+
+  React.useEffect(() => {
+    setOpenId(defaultOpenFirst ? STOREFRONT_FAQS[0]?.id ?? null : null);
+    setActiveTopic('all');
+  }, [defaultOpenFirst]);
+
+  const visibleFaqs = React.useMemo(
+    () => filterStorefrontFaqs(activeTopic, STOREFRONT_FAQS),
+    [activeTopic]
+  );
+
+  const handleSelectTopic = (topic: StorefrontFaqTopic) => {
+    setActiveTopic(topic);
+    const nextList = filterStorefrontFaqs(topic, STOREFRONT_FAQS);
+    if (openId && !nextList.some((item) => item.id === openId)) {
+      setOpenId(defaultOpenFirst ? nextList[0]?.id ?? null : null);
+    } else if (!openId && defaultOpenFirst && nextList.length > 0) {
+      setOpenId(nextList[0].id);
+    }
+  };
+
+  return (
+    <section
+      id="storefront-faq"
+      aria-labelledby="storefront-faq-heading"
+      className="mt-16 scroll-mt-24 border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
+    >
+      <div
+        className={`mx-auto max-w-7xl px-4 pt-14 sm:px-6 sm:pt-16 lg:px-8 ${
+          extraBottomPadding ? 'pb-20 sm:pb-16' : 'pb-14 sm:pb-16'
+        }`}
+      >
+        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:gap-12">
+          {/* Editorial Intro & Policy Bridges */}
+          <div className="lg:col-span-4">
+            <p className="text-xs font-semibold text-[var(--brand-primary)]">
+              Builds, Shipping &amp; Warranty Guide
+            </p>
+            <h2
+              id="storefront-faq-heading"
+              className="font-display mt-2 text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl"
+              style={{ textWrap: 'balance' }}
+            >
+              Frequently Asked Questions
+            </h2>
+            <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">
+              Clear answers on custom workstation compatibility, tiered bundle discounts, bench-tested dispatch, and 3-year coverage.
+            </p>
+
+            <div className="mt-6 space-y-2 border-t border-[var(--border-hairline)] pt-5 text-xs text-[var(--text-secondary)]">
+              <p className="font-medium text-[var(--text-primary)]">
+                Ships bench-tested in 2–4 business days
+              </p>
+              <p>3-Year Hardware &amp; Assembly Warranty · 30-Day Returns</p>
+            </div>
+
+            <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => onNavigate('/policies/return-policy')}
+                className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap text-[var(--brand-primary)] transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)]"
+              >
+                <span>Return &amp; Warranty Policy</span>
+                <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('/track')}
+                className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap text-[var(--text-primary)] transition-colors hover:text-[var(--brand-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)]"
+              >
+                <span>Track an Order</span>
+                <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+              </button>
+            </div>
+          </div>
+
+          {/* Interactive Topic Tabs & Accessible Accordion List */}
+          <div className="lg:col-span-8">
+            <div
+              role="tablist"
+              aria-label="Filter storefront FAQ by topic"
+              className="flex flex-wrap items-center gap-2"
+            >
+              {STOREFRONT_FAQ_TOPICS.map((topic) => {
+                const isSelected = activeTopic === topic.id;
+                return (
+                  <button
+                    key={topic.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => handleSelectTopic(topic.id)}
+                    className={`inline-flex h-10 shrink-0 items-center whitespace-nowrap border px-4 text-xs font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)] ${
+                      isSelected
+                        ? 'border-transparent'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)]/60 hover:text-[var(--text-primary)]'
+                    }`}
+                    style={
+                      isSelected
+                        ? {
+                            backgroundColor: 'var(--brand-primary)',
+                            color: 'var(--on-primary)',
+                            borderRadius: 'var(--radius-button)',
+                          }
+                        : { borderRadius: 'var(--radius-button)' }
+                    }
+                  >
+                    {topic.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-6 divide-y divide-[var(--border-hairline)] border-y border-[var(--border-hairline)]">
+              {visibleFaqs.map((faq) => {
+                const isOpen = openId === faq.id;
+                const triggerId = `storefront-faq-trigger-${faq.id}`;
+                const panelId = `storefront-faq-panel-${faq.id}`;
+
+                return (
+                  <div key={faq.id} className="transition-colors">
+                    <h3>
+                      <button
+                        id={triggerId}
+                        type="button"
+                        aria-expanded={isOpen}
+                        aria-controls={panelId}
+                        onClick={() => setOpenId((prev) => getNextFaqOpenId(prev, faq.id))}
+                        className="flex min-h-[56px] w-full items-center justify-between gap-4 py-4 text-left transition-colors hover:text-[var(--brand-primary)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--brand-primary)] sm:py-5"
+                      >
+                        <span className="min-w-0 flex-1">
+                          {activeTopic === 'all' && (
+                            <span className="block text-xs font-medium text-[var(--text-secondary)]">
+                              {faq.topicLabel}
+                            </span>
+                          )}
+                          <span className="font-display mt-0.5 block text-sm font-semibold text-[var(--text-primary)] sm:text-base">
+                            {faq.question}
+                          </span>
+                        </span>
+                        <ChevronDown
+                          className={`h-4 w-4 shrink-0 text-[var(--text-secondary)] transition-transform duration-150 ${
+                            isOpen ? 'rotate-180 text-[var(--brand-primary)]' : ''
+                          }`}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    </h3>
+
+                    <div
+                      id={panelId}
+                      role="region"
+                      aria-labelledby={triggerId}
+                      hidden={!isOpen}
+                      className="pb-5 pr-6"
+                    >
+                      {isOpen && (
+                        <div className="sb-panel-reveal">
+                          <p className="max-w-[68ch] text-sm leading-relaxed text-[var(--text-secondary)]">
+                            {faq.answer}
+                          </p>
+                          {faq.relatedLink && (
+                            <button
+                              type="button"
+                              onClick={() => onNavigate(faq.relatedLink!.path)}
+                              className="mt-3 inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-[var(--brand-primary)] underline-offset-4 hover:underline"
+                            >
+                              <span>{faq.relatedLink.label}</span>
+                              <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+};

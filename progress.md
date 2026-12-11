@@ -133,3 +133,10 @@
    - Add `applyProductToSavedBuild` pure helper + unit tests enforcing strict category-locked swaps when updating an existing Saved Build directly from a PDP.
    - Wire `hero_persona_interact`, `hero_configure_click` (with time-to-first-interaction), `configurator_milestone_reached` (`80%` / `100%` + viewport bucket), `community_build_clone`, and `pdp_update_saved_build` telemetry events.
 4. [x] **Phase 4 Verification & Critique:** Passed `9/9` `node:test` specs, `compile_applet`, `lint_applet` (`tsc --noEmit`), and live Desktop (`1440x900`) + Mobile (`390x844`) Playwright verification & critique (including fixing the header Shop hover+click menu toggle guard).
+
+---
+
+## Active Enhancement — Interactive Storefront FAQ Accordion (Builds, Shipping & Warranty) *(Completed & Verified)*
+1. [x] **Shared FAQ Knowledge Base & Unit Tests (`src/lib/storefrontFaqs.ts`, `src/lib/storefrontFaqs.test.ts`, `server/seo.ts`):** Define structured Q&A coverage for Custom PC Builds, Shipping & Fulfillment, and Warranty & Returns backed by `FAQPage` JSON-LD on key storefront routes and `node:test` verification.
+2. [x] **Storefront FAQ Accordion Section (`src/components/StorefrontFaqSection.tsx`, `src/App.tsx`):** Render a clean, theme-adaptive, topic-filterable interactive accordion section at the bottom of the Home page (`/`) and public storefront pages (`/shop`, `/categories/*`, `/community`, `/builds/*`, `/products/*`, `/track`, `/policies/*`, `/account`) just above the footer.
+3. [x] **Verification & Close-Out:** Passed `12/12` `node:test` specs, `compile_applet`, `lint_applet` (`tsc --noEmit`), and live Desktop (`1440x900`) + Mobile (`390x844`) Playwright verification across `/`, `/shop`, `/community`, `/track`, `/policies/return-policy`, and `/admin` exclusion.
