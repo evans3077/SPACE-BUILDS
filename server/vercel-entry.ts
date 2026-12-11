@@ -1,19 +1,29 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Express } from 'express';
 import { createApiApp } from './app';
+import { initStoreRepository } from './store';
 
 let cachedApp: Express | null = null;
+let initPromise: Promise<Express> | null = null;
 
-function getApp(): Express {
-  if (!cachedApp) {
-    cachedApp = createApiApp();
+async function getInitializedApp(): Promise<Express> {
+  if (cachedApp) return cachedApp;
+  if (!initPromise) {
+    initPromise = (async () => {
+      await initStoreRepository();
+      cachedApp = createApiApp({ enableSsrHtml: true });
+      return cachedApp;
+    })().catch((err) => {
+      initPromise = null;
+      throw err;
+    });
   }
-  return cachedApp;
+  return initPromise;
 }
 
-export default function handler(req: IncomingMessage, res: ServerResponse): void {
+export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   try {
-    const app = getApp();
+    const app = await getInitializedApp();
     app(req as Parameters<Express>[0], res as Parameters<Express>[1]);
   } catch (err) {
     console.error('Vercel API handler error:', err);
@@ -23,7 +33,6 @@ export default function handler(req: IncomingMessage, res: ServerResponse): void
       res.end(
         JSON.stringify({
           error: 'Storefront API initialization failed.',
-          detail: err instanceof Error ? err.message : String(err),
         })
       );
     }

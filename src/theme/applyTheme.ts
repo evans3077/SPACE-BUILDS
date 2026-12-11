@@ -16,7 +16,7 @@ export function resolveBrandColorTokens(
   brandColors: BrandColorScheme
 ): ResolvedThemeBrandTokens {
   const preset = getThemePreset(themeKey);
-  const primaryHex = normalizeHex(brandColors.primaryHex, '#0284C7');
+  const primaryHex = normalizeHex(brandColors.primaryHex, '#0369A1');
   const accentHex = normalizeHex(brandColors.accentHex, '#38BDF8');
   const rawSurfaceTint = normalizeHex(brandColors.surfaceTintHex, '#F0F9FF');
 
@@ -105,6 +105,7 @@ export function resolveBrandColorTokens(
     themeKey: preset.themeKey,
     mode: preset.mode,
     heroMode: preset.heroMode,
+    layoutVariant: preset.layoutVariant,
     primaryHex,
     onPrimaryHex,
     primaryInkOnCanvas,
@@ -157,6 +158,7 @@ export function applyThemeToDocument(
   root.dataset.theme = resolved.themeKey;
   root.dataset.themeMode = resolved.mode;
   root.dataset.heroMode = resolved.heroMode;
+  root.dataset.layoutVariant = resolved.layoutVariant;
   for (const [cssVar, cssValue] of Object.entries(resolved.cssVars)) {
     root.style.setProperty(cssVar, cssValue);
   }

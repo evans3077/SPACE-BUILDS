@@ -5,6 +5,7 @@ export const compactExpressPreset: ThemePreset = {
   displayName: 'Compact Mobile-First Express',
   mode: 'light',
   heroMode: 'dark',
+  layoutVariant: 'express-mobile',
   surfaceGrammar: 'Tight vertical cadence with high-legibility borders, practical 8–9px radii, and fast thumb-reach rhythm',
   densityProfile: 'compact',
   tokens: {

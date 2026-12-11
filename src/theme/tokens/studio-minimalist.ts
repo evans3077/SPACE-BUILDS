@@ -5,6 +5,7 @@ export const studioMinimalistPreset: ThemePreset = {
   displayName: 'Studio Minimalist',
   mode: 'light',
   heroMode: 'light',
+  layoutVariant: 'editorial-gallery',
   surfaceGrammar: 'Sunlit warm alabaster gallery planes with whisper hairlines, controlled 10–12px radii, and unhurried pacing',
   densityProfile: 'airy',
   tokens: {

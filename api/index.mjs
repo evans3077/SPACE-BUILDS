@@ -1,5 +1,7 @@
 // server/app.ts
-import crypto2 from "node:crypto";
+import crypto4 from "node:crypto";
+import fs4 from "node:fs";
+import path4 from "node:path";
 import express from "express";
 
 // src/lib/storefrontFaqs.ts
@@ -119,19 +121,910 @@ function sanitizeFaqRelatedPath(rawPath) {
   return trimmed;
 }
 
+// src/config/verticals/spaceHardware.ts
+var spaceHardwareConfig = {
+  verticalId: "space-hardware",
+  identity: {
+    storeName: "Space Builds",
+    tagline: "Custom Workstations, Hardware & Electronics",
+    aboutText: "Space Builds engineers category-locked custom workstations, developer rigs, creator studios, and mobile ecosystems backed by verified swap compatibility, transparent tiered bundle savings, and global multi-currency pricing.",
+    supportEmail: "support@spacebuilds.example",
+    supportPhone: "+1 (415) 555-0194",
+    physicalAddress: "480 Townsend St, Suite 210",
+    city: "San Francisco",
+    country: "United States",
+    logoUrl: "/assets/products/sb-sys-001.png"
+  },
+  terminology: {
+    bundleSingular: "Custom Build",
+    bundlePlural: "Custom Builds",
+    bundleActionLabel: "Configure Build",
+    secondaryBundleActionLabel: "Build Companion Stack",
+    itemPlural: "Hardware",
+    catalogTitle: "Hardware Catalog",
+    allItemsLabel: "All Hardware",
+    searchPlaceholder: "Search hardware...",
+    slotSingular: "Slot",
+    slotPlural: "Slots",
+    bagLabel: "Bag",
+    bagTitle: "Your Hardware Bag",
+    communityTitle: "Community Custom Builds",
+    communityNavLabel: "Community"
+  },
+  categories: [
+    { slug: "workstations-desktops", name: "Workstations & Desktops" },
+    { slug: "laptops-mobile-workstations", name: "Laptops & Mobile Workstations" },
+    { slug: "monitors-displays", name: "Monitors & Displays" },
+    { slug: "input-creative-tools", name: "Input & Creative Tools" },
+    { slug: "audio-creator-gear", name: "Audio & Creator Gear" },
+    { slug: "gpus-storage-hardware", name: "GPUs & Storage Hardware" },
+    { slug: "power-docks-accessories", name: "Power, Docks & Accessories" },
+    { slug: "mobile-ecosystem", name: "Mobile Ecosystem" }
+  ],
+  compatibilityGroups: [
+    { id: "workstation_desktop", label: "Workstation Desktop", zone: "compute" },
+    { id: "developer_laptop", label: "Developer Laptop", zone: "compute" },
+    { id: "office_laptop", label: "Office Laptop", zone: "compute" },
+    { id: "gaming_system", label: "Gaming System", zone: "compute" },
+    { id: "creator_system", label: "Creator System", zone: "compute" },
+    { id: "ai_gpu", label: "AI / Compute GPU", zone: "compute" },
+    { id: "nvme_storage", label: "NVMe Storage", zone: "compute" },
+    { id: "ddr5_kit", label: "DDR5 Memory Kit", zone: "compute" },
+    { id: "monitor_display", label: "Monitor / Display", zone: "display" },
+    { id: "monitor_arm", label: "Monitor Arm / Mount", zone: "display" },
+    { id: "keyboard_input", label: "Keyboard", zone: "input" },
+    { id: "mouse_input", label: "Mouse / Pointer", zone: "input" },
+    { id: "drawing_tablet", label: "Pen Display / Tablet", zone: "input" },
+    { id: "creator_webcam", label: "Studio Camera / Webcam", zone: "studio" },
+    { id: "creator_mic", label: "Microphone", zone: "studio" },
+    { id: "headset_audio", label: "Headset / Audio", zone: "studio" },
+    { id: "creator_light", label: "Studio Lighting", zone: "studio" },
+    { id: "dock_hub", label: "Thunderbolt / USB-C Dock", zone: "power" },
+    { id: "laptop_bag", label: "Carry Sleeve / Bag", zone: "power" },
+    { id: "stylus_pen", label: "Stylus / Pen", zone: "input" },
+    { id: "ups_power", label: "UPS / Surge Protection", zone: "power" },
+    { id: "mobile_phone", label: "Mobile Phone", zone: "compute" },
+    { id: "mobile_tablet", label: "Tablet", zone: "display" },
+    { id: "mobile_watch", label: "Smartwatch", zone: "input" },
+    { id: "mobile_case", label: "Case / Screen Armor", zone: "studio" },
+    { id: "mobile_power_audio", label: "GaN Charger & Audio", zone: "power" }
+  ],
+  configuratorZones: [
+    { id: "compute", label: "Core Compute", keywords: ["gpu", "nvme", "storage", "ddr5", "ram", "workstation", "laptop", "phone"] },
+    { id: "display", label: "Displays", keywords: ["monitor", "display", "arm", "extender", "tablet"] },
+    { id: "input", label: "Input & Control", keywords: ["mouse", "keyboard", "tablet", "stylus", "pen", "watch"] },
+    { id: "studio", label: "Audio / Creative", keywords: ["audio", "mic", "headset", "webcam", "light", "camera", "case"] },
+    { id: "power", label: "Power & Protection", keywords: ["ups", "power", "dock", "bag", "charger"] }
+  ],
+  trust: {
+    enabled: true,
+    shipWindow: "Ships bench-tested in 2\u20134 business days",
+    shortShipLabel: "Ships in 2\u20134 days",
+    warrantyLabel: "3-Year Hardware & Assembly Warranty",
+    shortWarrantyLabel: "3-Yr Warranty",
+    returnSummary: "30-Day Returns \xB7 Free DOA Replacement",
+    shortReturnLabel: "30-Day Returns",
+    promoSampleCode: "SPACEMEMBER5",
+    faqEyebrow: "Builds, Shipping & Warranty Guide",
+    faqDescription: "Clear answers on custom workstation compatibility, tiered bundle discounts, bench-tested dispatch, and store warranty coverage.",
+    nextSteps: [
+      "1. Bench Assembly & Burn-In Diagnostics",
+      "2. Priority Insured Courier Dispatch",
+      "3. Live Milestone & Courier Tracking"
+    ]
+  },
+  seo: {
+    defaultTitleSuffix: "Space Builds",
+    defaultDescription: "Configure custom workstations, AI labs, creator studios, and modular electronics bundles with live compatibility locks and multi-currency pricing.",
+    defaultOgImagePath: "/assets/products/sb-sys-001.png",
+    sampleOrderNumber: "SB-2026-1042",
+    sameAsUrls: []
+  },
+  navigation: {
+    links: [
+      { label: "Builds", path: "/" },
+      { label: "Shop", path: "/shop" },
+      { label: "Community", path: "/community" },
+      { label: "Track", path: "/track" },
+      { label: "Account", path: "/account" },
+      { label: "Admin", path: "/admin" }
+    ]
+  },
+  features: {
+    enableCommunityGallery: true,
+    enableReferrals: true,
+    enableProductComparison: true,
+    enableMultiCurrency: true,
+    enableFaqSection: true,
+    enableTrackOrder: true,
+    enableAdminDemo: true
+  },
+  defaultCurrency: "USD",
+  defaultThemeKey: "orbital-command"
+};
+
+// src/config/store.config.ts
+var storeConfig = spaceHardwareConfig;
+
+// server/adapters/email.ts
+var ConsoleEmailAdapter = class {
+  providerId = "console";
+  async send(message) {
+    if (process.env.NODE_ENV === "production") {
+      console.info(`[Email:console] Dispatching "${message.subject}" to ${message.to}`);
+    } else {
+      console.info(
+        `[Email:console] To: ${message.to} | Subject: ${message.subject}
+${message.text}`
+      );
+    }
+    return { delivered: true, messageId: `console-${Date.now()}` };
+  }
+};
+var ResendEmailAdapter = class {
+  providerId = "resend";
+  apiKey;
+  from;
+  constructor(apiKey, from) {
+    this.apiKey = apiKey;
+    this.from = from;
+  }
+  async send(message) {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${this.apiKey}`
+      },
+      body: JSON.stringify({
+        from: this.from,
+        to: [message.to],
+        subject: message.subject,
+        text: message.text,
+        ...message.html ? { html: message.html } : {}
+      })
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      throw new Error(`Resend email delivery failed (${res.status}): ${errText}`);
+    }
+    const payload = await res.json();
+    return { delivered: true, messageId: payload.id };
+  }
+};
+var WebhookEmailAdapter = class {
+  providerId = "webhook";
+  webhookUrl;
+  from;
+  constructor(webhookUrl, from) {
+    this.webhookUrl = webhookUrl;
+    this.from = from;
+  }
+  async send(message) {
+    const parsed = new URL(this.webhookUrl);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      throw new Error("Invalid EMAIL_WEBHOOK_URL protocol.");
+    }
+    const res = await fetch(parsed.toString(), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from: this.from,
+        ...message
+      })
+    });
+    if (!res.ok) {
+      throw new Error(`Email webhook returned HTTP ${res.status}`);
+    }
+    return { delivered: true };
+  }
+};
+function createEmailAdapter(env) {
+  if (env.emailProvider === "resend") {
+    return new ResendEmailAdapter(env.resendApiKey, env.emailFrom);
+  }
+  if (env.emailProvider === "webhook") {
+    return new WebhookEmailAdapter(env.emailWebhookUrl, env.emailFrom);
+  }
+  return new ConsoleEmailAdapter();
+}
+
+// server/env.ts
+import crypto from "node:crypto";
+var EnvironmentConfigError = class extends Error {
+  missingVars;
+  constructor(message, missingVars = []) {
+    super(message);
+    this.name = "EnvironmentConfigError";
+    this.missingVars = missingVars;
+  }
+};
+var DEV_ONLY_EPHEMERAL_SECRET = crypto.randomBytes(32).toString("hex");
+function isServerlessRuntime(env = process.env) {
+  return Boolean(
+    env.VERCEL || env.VERCEL_ENV || env.AWS_LAMBDA_FUNCTION_NAME || env.NOW_REGION
+  );
+}
+function validateEnvConfig(env = process.env) {
+  const rawNodeEnv = (env.NODE_ENV || "development").trim().toLowerCase();
+  const nodeEnv = rawNodeEnv === "production" ? "production" : rawNodeEnv === "test" ? "test" : "development";
+  const isProduction = nodeEnv === "production";
+  const isServerless = isServerlessRuntime(env);
+  const missingOrInvalid = [];
+  const rawSessionSecret = (env.SESSION_SECRET || "").trim();
+  let sessionSecret = rawSessionSecret;
+  let sessionSecretSource = "env";
+  if (isProduction) {
+    if (!rawSessionSecret || rawSessionSecret.length < 32) {
+      missingOrInvalid.push(
+        "SESSION_SECRET (must be at least 32 characters in production; generate with: openssl rand -hex 32)"
+      );
+    }
+  } else if (!rawSessionSecret) {
+    sessionSecret = DEV_ONLY_EPHEMERAL_SECRET;
+    sessionSecretSource = "dev_ephemeral";
+  }
+  const databaseUrl = (env.DATABASE_URL || env.POSTGRES_URL || "").trim();
+  const allowEphemeralDemoDb = (env.ALLOW_EPHEMERAL_DEMO_DB || "").trim().toLowerCase() === "true";
+  const rawAdapter = (env.STORAGE_ADAPTER || "").trim().toLowerCase();
+  let storageAdapter;
+  if (rawAdapter === "postgres" || rawAdapter === "local-json" || rawAdapter === "memory") {
+    storageAdapter = rawAdapter;
+  } else if (databaseUrl) {
+    storageAdapter = "postgres";
+  } else {
+    storageAdapter = "local-json";
+  }
+  if (storageAdapter === "postgres" && !databaseUrl) {
+    missingOrInvalid.push("DATABASE_URL (required when STORAGE_ADAPTER=postgres)");
+  }
+  if (isProduction && storageAdapter !== "postgres" && !allowEphemeralDemoDb) {
+    missingOrInvalid.push(
+      "DATABASE_URL (production requires PostgreSQL via DATABASE_URL, or explicitly set ALLOW_EPHEMERAL_DEMO_DB=true for preview demos)"
+    );
+  }
+  const rawPayment = (env.PAYMENT_PROVIDER || "manual_demo").trim().toLowerCase();
+  const paymentProvider = rawPayment === "stripe" ? "stripe" : "manual_demo";
+  const stripeSecretKey = (env.STRIPE_SECRET_KEY || "").trim();
+  const stripeWebhookSecret = (env.STRIPE_WEBHOOK_SECRET || "").trim();
+  if (paymentProvider === "stripe") {
+    if (!stripeSecretKey) {
+      missingOrInvalid.push("STRIPE_SECRET_KEY (required when PAYMENT_PROVIDER=stripe)");
+    }
+    if (!stripeWebhookSecret) {
+      missingOrInvalid.push("STRIPE_WEBHOOK_SECRET (required when PAYMENT_PROVIDER=stripe)");
+    }
+  }
+  const rawEmail = (env.EMAIL_PROVIDER || "console").trim().toLowerCase();
+  const emailProvider = rawEmail === "resend" ? "resend" : rawEmail === "webhook" ? "webhook" : "console";
+  const emailFrom = (env.EMAIL_FROM || "no-reply@spacebuilds.local").trim();
+  const resendApiKey = (env.RESEND_API_KEY || "").trim();
+  const emailWebhookUrl = (env.EMAIL_WEBHOOK_URL || "").trim();
+  if (emailProvider === "resend" && !resendApiKey) {
+    missingOrInvalid.push("RESEND_API_KEY (required when EMAIL_PROVIDER=resend)");
+  }
+  if (emailProvider === "webhook" && !emailWebhookUrl) {
+    missingOrInvalid.push("EMAIL_WEBHOOK_URL (required when EMAIL_PROVIDER=webhook)");
+  }
+  if (missingOrInvalid.length > 0) {
+    throw new EnvironmentConfigError(
+      `Invalid or missing environment configuration:
+- ${missingOrInvalid.join("\n- ")}`,
+      missingOrInvalid
+    );
+  }
+  const appUrl = (env.APP_URL || env.SITE_URL || "").trim().replace(/\/+$/, "");
+  const allowedOriginsRaw = (env.ALLOWED_ORIGINS || "").split(",").map((o) => o.trim().replace(/\/+$/, "")).filter(Boolean);
+  if (appUrl && !allowedOriginsRaw.includes(appUrl)) {
+    allowedOriginsRaw.unshift(appUrl);
+  }
+  const port = Number(env.PORT || 3e3);
+  return {
+    nodeEnv,
+    isProduction,
+    isServerless,
+    port: Number.isFinite(port) && port > 0 ? port : 3e3,
+    appUrl,
+    allowedOrigins: allowedOriginsRaw,
+    sessionSecret,
+    sessionSecretSource,
+    adminPasscode: (env.ADMIN_PASSCODE || "").trim(),
+    adminSetupToken: (env.ADMIN_SETUP_TOKEN || "").trim(),
+    storageAdapter,
+    databaseUrl,
+    allowEphemeralDemoDb,
+    paymentProvider,
+    stripeSecretKey,
+    stripeWebhookSecret,
+    emailProvider,
+    emailFrom,
+    resendApiKey,
+    emailWebhookUrl
+  };
+}
+
+// server/httpSecurity.ts
+function getClientIp(req) {
+  const forwarded = req.headers["x-forwarded-for"];
+  if (typeof forwarded === "string" && forwarded.trim()) {
+    return forwarded.split(",")[0].trim();
+  }
+  return req.ip || req.socket.remoteAddress || "unknown";
+}
+function createRateLimiter(options) {
+  const buckets = /* @__PURE__ */ new Map();
+  const message = options.message || "Too many requests. Please wait a moment before trying again.";
+  const cleanup = (now) => {
+    if (buckets.size < 500) return;
+    for (const [k, b] of buckets.entries()) {
+      if (b.resetAt <= now) {
+        buckets.delete(k);
+      }
+    }
+  };
+  return (req, res, next) => {
+    const now = Date.now();
+    cleanup(now);
+    const key = options.keyGenerator ? options.keyGenerator(req) : getClientIp(req);
+    const existing = buckets.get(key);
+    if (!existing || existing.resetAt <= now) {
+      const resetAt = now + options.windowMs;
+      buckets.set(key, { count: 1, resetAt });
+      res.setHeader("RateLimit-Limit", String(options.maxRequests));
+      res.setHeader("RateLimit-Remaining", String(Math.max(0, options.maxRequests - 1)));
+      next();
+      return;
+    }
+    existing.count += 1;
+    const remaining = Math.max(0, options.maxRequests - existing.count);
+    res.setHeader("RateLimit-Limit", String(options.maxRequests));
+    res.setHeader("RateLimit-Remaining", String(remaining));
+    if (existing.count > options.maxRequests) {
+      const retryAfterSec = Math.max(1, Math.ceil((existing.resetAt - now) / 1e3));
+      res.setHeader("Retry-After", String(retryAfterSec));
+      res.status(429).json({ error: message, retryAfterSeconds: retryAfterSec });
+      return;
+    }
+    next();
+  };
+}
+function isOriginAllowed(origin, req, env) {
+  if (!origin) return true;
+  let parsed;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    return false;
+  }
+  const normalized = `${parsed.protocol}//${parsed.host}`;
+  if (env.allowedOrigins.includes(normalized)) {
+    return true;
+  }
+  const reqHost = (typeof req.headers["x-forwarded-host"] === "string" ? req.headers["x-forwarded-host"].split(",")[0].trim() : void 0) || req.get("host");
+  if (reqHost && parsed.host === reqHost) {
+    return true;
+  }
+  if (!env.isProduction && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")) {
+    return true;
+  }
+  return false;
+}
+function applySecurityAndCorsMiddleware(env) {
+  return (req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+    if (env.isProduction) {
+      res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    }
+    const origin = typeof req.headers.origin === "string" ? req.headers.origin : void 0;
+    if (origin) {
+      res.setHeader("Vary", "Origin");
+      if (isOriginAllowed(origin, req, env)) {
+        res.setHeader("Access-Control-Allow-Origin", origin);
+        res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+        res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+        res.setHeader("Access-Control-Max-Age", "600");
+      } else if (req.method === "OPTIONS") {
+        res.status(403).json({ error: "Origin not allowed by CORS policy." });
+        return;
+      }
+    }
+    if (req.method === "OPTIONS") {
+      res.status(204).end();
+      return;
+    }
+    next();
+  };
+}
+
+// server/payments/manualDemoAdapter.ts
+var ManualDemoPaymentAdapter = class {
+  providerId = "manual_demo";
+  mode = "demo_manual";
+  displayName = "Manual / Demo Order (No Charge)";
+  supportsRetry = false;
+  async createCheckout(input) {
+    return {
+      provider: this.providerId,
+      mode: this.mode,
+      paymentStatus: "manual_demo",
+      sessionId: `demo-order-${input.order.orderNumber}`,
+      message: "Order recorded in Manual / Demo mode. No online payment was processed or charged."
+    };
+  }
+  async verifyWebhook() {
+    throw new Error("Manual / Demo payment mode does not accept external payment webhooks.");
+  }
+};
+
+// server/payments/stripeAdapter.ts
+import crypto2 from "node:crypto";
+function toMinorUnits(amountDisplay, currency) {
+  const zeroDecimal = ["JPY", "KRW", "VND"].includes(currency.toUpperCase());
+  return Math.max(50, Math.round(zeroDecimal ? amountDisplay : amountDisplay * 100));
+}
+function getHeader(headers, name) {
+  const lower = name.toLowerCase();
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === lower) {
+      return Array.isArray(v) ? v[0] : v;
+    }
+  }
+  return void 0;
+}
+var StripePaymentAdapter = class {
+  providerId = "stripe";
+  mode = "live_gateway";
+  displayName = "Stripe Checkout";
+  supportsRetry = true;
+  secretKey;
+  webhookSecret;
+  constructor(secretKey, webhookSecret) {
+    this.secretKey = secretKey;
+    this.webhookSecret = webhookSecret;
+  }
+  async createCheckout(input) {
+    const params = new URLSearchParams();
+    params.set("mode", "payment");
+    params.set("success_url", input.successUrl);
+    params.set("cancel_url", input.cancelUrl);
+    params.set("client_reference_id", input.order.orderNumber);
+    params.set("customer_email", input.order.customerEmail);
+    params.set("metadata[orderNumber]", input.order.orderNumber);
+    params.set("line_items[0][quantity]", "1");
+    params.set("line_items[0][price_data][currency]", input.currency.toLowerCase());
+    params.set(
+      "line_items[0][price_data][unit_amount]",
+      String(toMinorUnits(input.amountDisplay, input.currency))
+    );
+    params.set(
+      "line_items[0][price_data][product_data][name]",
+      `Order ${input.order.orderNumber}`
+    );
+    const response = await fetch("https://api.stripe.com/v1/checkout/sessions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${this.secretKey}`,
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      body: params.toString()
+    });
+    const data = await response.json();
+    if (!response.ok || !data.id || !data.url) {
+      throw new Error(
+        data.error?.message || `Stripe Checkout session creation failed (HTTP ${response.status}).`
+      );
+    }
+    return {
+      provider: this.providerId,
+      mode: this.mode,
+      paymentStatus: "pending_payment",
+      sessionId: data.id,
+      checkoutUrl: data.url,
+      message: "Redirecting to Stripe Checkout for secure payment confirmation."
+    };
+  }
+  async verifyWebhook(rawBody, headers) {
+    const signatureHeader = getHeader(headers, "stripe-signature");
+    if (!signatureHeader) {
+      throw new Error("Missing Stripe-Signature header.");
+    }
+    const parts = signatureHeader.split(",").map((p) => p.trim());
+    let timestamp = "";
+    const v1Signatures = [];
+    for (const part of parts) {
+      const [key, val] = part.split("=");
+      if (key === "t" && val) timestamp = val;
+      if (key === "v1" && val) v1Signatures.push(val);
+    }
+    if (!timestamp || v1Signatures.length === 0) {
+      throw new Error("Malformed Stripe-Signature header.");
+    }
+    const tsNum = Number(timestamp);
+    const nowSec = Math.floor(Date.now() / 1e3);
+    if (!Number.isFinite(tsNum) || Math.abs(nowSec - tsNum) > 300) {
+      throw new Error("Stripe webhook timestamp is outside the allowed tolerance window.");
+    }
+    const signedPayload = `${timestamp}.${rawBody.toString("utf8")}`;
+    const expectedSig = crypto2.createHmac("sha256", this.webhookSecret).update(signedPayload, "utf8").digest("hex");
+    const expectedBuf = Buffer.from(expectedSig, "hex");
+    const valid = v1Signatures.some((sig) => {
+      try {
+        const sigBuf = Buffer.from(sig, "hex");
+        return sigBuf.length === expectedBuf.length && crypto2.timingSafeEqual(sigBuf, expectedBuf);
+      } catch {
+        return false;
+      }
+    });
+    if (!valid) {
+      throw new Error("Invalid Stripe webhook signature.");
+    }
+    const event = JSON.parse(rawBody.toString("utf8"));
+    const obj = event.data?.object;
+    const orderNumber = obj?.metadata?.orderNumber || obj?.client_reference_id;
+    if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
+      return {
+        eventId: event.id,
+        provider: this.providerId,
+        type: "payment_succeeded",
+        orderNumber,
+        sessionId: obj?.id,
+        paymentReference: obj?.payment_intent || obj?.id
+      };
+    }
+    if (event.type === "checkout.session.expired") {
+      return {
+        eventId: event.id,
+        provider: this.providerId,
+        type: "payment_expired",
+        orderNumber,
+        sessionId: obj?.id,
+        reason: "Checkout session expired before payment completion."
+      };
+    }
+    if (event.type === "checkout.session.async_payment_failed" || event.type === "payment_intent.payment_failed") {
+      return {
+        eventId: event.id,
+        provider: this.providerId,
+        type: "payment_failed",
+        orderNumber,
+        sessionId: obj?.id,
+        reason: obj?.last_payment_error?.message || "Payment authorization declined."
+      };
+    }
+    return {
+      eventId: event.id,
+      provider: this.providerId,
+      type: "ignored",
+      orderNumber,
+      sessionId: obj?.id
+    };
+  }
+};
+
+// server/payments/index.ts
+function createPaymentAdapter(env) {
+  if (env.paymentProvider === "stripe") {
+    return new StripePaymentAdapter(env.stripeSecretKey, env.stripeWebhookSecret);
+  }
+  return new ManualDemoPaymentAdapter();
+}
+
 // server/store.ts
+import fs3 from "node:fs";
+import path3 from "node:path";
+
+// server/adapters/localJsonAdapter.ts
 import fs from "node:fs";
 import path from "node:path";
+var LocalJsonStoreAdapter = class {
+  adapterName;
+  isPersistent;
+  filePath;
+  createSeed;
+  normalizeLoaded;
+  cache = null;
+  writeQueue = Promise.resolve();
+  constructor(options) {
+    this.adapterName = options.mode;
+    this.filePath = options.mode === "memory" ? null : options.filePath;
+    this.isPersistent = options.mode === "local-json" && !options.isServerless;
+    this.createSeed = options.createSeed;
+    this.normalizeLoaded = options.normalizeLoaded;
+  }
+  async init() {
+    this.getSnapshot();
+  }
+  getSnapshot() {
+    if (this.cache) return this.cache;
+    if (this.filePath && fs.existsSync(this.filePath)) {
+      try {
+        const raw = fs.readFileSync(this.filePath, "utf-8");
+        const parsed = JSON.parse(raw);
+        this.cache = this.normalizeLoaded(parsed);
+        return this.cache;
+      } catch (err) {
+        console.warn("[LocalJsonStoreAdapter] Reinitializing DB from canonical seed due to read error:", err);
+      }
+    }
+    const seeded = this.createSeed();
+    this.cache = seeded;
+    this.persistSync(seeded);
+    return seeded;
+  }
+  persistSync(db) {
+    this.cache = db;
+    if (!this.filePath) return;
+    try {
+      const dir = path.dirname(this.filePath);
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      const tmpPath = `${this.filePath}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(db, null, 2), "utf-8");
+      fs.renameSync(tmpPath, this.filePath);
+    } catch (err) {
+      console.warn("[LocalJsonStoreAdapter] Disk write skipped:", err);
+    }
+  }
+  async saveSnapshot(db) {
+    const task = this.writeQueue.then(() => {
+      this.persistSync(db);
+    });
+    this.writeQueue = task.then(
+      () => void 0,
+      () => void 0
+    );
+    return task;
+  }
+  async mutate(fn) {
+    const task = this.writeQueue.then(async () => {
+      const db = this.getSnapshot();
+      const result = await fn(db);
+      this.persistSync(db);
+      return result;
+    });
+    this.writeQueue = task.then(
+      () => void 0,
+      () => void 0
+    );
+    return task;
+  }
+  nextOrderNumber(db) {
+    const year = (/* @__PURE__ */ new Date()).getFullYear();
+    const existingMax = db.orders.reduce((max, o) => {
+      const match = o.orderNumber.match(/^SB-\d{4}-(\d+)$/);
+      return match ? Math.max(max, Number(match[1])) : max;
+    }, 1042);
+    const seq = Math.max(db.orderSequence ?? 1042, existingMax) + 1;
+    db.orderSequence = seq;
+    return `SB-${year}-${seq}`;
+  }
+};
+
+// server/adapters/postgresAdapter.ts
+import fs2 from "node:fs";
+import path2 from "node:path";
+import { Pool } from "pg";
+var SNAPSHOT_DOC_KEY = "primary_store";
+var PostgresStoreAdapter = class {
+  adapterName = "postgres";
+  isPersistent = true;
+  pool;
+  createSeed;
+  normalizeLoaded;
+  cache = null;
+  initialized = false;
+  constructor(options) {
+    this.pool = new Pool({
+      connectionString: options.connectionString,
+      max: 10,
+      idleTimeoutMillis: 3e4,
+      connectionTimeoutMillis: 1e4
+    });
+    this.createSeed = options.createSeed;
+    this.normalizeLoaded = options.normalizeLoaded;
+  }
+  async init() {
+    if (this.initialized) return;
+    const migrationPath = path2.resolve(process.cwd(), "server/db/migrations/001_init.sql");
+    if (fs2.existsSync(migrationPath)) {
+      const sql = fs2.readFileSync(migrationPath, "utf-8");
+      await this.pool.query(sql);
+    }
+    const res = await this.pool.query(
+      "SELECT payload FROM sb_store_documents WHERE doc_key = $1",
+      [SNAPSHOT_DOC_KEY]
+    );
+    if (res.rows.length > 0 && res.rows[0].payload) {
+      this.cache = this.normalizeLoaded(res.rows[0].payload);
+    } else {
+      const seeded = this.createSeed();
+      await this.pool.query(
+        `INSERT INTO sb_store_documents (doc_key, payload, version, updated_at)
+         VALUES ($1, $2::jsonb, 1, NOW())
+         ON CONFLICT (doc_key) DO NOTHING`,
+        [SNAPSHOT_DOC_KEY, JSON.stringify(seeded)]
+      );
+      const afterInsert = await this.pool.query(
+        "SELECT payload FROM sb_store_documents WHERE doc_key = $1",
+        [SNAPSHOT_DOC_KEY]
+      );
+      this.cache = this.normalizeLoaded(afterInsert.rows[0]?.payload || seeded);
+    }
+    this.initialized = true;
+  }
+  getSnapshot() {
+    if (!this.cache) {
+      throw new Error(
+        "PostgresStoreAdapter has not finished initializing. Call await repository.init() at startup."
+      );
+    }
+    return this.cache;
+  }
+  async saveSnapshot(db) {
+    this.cache = db;
+    await this.pool.query(
+      `INSERT INTO sb_store_documents (doc_key, payload, version, updated_at)
+       VALUES ($1, $2::jsonb, 1, NOW())
+       ON CONFLICT (doc_key) DO UPDATE
+       SET payload = EXCLUDED.payload,
+           version = sb_store_documents.version + 1,
+           updated_at = NOW()`,
+      [SNAPSHOT_DOC_KEY, JSON.stringify(db)]
+    );
+  }
+  async mutate(fn) {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const row = await client.query(
+        "SELECT payload FROM sb_store_documents WHERE doc_key = $1 FOR UPDATE",
+        [SNAPSHOT_DOC_KEY]
+      );
+      const current = row.rows[0]?.payload ? this.normalizeLoaded(row.rows[0].payload) : this.createSeed();
+      const result = await fn(current);
+      await client.query(
+        `INSERT INTO sb_store_documents (doc_key, payload, version, updated_at)
+         VALUES ($1, $2::jsonb, 1, NOW())
+         ON CONFLICT (doc_key) DO UPDATE
+         SET payload = EXCLUDED.payload,
+             version = sb_store_documents.version + 1,
+             updated_at = NOW()`,
+        [SNAPSHOT_DOC_KEY, JSON.stringify(current)]
+      );
+      await client.query("COMMIT");
+      this.cache = current;
+      return result;
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => {
+      });
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+  nextOrderNumber(db) {
+    const year = (/* @__PURE__ */ new Date()).getFullYear();
+    const existingMax = db.orders.reduce((max, o) => {
+      const match = o.orderNumber.match(/^SB-\d{4}-(\d+)$/);
+      return match ? Math.max(max, Number(match[1])) : max;
+    }, 1042);
+    const seq = Math.max(db.orderSequence ?? 1042, existingMax) + 1;
+    db.orderSequence = seq;
+    return `SB-${year}-${seq}`;
+  }
+  async close() {
+    await this.pool.end();
+  }
+};
 
 // server/security.ts
-import crypto from "node:crypto";
-var EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString("hex");
+import crypto3 from "node:crypto";
+
+// src/theme/contrast.ts
+var WCAG_AA_NORMAL_RATIO = 4.5;
+var WCAG_AA_LARGE_RATIO = 3;
+function normalizeHex(raw, fallback) {
+  const trimmed = (raw || "").trim();
+  if (/^#[0-9A-Fa-f]{6}$/.test(trimmed)) {
+    return trimmed.toUpperCase();
+  }
+  return fallback.toUpperCase();
+}
+function parseHexRgb(hex) {
+  const clean = normalizeHex(hex, "#0369A1").slice(1);
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16)
+  ];
+}
+function getRelativeLuminance(hex) {
+  const [r8, g8, b8] = parseHexRgb(hex);
+  const toLinear = (v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * toLinear(r8) + 0.7152 * toLinear(g8) + 0.0722 * toLinear(b8);
+}
+function getContrastRatio(hexA, hexB) {
+  const lumA = getRelativeLuminance(hexA);
+  const lumB = getRelativeLuminance(hexB);
+  const bright = Math.max(lumA, lumB);
+  const dark = Math.min(lumA, lumB);
+  return (bright + 0.05) / (dark + 0.05);
+}
+function evaluateContrast(fgHex, bgHex) {
+  const ratio = Number(getContrastRatio(fgHex, bgHex).toFixed(2));
+  return {
+    ratio,
+    meetsAA: ratio >= WCAG_AA_NORMAL_RATIO,
+    meetsAALarge: ratio >= WCAG_AA_LARGE_RATIO
+  };
+}
+function mixHexColors(hexA, hexB, weightA) {
+  const w = Math.max(0, Math.min(1, weightA));
+  const [r1, g1, b1] = parseHexRgb(hexA);
+  const [r2, g2, b2] = parseHexRgb(hexB);
+  const mix = (a, b) => Math.round(a * w + b * (1 - w));
+  const toHex = (n) => n.toString(16).padStart(2, "0").toUpperCase();
+  return `#${toHex(mix(r1, r2))}${toHex(mix(g1, g2))}${toHex(mix(b1, b2))}`;
+}
+function pickContrastForeground(bgHex, lightHex = "#FFFFFF", darkHex = "#0B1220") {
+  const lightRatio = getContrastRatio(bgHex, lightHex);
+  const darkRatio = getContrastRatio(bgHex, darkHex);
+  if (lightRatio >= WCAG_AA_NORMAL_RATIO && darkRatio >= WCAG_AA_NORMAL_RATIO) {
+    return lightRatio >= darkRatio ? lightHex : darkHex;
+  }
+  if (lightRatio >= WCAG_AA_NORMAL_RATIO) {
+    return lightHex;
+  }
+  if (darkRatio >= WCAG_AA_NORMAL_RATIO) {
+    return darkHex;
+  }
+  const pureWhiteRatio = getContrastRatio(bgHex, "#FFFFFF");
+  const pureBlackRatio = getContrastRatio(bgHex, "#000000");
+  return pureWhiteRatio >= pureBlackRatio ? "#FFFFFF" : "#000000";
+}
+function ensureInkContrast(inkHex, bgHex, minRatio = WCAG_AA_NORMAL_RATIO) {
+  const cleanInk = normalizeHex(inkHex, "#0369A1");
+  if (getContrastRatio(cleanInk, bgHex) >= minRatio) {
+    return cleanInk;
+  }
+  const bgLum = getRelativeLuminance(bgHex);
+  const target = bgLum < 0.35 ? "#F8FAFC" : "#0B1220";
+  for (let step = 1; step <= 10; step++) {
+    const candidate = mixHexColors(target, cleanInk, step / 10);
+    if (getContrastRatio(candidate, bgHex) >= minRatio) {
+      return candidate;
+    }
+  }
+  return getContrastRatio(target, bgHex) >= minRatio ? target : bgLum < 0.35 ? "#FFFFFF" : "#000000";
+}
+function balanceSurfaceTint(preset, rawSurfaceTintHex, primaryHex) {
+  const cleanTint = normalizeHex(rawSurfaceTintHex, "#F0F9FF");
+  const cleanPrimary = normalizeHex(primaryHex, "#0369A1");
+  if (preset.mode === "dark") {
+    const baseDark = mixHexColors(preset.tokens.bgSurface, cleanPrimary, 0.84);
+    return mixHexColors(baseDark, cleanTint, 0.9);
+  }
+  const tintCap = preset.themeKey === "studio-minimalist" ? 0.65 : 0.85;
+  if (getRelativeLuminance(cleanTint) < 0.72) {
+    return mixHexColors(preset.tokens.bgSurface, cleanTint, 0.84);
+  }
+  return mixHexColors(cleanTint, preset.tokens.bgSurface, tintCap);
+}
+
+// server/security.ts
 function getSessionSecret() {
-  return process.env.SESSION_SECRET || EPHEMERAL_SESSION_SECRET;
+  return validateEnvConfig().sessionSecret;
 }
 function hashPassword(password) {
-  const salt = crypto.randomBytes(16).toString("hex");
-  const derived = crypto.scryptSync(password, salt, 64).toString("hex");
+  const salt = crypto3.randomBytes(16).toString("hex");
+  const derived = crypto3.scryptSync(password, salt, 64).toString("hex");
   return `${salt}:${derived}`;
 }
 function verifyPassword(password, storedHash) {
@@ -139,9 +1032,9 @@ function verifyPassword(password, storedHash) {
   if (parts.length !== 2) return false;
   const [salt, keyHex] = parts;
   const expected = Buffer.from(keyHex, "hex");
-  const actual = crypto.scryptSync(password, salt, 64);
+  const actual = crypto3.scryptSync(password, salt, 64);
   if (expected.length !== actual.length) return false;
-  return crypto.timingSafeEqual(expected, actual);
+  return crypto3.timingSafeEqual(expected, actual);
 }
 function signSessionToken(payload, ttlSeconds = 60 * 60 * 24 * 7) {
   const fullPayload = {
@@ -149,7 +1042,7 @@ function signSessionToken(payload, ttlSeconds = 60 * 60 * 24 * 7) {
     exp: Math.floor(Date.now() / 1e3) + ttlSeconds
   };
   const encoded = Buffer.from(JSON.stringify(fullPayload), "utf8").toString("base64url");
-  const sig = crypto.createHmac("sha256", getSessionSecret()).update(encoded).digest("base64url");
+  const sig = crypto3.createHmac("sha256", getSessionSecret()).update(encoded).digest("base64url");
   return `${encoded}.${sig}`;
 }
 function verifySessionToken(token) {
@@ -157,10 +1050,10 @@ function verifySessionToken(token) {
   const parts = token.split(".");
   if (parts.length !== 2) return null;
   const [encoded, sig] = parts;
-  const expectedSig = crypto.createHmac("sha256", getSessionSecret()).update(encoded).digest("base64url");
+  const expectedSig = crypto3.createHmac("sha256", getSessionSecret()).update(encoded).digest("base64url");
   const sigBuf = Buffer.from(sig);
   const expBuf = Buffer.from(expectedSig);
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+  if (sigBuf.length !== expBuf.length || !crypto3.timingSafeEqual(sigBuf, expBuf)) {
     return null;
   }
   try {
@@ -177,24 +1070,13 @@ var HEX_REGEX = /^#[0-9A-Fa-f]{6}$/;
 function isValidHex(hex) {
   return HEX_REGEX.test(hex.trim());
 }
-function relativeLuminance(hex) {
-  const clean = hex.replace("#", "");
-  const r = parseInt(clean.slice(0, 2), 16) / 255;
-  const g = parseInt(clean.slice(2, 4), 16) / 255;
-  const b = parseInt(clean.slice(4, 6), 16) / 255;
-  const toLinear = (c) => c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-  return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
-}
 function pickAccessibleForeground(bgHex) {
-  const lum = relativeLuminance(bgHex);
-  const whiteContrast = (1 + 0.05) / (lum + 0.05);
-  const darkContrast = (lum + 0.05) / (0.015 + 0.05);
-  return whiteContrast >= darkContrast ? "#FFFFFF" : "#0F172A";
+  return pickContrastForeground(bgHex);
 }
 function buildValidatedColorScheme(input) {
-  const primaryHex = isValidHex(input.primaryHex) ? input.primaryHex.trim().toUpperCase() : "#0284C7";
-  const accentHex = isValidHex(input.accentHex) ? input.accentHex.trim().toUpperCase() : "#0EA5E9";
-  const surfaceTintHex = isValidHex(input.surfaceTintHex) ? input.surfaceTintHex.trim().toUpperCase() : "#F0F9FF";
+  const primaryHex = normalizeHex(input.primaryHex, "#0369A1");
+  const accentHex = normalizeHex(input.accentHex, "#0EA5E9");
+  const surfaceTintHex = normalizeHex(input.surfaceTintHex, "#F0F9FF");
   return {
     primaryHex,
     accentHex,
@@ -213,41 +1095,38 @@ function validateBrandColorInputs(input) {
     if (value !== void 0 && !isValidHex(value)) {
       return {
         valid: false,
-        error: `${label} must be a valid 6-digit hex code (for example #0284C7).`
+        error: `${label} must be a valid 6-digit hex code (for example #0369A1).`
       };
     }
   }
+  const scheme = buildValidatedColorScheme({
+    primaryHex: input.primaryHex || "#0369A1",
+    accentHex: input.accentHex || "#0EA5E9",
+    surfaceTintHex: input.surfaceTintHex || "#F0F9FF"
+  });
+  const primaryEval = evaluateContrast(scheme.onPrimaryHex, scheme.primaryHex);
+  const accentEval = evaluateContrast(scheme.onAccentHex, scheme.accentHex);
+  if (!primaryEval.meetsAA || !accentEval.meetsAA) {
+    return {
+      valid: false,
+      error: "Selected brand hex colors failed minimum 4.5:1 WCAG AA foreground contrast validation."
+    };
+  }
   return { valid: true };
 }
-function signPasswordResetToken(email, ttlSeconds = 900) {
-  const payload = {
-    purpose: "password_reset",
-    email: email.trim().toLowerCase(),
-    exp: Math.floor(Date.now() / 1e3) + ttlSeconds
-  };
-  const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
-  const sig = crypto.createHmac("sha256", getSessionSecret()).update(encoded).digest("base64url");
-  return `${encoded}.${sig}`;
+function generatePasswordResetToken() {
+  return crypto3.randomBytes(32).toString("base64url");
 }
-function verifyPasswordResetToken(token, expectedEmail) {
-  if (!token) return false;
-  const parts = token.split(".");
-  if (parts.length !== 2) return false;
-  const [encoded, sig] = parts;
-  const expectedSig = crypto.createHmac("sha256", getSessionSecret()).update(encoded).digest("base64url");
-  const sigBuf = Buffer.from(sig);
-  const expBuf = Buffer.from(expectedSig);
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-    return false;
-  }
-  try {
-    const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
-    if (parsed.purpose !== "password_reset") return false;
-    if (!parsed.exp || parsed.exp < Math.floor(Date.now() / 1e3)) return false;
-    return parsed.email === expectedEmail.trim().toLowerCase();
-  } catch {
-    return false;
-  }
+function hashPasswordResetToken(rawToken) {
+  return crypto3.createHash("sha256").update(rawToken.trim(), "utf8").digest("hex");
+}
+function verifyPasswordResetHash(rawToken, storedHashHex) {
+  if (!rawToken || !storedHashHex) return false;
+  const candidateHex = hashPasswordResetToken(rawToken);
+  const a = Buffer.from(candidateHex, "hex");
+  const b = Buffer.from(storedHashHex, "hex");
+  if (a.length !== b.length) return false;
+  return crypto3.timingSafeEqual(a, b);
 }
 function sanitizeExternalUrl(rawUrl, platform) {
   const trimmed = rawUrl.trim();
@@ -1049,14 +1928,9 @@ var SEED_CATALOG = {
 
 // server/store.ts
 var CURRENT_CATALOG_SEED_VERSION = 2;
-var IS_SERVERLESS = Boolean(
-  process.env.VERCEL || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NOW_REGION
-);
-var BUNDLED_DATA_DIR = path.resolve(process.cwd(), "data");
-var BUNDLED_DB_PATH = path.join(BUNDLED_DATA_DIR, "space-builds-db.json");
-var RUNTIME_DATA_DIR = IS_SERVERLESS ? "/tmp" : BUNDLED_DATA_DIR;
-var RUNTIME_DB_PATH = path.join(RUNTIME_DATA_DIR, "space-builds-db.json");
-var SEED_PATH = path.resolve(
+var BUNDLED_DATA_DIR = path3.resolve(process.cwd(), "data");
+var BUNDLED_DB_PATH = path3.join(BUNDLED_DATA_DIR, "space-builds-db.json");
+var SEED_PATH = path3.resolve(
   process.cwd(),
   "public/assets/aistudio/space_builds_test_catalogs_space_builds_test_catalog_981b43a5.json"
 );
@@ -1077,8 +1951,8 @@ function defaultTiers() {
 }
 function createInitialSeedDatabase() {
   let seed;
-  if (fs.existsSync(SEED_PATH)) {
-    const rawJson = fs.readFileSync(SEED_PATH, "utf-8");
+  if (fs3.existsSync(SEED_PATH)) {
+    const rawJson = fs3.readFileSync(SEED_PATH, "utf-8");
     seed = JSON.parse(rawJson);
   } else {
     seed = SEED_CATALOG;
@@ -1910,7 +2784,7 @@ function createInitialSeedDatabase() {
     }
   ];
   const brandColors = buildValidatedColorScheme({
-    primaryHex: "#0284C7",
+    primaryHex: "#0369A1",
     accentHex: "#0EA5E9",
     surfaceTintHex: "#F0F9FF"
   });
@@ -2308,6 +3182,8 @@ Referral commissions follow the store's active open-book commission rules and cl
   return {
     catalogSeedVersion: CURRENT_CATALOG_SEED_VERSION,
     adminCredentialHash: null,
+    adminSetupConsumed: false,
+    orderSequence: 1042,
     storeProfile,
     themes,
     brandColors,
@@ -2324,131 +3200,145 @@ Referral commissions follow the store's active open-book commission rules and cl
     customers,
     savedBuilds,
     orders,
-    referralLedger
+    referralLedger,
+    passwordResetTokens: [],
+    processedWebhookEvents: []
   };
 }
-var cachedDb = null;
-function getDb() {
-  if (cachedDb) return cachedDb;
-  const candidatePaths = Array.from(/* @__PURE__ */ new Set([RUNTIME_DB_PATH, BUNDLED_DB_PATH]));
-  try {
-    const existingPath = candidatePaths.find((p) => fs.existsSync(p));
-    if (existingPath) {
-      const raw = fs.readFileSync(existingPath, "utf-8");
-      const parsed = JSON.parse(raw);
-      if (!parsed.storeProfile.discountPrecedence) {
-        parsed.storeProfile.discountPrecedence = "stack_both";
-      }
-      if (!Array.isArray(parsed.referralLedger)) {
-        parsed.referralLedger = [];
-      }
-      if (!Array.isArray(parsed.promotions)) {
-        parsed.promotions = [];
-      }
-      const hasLegacyFictionalCatalog = (parsed.catalogSeedVersion ?? 1) < CURRENT_CATALOG_SEED_VERSION || (parsed.products || []).some(
-        (p) => p.name.startsWith("Aether AI Pro") || p.name.startsWith("DevCore Pro") || p.name.startsWith("DeskLine 14")
-      );
-      if (hasLegacyFictionalCatalog) {
-        const fresh = createInitialSeedDatabase();
-        const seedSkus = new Set(fresh.products.map((p) => p.sku));
-        const customOwnerProducts = (parsed.products || []).filter((p) => !seedSkus.has(p.sku));
-        const existingBuildMap = new Map((parsed.builds || []).map((b) => [b.slug, b]));
-        const upgradedBuilds = fresh.builds.map((fb) => {
-          const prev = existingBuildMap.get(fb.slug);
-          return prev ? {
-            ...fb,
-            isActive: prev.isActive,
-            placementTier: prev.placementTier,
-            discountTiers: prev.discountTiers
-          } : fb;
-        });
-        const freshBuildSlugs = new Set(fresh.builds.map((b) => b.slug));
-        const customOwnerBuilds = (parsed.builds || []).filter((b) => !freshBuildSlugs.has(b.slug));
-        const freshProductBySku = new Map(fresh.products.map((p) => [p.sku, p]));
-        const upgradedOrders = (parsed.orders || []).map((order) => ({
-          ...order,
-          itemsSummary: order.itemsSummary.map((line) => {
-            const matched = freshProductBySku.get(line.sku);
-            return matched ? { ...line, name: matched.name } : line;
-          })
-        }));
-        parsed.catalogSeedVersion = CURRENT_CATALOG_SEED_VERSION;
-        parsed.products = [...fresh.products, ...customOwnerProducts];
-        parsed.builds = [...upgradedBuilds, ...customOwnerBuilds];
-        parsed.orders = upgradedOrders;
-        saveDb(parsed);
-        return parsed;
-      }
-      let repairedNumericSpecs = false;
-      for (const prod of parsed.products || []) {
-        if (prod.brand && prod.brand[0] !== prod.brand[0].toUpperCase()) {
-          prod.brand = prod.brand.charAt(0).toUpperCase() + prod.brand.slice(1);
-        }
-        if (Array.isArray(prod.keySpecs) && prod.keySpecs.length > 1) {
-          const stitched = [];
-          for (let i = 0; i < prod.keySpecs.length; i += 1) {
-            const cur = prod.keySpecs[i];
-            const next = prod.keySpecs[i + 1];
-            if (next && /(?:^|[\s(])\d{1,3}$/.test(cur) && /^\d{3}(\b|[^0-9])/.test(next)) {
-              stitched.push(`${cur},${next}`);
-              i += 1;
-              repairedNumericSpecs = true;
-            } else {
-              stitched.push(cur);
-            }
-          }
-          prod.keySpecs = stitched;
-        }
-      }
-      if (!Array.isArray(parsed.savedBuilds)) {
-        parsed.savedBuilds = [];
-      }
-      const existingSavedIds = new Set(parsed.savedBuilds.map((sb) => sb.id));
-      let updatedCommunitySeeds = false;
-      const freshCommunitySeeds = createInitialSeedDatabase().savedBuilds;
-      for (const seedSb of freshCommunitySeeds) {
-        if (!existingSavedIds.has(seedSb.id) && seedSb.id.startsWith("saved-comm-")) {
-          parsed.savedBuilds.push(seedSb);
-          updatedCommunitySeeds = true;
-        }
-      }
-      const alexSaved = parsed.savedBuilds.find((sb) => sb.id === "saved-alex-studio");
-      if (alexSaved && typeof alexSaved.isPublic !== "boolean") {
-        alexSaved.isPublic = true;
-        alexSaved.authorDisplayName = alexSaved.authorDisplayName || "Alex R.";
-        alexSaved.notes = alexSaved.notes || "Calibrated dual 27-inch BenQ 4K workflow + Wacom Cintiq 16 for brand and packaging sprints.";
-        alexSaved.cloneCount = typeof alexSaved.cloneCount === "number" ? alexSaved.cloneCount : 19;
-        updatedCommunitySeeds = true;
-      }
-      if (!Array.isArray(parsed.storefrontFaqs)) {
-        parsed.storefrontFaqs = DEFAULT_STOREFRONT_FAQS.map((faq) => ({ ...faq }));
-        updatedCommunitySeeds = true;
-      }
-      if (repairedNumericSpecs || updatedCommunitySeeds) {
-        saveDb(parsed);
-      }
-      cachedDb = parsed;
-      return cachedDb;
-    }
-  } catch (err) {
-    console.warn("Reinitializing Space Builds DB from canonical seed due to read error:", err);
+function normalizeLoadedDatabase(parsed) {
+  if (!parsed.storeProfile.discountPrecedence) {
+    parsed.storeProfile.discountPrecedence = "stack_both";
   }
-  const initial = createInitialSeedDatabase();
-  saveDb(initial);
-  return initial;
+  if (!Array.isArray(parsed.referralLedger)) {
+    parsed.referralLedger = [];
+  }
+  if (!Array.isArray(parsed.promotions)) {
+    parsed.promotions = [];
+  }
+  if (!Array.isArray(parsed.passwordResetTokens)) {
+    parsed.passwordResetTokens = [];
+  }
+  if (!Array.isArray(parsed.processedWebhookEvents)) {
+    parsed.processedWebhookEvents = [];
+  }
+  if (typeof parsed.orderSequence !== "number") {
+    parsed.orderSequence = 1042;
+  }
+  const hasLegacyFictionalCatalog = (parsed.catalogSeedVersion ?? 1) < CURRENT_CATALOG_SEED_VERSION || (parsed.products || []).some(
+    (p) => p.name.startsWith("Aether AI Pro") || p.name.startsWith("DevCore Pro") || p.name.startsWith("DeskLine 14")
+  );
+  if (hasLegacyFictionalCatalog) {
+    const fresh = createInitialSeedDatabase();
+    const seedSkus = new Set(fresh.products.map((p) => p.sku));
+    const customOwnerProducts = (parsed.products || []).filter((p) => !seedSkus.has(p.sku));
+    const existingBuildMap = new Map((parsed.builds || []).map((b) => [b.slug, b]));
+    const upgradedBuilds = fresh.builds.map((fb) => {
+      const prev = existingBuildMap.get(fb.slug);
+      return prev ? {
+        ...fb,
+        isActive: prev.isActive,
+        placementTier: prev.placementTier,
+        discountTiers: prev.discountTiers
+      } : fb;
+    });
+    const freshBuildSlugs = new Set(fresh.builds.map((b) => b.slug));
+    const customOwnerBuilds = (parsed.builds || []).filter((b) => !freshBuildSlugs.has(b.slug));
+    const freshProductBySku = new Map(fresh.products.map((p) => [p.sku, p]));
+    const upgradedOrders = (parsed.orders || []).map((order) => ({
+      ...order,
+      itemsSummary: order.itemsSummary.map((line) => {
+        const matched = freshProductBySku.get(line.sku);
+        return matched ? { ...line, name: matched.name } : line;
+      })
+    }));
+    parsed.catalogSeedVersion = CURRENT_CATALOG_SEED_VERSION;
+    parsed.products = [...fresh.products, ...customOwnerProducts];
+    parsed.builds = [...upgradedBuilds, ...customOwnerBuilds];
+    parsed.orders = upgradedOrders;
+    return parsed;
+  }
+  for (const prod of parsed.products || []) {
+    if (prod.brand && prod.brand[0] !== prod.brand[0].toUpperCase()) {
+      prod.brand = prod.brand.charAt(0).toUpperCase() + prod.brand.slice(1);
+    }
+    if (Array.isArray(prod.keySpecs) && prod.keySpecs.length > 1) {
+      const stitched = [];
+      for (let i = 0; i < prod.keySpecs.length; i += 1) {
+        const cur = prod.keySpecs[i];
+        const next = prod.keySpecs[i + 1];
+        if (next && /(?:^|[\s(])\d{1,3}$/.test(cur) && /^\d{3}(\b|[^0-9])/.test(next)) {
+          stitched.push(`${cur},${next}`);
+          i += 1;
+        } else {
+          stitched.push(cur);
+        }
+      }
+      prod.keySpecs = stitched;
+    }
+  }
+  if (!Array.isArray(parsed.savedBuilds)) {
+    parsed.savedBuilds = [];
+  }
+  const existingSavedIds = new Set(parsed.savedBuilds.map((sb) => sb.id));
+  const freshCommunitySeeds = createInitialSeedDatabase().savedBuilds;
+  for (const seedSb of freshCommunitySeeds) {
+    if (!existingSavedIds.has(seedSb.id) && seedSb.id.startsWith("saved-comm-")) {
+      parsed.savedBuilds.push(seedSb);
+    }
+  }
+  const alexSaved = parsed.savedBuilds.find((sb) => sb.id === "saved-alex-studio");
+  if (alexSaved && typeof alexSaved.isPublic !== "boolean") {
+    alexSaved.isPublic = true;
+    alexSaved.authorDisplayName = alexSaved.authorDisplayName || "Alex R.";
+    alexSaved.notes = alexSaved.notes || "Calibrated dual 27-inch BenQ 4K workflow + Wacom Cintiq 16 for brand and packaging sprints.";
+    alexSaved.cloneCount = typeof alexSaved.cloneCount === "number" ? alexSaved.cloneCount : 19;
+  }
+  if (!Array.isArray(parsed.storefrontFaqs)) {
+    parsed.storefrontFaqs = DEFAULT_STOREFRONT_FAQS.map((faq) => ({ ...faq }));
+  }
+  return parsed;
+}
+var activeRepository = null;
+function createRepositoryFromEnv() {
+  const env = validateEnvConfig();
+  if (env.storageAdapter === "postgres") {
+    return new PostgresStoreAdapter({
+      connectionString: env.databaseUrl,
+      createSeed: createInitialSeedDatabase,
+      normalizeLoaded: normalizeLoadedDatabase
+    });
+  }
+  const runtimeFilePath = env.isServerless ? "/tmp/space-builds-db.json" : BUNDLED_DB_PATH;
+  return new LocalJsonStoreAdapter({
+    filePath: runtimeFilePath,
+    mode: env.storageAdapter === "memory" ? "memory" : "local-json",
+    isServerless: env.isServerless,
+    createSeed: createInitialSeedDatabase,
+    normalizeLoaded: normalizeLoadedDatabase
+  });
+}
+function getRepository() {
+  if (!activeRepository) {
+    activeRepository = createRepositoryFromEnv();
+  }
+  return activeRepository;
+}
+async function initStoreRepository() {
+  const repo = getRepository();
+  await repo.init();
+  return repo;
+}
+function getDb() {
+  return getRepository().getSnapshot();
 }
 function saveDb(db) {
-  cachedDb = db;
-  try {
-    if (!fs.existsSync(RUNTIME_DATA_DIR)) {
-      fs.mkdirSync(RUNTIME_DATA_DIR, { recursive: true });
-    }
-    const tmpPath = `${RUNTIME_DB_PATH}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(db, null, 2), "utf-8");
-    fs.renameSync(tmpPath, RUNTIME_DB_PATH);
-  } catch (err) {
-    console.warn("Space Builds DB disk persistence skipped (read-only runtime):", err);
-  }
+  void getRepository().saveSnapshot(db);
+}
+async function mutateDb(fn) {
+  return getRepository().mutate(fn);
+}
+function nextOrderNumber(db) {
+  return getRepository().nextOrderNumber(db);
 }
 function getCategorySummaries(db) {
   const map = /* @__PURE__ */ new Map();
@@ -2998,14 +3888,687 @@ function buildCommunityBuildSummaries(db, options = {}) {
   return summaries;
 }
 
-// server/seo.ts
-function getBaseUrl(req) {
-  if (process.env.APP_URL) {
-    return process.env.APP_URL.replace(/\/+$/, "");
+// src/theme/tokens/orbital-command.ts
+var orbitalCommandPreset = {
+  themeKey: "orbital-command",
+  displayName: "Orbital Command",
+  mode: "dark",
+  heroMode: "dark",
+  layoutVariant: "command-deck",
+  surfaceGrammar: "Precision aerospace slate-charcoal command deck with 1px telemetry hairlines and top specular rim",
+  densityProfile: "balanced",
+  tokens: {
+    bgCanvas: "#0B0F14",
+    bgSurface: "#121821",
+    bgSurfaceRaised: "#151B23",
+    bgSurfaceMuted: "#1A222D",
+    bgStudioPad: "#1E2734",
+    bgHero: "#070A0F",
+    bgHeroCard: "#0E141D",
+    textPrimary: "#F1F5F9",
+    textSecondary: "#94A3B8",
+    textHero: "#F8FAFC",
+    textHeroMuted: "#94A3B8",
+    borderHairline: "#243040",
+    borderHero: "#1F2A3A",
+    radiusCard: "0.375rem",
+    radiusButton: "0.25rem",
+    radiusBadge: "0.25rem",
+    cardShadow: "inset 0 1px 0 rgba(226, 232, 240, 0.08), 0 1px 2px rgba(0, 0, 0, 0.32)",
+    cardShadowHover: "inset 0 1px 0 rgba(226, 232, 240, 0.14), 0 12px 26px -14px rgba(0, 0, 0, 0.65)",
+    sectionPy: "2.75rem",
+    gridGap: "1.5rem",
+    cardPad: "0.875rem",
+    motionFastMs: "130ms",
+    motionBaseMs: "220ms",
+    motionSlowMs: "400ms",
+    motionCardMs: "170ms",
+    motionCarouselMs: "240ms",
+    motionEase: "cubic-bezier(0.2, 0, 0, 1)",
+    motionEaseEmphasized: "cubic-bezier(0.2, 0, 0, 1)",
+    motionEaseSoft: "cubic-bezier(0.33, 1, 0.68, 1)",
+    displayTracking: "-0.02em",
+    heroGridOpacity: "1",
+    heroAmbientOpacity: "0.95",
+    statusSuccessInk: "#34D399",
+    statusSaleInk: "#FBBF24",
+    statusDangerInk: "#F87171"
   }
-  const proto = req.headers["x-forwarded-proto"]?.split(",")[0] || req.protocol || "http";
-  const host = req.headers["x-forwarded-host"]?.split(",")[0] || req.get("host") || "localhost:3000";
-  return `${proto}://${host}`;
+};
+
+// src/theme/tokens/studio-minimalist.ts
+var studioMinimalistPreset = {
+  themeKey: "studio-minimalist",
+  displayName: "Studio Minimalist",
+  mode: "light",
+  heroMode: "light",
+  layoutVariant: "editorial-gallery",
+  surfaceGrammar: "Sunlit warm alabaster gallery planes with whisper hairlines, controlled 10\u201312px radii, and unhurried pacing",
+  densityProfile: "airy",
+  tokens: {
+    bgCanvas: "#F7F5F1",
+    bgSurface: "#FFFFFF",
+    bgSurfaceRaised: "#FCFAF6",
+    bgSurfaceMuted: "#EFECE6",
+    bgStudioPad: "#E8E3DA",
+    bgHero: "#EFECE6",
+    bgHeroCard: "#F7F5F1",
+    textPrimary: "#171614",
+    textSecondary: "#5E5B55",
+    textHero: "#171614",
+    textHeroMuted: "#5C5852",
+    borderHairline: "#E4E0D8",
+    borderHero: "#DCD7CC",
+    radiusCard: "0.75rem",
+    radiusButton: "0.625rem",
+    radiusBadge: "0.5rem",
+    cardShadow: "none",
+    cardShadowHover: "0 14px 32px -22px rgba(23, 22, 20, 0.12)",
+    sectionPy: "4.5rem",
+    gridGap: "2.25rem",
+    cardPad: "0rem",
+    motionFastMs: "180ms",
+    motionBaseMs: "300ms",
+    motionSlowMs: "480ms",
+    motionCardMs: "320ms",
+    motionCarouselMs: "380ms",
+    motionEase: "cubic-bezier(0.33, 1, 0.68, 1)",
+    motionEaseEmphasized: "cubic-bezier(0.16, 1, 0.3, 1)",
+    motionEaseSoft: "cubic-bezier(0.33, 1, 0.68, 1)",
+    displayTracking: "-0.025em",
+    heroGridOpacity: "0",
+    heroAmbientOpacity: "0.42",
+    statusSuccessInk: "#047857",
+    statusSaleInk: "#9A450A",
+    statusDangerInk: "#B91C1C"
+  }
+};
+
+// src/theme/tokens/esports-rig-lab.ts
+var esportsRigLabPreset = {
+  themeKey: "esports-rig-lab",
+  displayName: "Esports & Rig Lab",
+  mode: "dark",
+  heroMode: "dark",
+  layoutVariant: "performance-lab",
+  surfaceGrammar: "Deep obsidian competitive arena with sharp 2\u20133px geometry, corner ticks, strong lift, and bold primary punch",
+  densityProfile: "high-energy",
+  tokens: {
+    bgCanvas: "#050608",
+    bgSurface: "#0B0D11",
+    bgSurfaceRaised: "#0F1115",
+    bgSurfaceMuted: "#14171F",
+    bgStudioPad: "#181C26",
+    bgHero: "#040507",
+    bgHeroCard: "#0A0C11",
+    textPrimary: "#F8FAFC",
+    textSecondary: "#A3AEC2",
+    textHero: "#F8FAFC",
+    textHeroMuted: "#A3AEC2",
+    borderHairline: "#282E3B",
+    borderHero: "#232936",
+    radiusCard: "0.1875rem",
+    radiusButton: "0.125rem",
+    radiusBadge: "0.125rem",
+    cardShadow: "0 4px 16px -6px rgba(0, 0, 0, 0.72)",
+    cardShadowHover: "0 18px 34px -10px rgba(0, 0, 0, 0.88)",
+    sectionPy: "2.5rem",
+    gridGap: "1.375rem",
+    cardPad: "0.875rem",
+    motionFastMs: "120ms",
+    motionBaseMs: "210ms",
+    motionSlowMs: "390ms",
+    motionCardMs: "145ms",
+    motionCarouselMs: "210ms",
+    motionEase: "cubic-bezier(0.2, 0, 0, 1)",
+    motionEaseEmphasized: "cubic-bezier(0.2, 0, 0, 1)",
+    motionEaseSoft: "cubic-bezier(0.16, 1, 0.3, 1)",
+    displayTracking: "-0.015em",
+    heroGridOpacity: "0.85",
+    heroAmbientOpacity: "1.18",
+    statusSuccessInk: "#34D399",
+    statusSaleInk: "#FBBF24",
+    statusDangerInk: "#F87171"
+  }
+};
+
+// src/theme/tokens/modular-blueprint.ts
+var modularBlueprintPreset = {
+  themeKey: "modular-blueprint",
+  displayName: "Modular Grid / Blueprint",
+  mode: "light",
+  heroMode: "dark",
+  layoutVariant: "blueprint-grid",
+  surfaceGrammar: "Cool slate-mist drafting plane with 1px structural schematic cells and near-zero 0\u20132px corner geometry",
+  densityProfile: "schematic",
+  tokens: {
+    bgCanvas: "#E8ECF0",
+    bgSurface: "#F8FAFC",
+    bgSurfaceRaised: "#FFFFFF",
+    bgSurfaceMuted: "#DCE3EC",
+    bgStudioPad: "#D5DEE9",
+    bgHero: "#071426",
+    bgHeroCard: "#0D203B",
+    textPrimary: "#0B192C",
+    textSecondary: "#435872",
+    textHero: "#F8FAFC",
+    textHeroMuted: "#99B4D4",
+    borderHairline: "#B6C5D8",
+    borderHero: "#1D3C66",
+    radiusCard: "0.125rem",
+    radiusButton: "0.125rem",
+    radiusBadge: "0px",
+    cardShadow: "0 1px 0 rgba(11, 25, 44, 0.08)",
+    cardShadowHover: "0 8px 18px -12px rgba(7, 20, 38, 0.18)",
+    sectionPy: "2.875rem",
+    gridGap: "1.25rem",
+    cardPad: "0.875rem",
+    motionFastMs: "140ms",
+    motionBaseMs: "220ms",
+    motionSlowMs: "400ms",
+    motionCardMs: "175ms",
+    motionCarouselMs: "230ms",
+    motionEase: "cubic-bezier(0.2, 0, 0, 1)",
+    motionEaseEmphasized: "cubic-bezier(0.2, 0, 0, 1)",
+    motionEaseSoft: "cubic-bezier(0.16, 1, 0.3, 1)",
+    displayTracking: "-0.01em",
+    heroGridOpacity: "1",
+    heroAmbientOpacity: "0.82",
+    statusSuccessInk: "#065F46",
+    statusSaleInk: "#9A450A",
+    statusDangerInk: "#B91C1C"
+  }
+};
+
+// src/theme/tokens/warm-creator.ts
+var warmCreatorPreset = {
+  themeKey: "warm-creator",
+  displayName: "Warm Creator & Workspace",
+  mode: "light",
+  heroMode: "dark",
+  layoutVariant: "creator-workspace",
+  surfaceGrammar: "Warm oat, sand & creamy parchment desk lookbook with friendly 12\u201316px radii and diffused soft elevation",
+  densityProfile: "warm",
+  tokens: {
+    bgCanvas: "#F4EFE6",
+    bgSurface: "#FCF9F3",
+    bgSurfaceRaised: "#FFFDF9",
+    bgSurfaceMuted: "#E8DFD0",
+    bgStudioPad: "#E2D6C3",
+    bgHero: "#1C1612",
+    bgHeroCard: "#28201A",
+    textPrimary: "#1E1814",
+    textSecondary: "#5B4F45",
+    textHero: "#FAF7F2",
+    textHeroMuted: "#C2B7AB",
+    borderHairline: "#DDD1C0",
+    borderHero: "#3D3229",
+    radiusCard: "1rem",
+    radiusButton: "0.75rem",
+    radiusBadge: "0.5rem",
+    cardShadow: "0 6px 20px -12px rgba(42, 30, 18, 0.10)",
+    cardShadowHover: "0 16px 32px -14px rgba(42, 30, 18, 0.18)",
+    sectionPy: "3.5rem",
+    gridGap: "1.875rem",
+    cardPad: "0.875rem",
+    motionFastMs: "170ms",
+    motionBaseMs: "290ms",
+    motionSlowMs: "440ms",
+    motionCardMs: "280ms",
+    motionCarouselMs: "320ms",
+    motionEase: "cubic-bezier(0.33, 1, 0.68, 1)",
+    motionEaseEmphasized: "cubic-bezier(0.16, 1, 0.3, 1)",
+    motionEaseSoft: "cubic-bezier(0.33, 1, 0.68, 1)",
+    displayTracking: "-0.02em",
+    heroGridOpacity: "0",
+    heroAmbientOpacity: "0.78",
+    statusSuccessInk: "#065F46",
+    statusSaleInk: "#92400E",
+    statusDangerInk: "#B91C1C"
+  }
+};
+
+// src/theme/tokens/compact-express.ts
+var compactExpressPreset = {
+  themeKey: "mobile-express",
+  displayName: "Compact Mobile-First Express",
+  mode: "light",
+  heroMode: "dark",
+  layoutVariant: "express-mobile",
+  surfaceGrammar: "Tight vertical cadence with high-legibility borders, practical 8\u20139px radii, and fast thumb-reach rhythm",
+  densityProfile: "compact",
+  tokens: {
+    bgCanvas: "#FFFFFF",
+    bgSurface: "#FFFFFF",
+    bgSurfaceRaised: "#FFFFFF",
+    bgSurfaceMuted: "#F2F4F8",
+    bgStudioPad: "#EAEEF4",
+    bgHero: "#0B111E",
+    bgHeroCard: "#151F32",
+    textPrimary: "#0B1220",
+    textSecondary: "#4B586E",
+    textHero: "#F8FAFC",
+    textHeroMuted: "#CBD5E1",
+    borderHairline: "#CBD5E1",
+    borderHero: "#273449",
+    radiusCard: "0.5625rem",
+    radiusButton: "0.5rem",
+    radiusBadge: "0.375rem",
+    cardShadow: "0 1px 2px rgba(15, 23, 42, 0.05)",
+    cardShadowHover: "0 6px 14px -10px rgba(15, 23, 42, 0.14)",
+    sectionPy: "2rem",
+    gridGap: "1rem",
+    cardPad: "0.5rem",
+    motionFastMs: "120ms",
+    motionBaseMs: "190ms",
+    motionSlowMs: "380ms",
+    motionCardMs: "140ms",
+    motionCarouselMs: "190ms",
+    motionEase: "cubic-bezier(0.16, 1, 0.3, 1)",
+    motionEaseEmphasized: "cubic-bezier(0.2, 0, 0, 1)",
+    motionEaseSoft: "cubic-bezier(0.33, 1, 0.68, 1)",
+    displayTracking: "-0.015em",
+    heroGridOpacity: "0",
+    heroAmbientOpacity: "0.58",
+    statusSuccessInk: "#047857",
+    statusSaleInk: "#9A450A",
+    statusDangerInk: "#B91C1C"
+  }
+};
+
+// src/theme/applyTheme.ts
+function resolveBrandColorTokens(themeKey, brandColors) {
+  const preset = getThemePreset(themeKey);
+  const primaryHex = normalizeHex(brandColors.primaryHex, "#0369A1");
+  const accentHex = normalizeHex(brandColors.accentHex, "#38BDF8");
+  const rawSurfaceTint = normalizeHex(brandColors.surfaceTintHex, "#F0F9FF");
+  const onPrimaryHex = pickContrastForeground(primaryHex);
+  const onAccentHex = pickContrastForeground(accentHex);
+  const primaryInkOnCanvas = ensureInkContrast(primaryHex, preset.tokens.bgCanvas, 4.5);
+  const accentInkOnCanvas = ensureInkContrast(accentHex, preset.tokens.bgCanvas, 4.5);
+  const surfaceTintHex = balanceSurfaceTint(preset, rawSurfaceTint, primaryHex);
+  const onSurfaceTintHex = pickContrastForeground(surfaceTintHex, "#F8FAFC", preset.tokens.textPrimary);
+  const isLightHero = preset.heroMode === "light";
+  const [pr, pg, pb] = parseHexRgb(primaryHex);
+  const heroBadgeBg = isLightHero ? `rgba(${pr}, ${pg}, ${pb}, 0.08)` : `rgba(${pr}, ${pg}, ${pb}, 0.14)`;
+  const heroBadgeBorder = isLightHero ? `rgba(${pr}, ${pg}, ${pb}, 0.28)` : `rgba(${pr}, ${pg}, ${pb}, 0.42)`;
+  const heroBadgeInk = ensureInkContrast(accentHex, preset.tokens.bgHero, 4.5);
+  const heroStatusSuccessInk = isLightHero ? ensureInkContrast(preset.tokens.statusSuccessInk, preset.tokens.bgHero, 4.5) : "#34D399";
+  const heroStatusSaleInk = isLightHero ? ensureInkContrast(preset.tokens.statusSaleInk, preset.tokens.bgHero, 4.5) : "#FBBF24";
+  const statusDangerInk = ensureInkContrast(preset.tokens.statusDangerInk, preset.tokens.bgSurface, 4.5);
+  const onStatusSaleHex = pickContrastForeground(preset.tokens.statusSaleInk);
+  const cssVars = {
+    "--bg-canvas": preset.tokens.bgCanvas,
+    "--bg-surface": preset.tokens.bgSurface,
+    "--bg-surface-raised": preset.tokens.bgSurfaceRaised,
+    "--bg-surface-muted": preset.tokens.bgSurfaceMuted,
+    "--bg-studio-pad": preset.tokens.bgStudioPad,
+    "--bg-hero": preset.tokens.bgHero,
+    "--bg-hero-card": preset.tokens.bgHeroCard,
+    "--text-primary": preset.tokens.textPrimary,
+    "--text-secondary": preset.tokens.textSecondary,
+    "--text-hero": preset.tokens.textHero,
+    "--text-hero-muted": preset.tokens.textHeroMuted,
+    "--border-hairline": preset.tokens.borderHairline,
+    "--border-hero": preset.tokens.borderHero,
+    "--radius-card": preset.tokens.radiusCard,
+    "--radius-button": preset.tokens.radiusButton,
+    "--radius-badge": preset.tokens.radiusBadge,
+    "--card-shadow": preset.tokens.cardShadow,
+    "--card-shadow-hover": preset.tokens.cardShadowHover,
+    "--section-py": preset.tokens.sectionPy,
+    "--grid-gap": preset.tokens.gridGap,
+    "--card-pad": preset.tokens.cardPad,
+    "--motion-fast": preset.tokens.motionFastMs,
+    "--motion-base": preset.tokens.motionBaseMs,
+    "--motion-slow": preset.tokens.motionSlowMs,
+    "--motion-card": preset.tokens.motionCardMs,
+    "--motion-carousel": preset.tokens.motionCarouselMs,
+    "--motion-ease": preset.tokens.motionEase,
+    "--ease-out": preset.tokens.motionEase,
+    "--ease-emphasized": preset.tokens.motionEaseEmphasized,
+    "--ease-soft": preset.tokens.motionEaseSoft,
+    "--display-tracking": preset.tokens.displayTracking,
+    "--hero-grid-opacity": preset.tokens.heroGridOpacity,
+    "--hero-ambient-opacity": preset.tokens.heroAmbientOpacity,
+    "--status-success-ink": preset.tokens.statusSuccessInk,
+    "--status-sale-ink": preset.tokens.statusSaleInk,
+    "--on-status-sale": onStatusSaleHex,
+    "--status-danger-ink": statusDangerInk,
+    "--hero-status-success-ink": heroStatusSuccessInk,
+    "--hero-status-sale-ink": heroStatusSaleInk,
+    "--hero-surface-hover": isLightHero ? "rgba(22, 21, 19, 0.04)" : "rgba(255, 255, 255, 0.03)",
+    "--hero-spec-bg": isLightHero ? "rgba(22, 21, 19, 0.03)" : "rgba(255, 255, 255, 0.03)",
+    "--brand-primary": primaryHex,
+    "--on-primary": onPrimaryHex,
+    "--brand-primary-ink": primaryInkOnCanvas,
+    "--brand-accent": accentHex,
+    "--on-accent": onAccentHex,
+    "--brand-accent-ink": accentInkOnCanvas,
+    "--surface-tint": surfaceTintHex,
+    "--on-surface-tint": onSurfaceTintHex,
+    "--hero-badge-bg": heroBadgeBg,
+    "--hero-badge-border": heroBadgeBorder,
+    "--hero-badge-ink": heroBadgeInk
+  };
+  return {
+    themeKey: preset.themeKey,
+    mode: preset.mode,
+    heroMode: preset.heroMode,
+    layoutVariant: preset.layoutVariant,
+    primaryHex,
+    onPrimaryHex,
+    primaryInkOnCanvas,
+    accentHex,
+    onAccentHex,
+    accentInkOnCanvas,
+    surfaceTintHex,
+    onSurfaceTintHex,
+    heroBadgeBg,
+    heroBadgeBorder,
+    heroBadgeInk,
+    heroStatusSuccessInk,
+    heroStatusSaleInk,
+    statusDangerInk,
+    onStatusSaleHex,
+    cssVars
+  };
+}
+
+// src/theme/index.ts
+var THEME_PRESETS = {
+  "orbital-command": orbitalCommandPreset,
+  "studio-minimalist": studioMinimalistPreset,
+  "esports-rig-lab": esportsRigLabPreset,
+  "modular-blueprint": modularBlueprintPreset,
+  "warm-creator": warmCreatorPreset,
+  "mobile-express": compactExpressPreset
+};
+function getThemePreset(themeKey) {
+  if (themeKey && themeKey in THEME_PRESETS) {
+    return THEME_PRESETS[themeKey];
+  }
+  return THEME_PRESETS["orbital-command"];
+}
+
+// server/seo.ts
+function isValidHostnameWithOptionalPort(host) {
+  return /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(host) && !host.includes("..");
+}
+function normalizeHostCandidate(raw) {
+  if (!raw) return "";
+  const first = raw.split(",")[0].trim();
+  if (!isValidHostnameWithOptionalPort(first)) return "";
+  return first.toLowerCase();
+}
+function resolveTrustedBaseUrl(req) {
+  const configuredAppUrl = (process.env.APP_URL || process.env.SITE_URL || "").trim().replace(/\/+$/, "");
+  if (configuredAppUrl) {
+    return configuredAppUrl;
+  }
+  const trustedHosts = /* @__PURE__ */ new Set(["localhost", "127.0.0.1", "localhost:3000", "127.0.0.1:3000"]);
+  const vercelUrl = (process.env.VERCEL_URL || "").trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "");
+  if (vercelUrl && isValidHostnameWithOptionalPort(vercelUrl)) {
+    trustedHosts.add(vercelUrl.toLowerCase());
+  }
+  const extraHosts = [
+    ...(process.env.TRUSTED_HOSTS || "").split(","),
+    ...(process.env.ALLOWED_ORIGINS || "").split(",").map((o) => o.trim().replace(/^https?:\/\//i, "").replace(/\/+$/, ""))
+  ];
+  for (const h of extraHosts) {
+    const clean = normalizeHostCandidate(h);
+    if (clean) trustedHosts.add(clean);
+  }
+  const rawProto = (req.headers["x-forwarded-proto"] || req.protocol || "http").split(",")[0].trim().toLowerCase();
+  const proto = rawProto === "https" ? "https" : "http";
+  const forwardedHost = normalizeHostCandidate(req.headers["x-forwarded-host"]);
+  const directHost = normalizeHostCandidate(req.get("host"));
+  const candidate = forwardedHost || directHost;
+  const candidateHostname = candidate.split(":")[0];
+  if (candidate && (trustedHosts.has(candidate) || trustedHosts.has(candidateHostname))) {
+    return `${proto}://${candidate}`;
+  }
+  if (vercelUrl && isValidHostnameWithOptionalPort(vercelUrl)) {
+    return `https://${vercelUrl}`;
+  }
+  return "http://localhost:3000";
+}
+function getBaseUrl(req) {
+  return resolveTrustedBaseUrl(req);
+}
+function resolveAbsoluteAssetUrl(baseUrl, assetPath) {
+  if (!assetPath) return `${baseUrl}${storeConfig.seo.defaultOgImagePath}`;
+  if (assetPath.startsWith("http://") || assetPath.startsWith("https://")) return assetPath;
+  return `${baseUrl}${assetPath.startsWith("/") ? "" : "/"}${assetPath}`;
+}
+function buildRouteHeadModel(req, db) {
+  const baseUrl = getBaseUrl(req);
+  const reqPath = (req.originalUrl || req.path || "/").split("?")[0] || "/";
+  const storeName = db.storeProfile.storeName || storeConfig.identity.storeName;
+  const activeTheme = getActiveTheme(db);
+  let title = `${storeName} \u2014 ${db.storeProfile.tagline || storeConfig.identity.tagline}`;
+  let description = (db.storeProfile.aboutText || storeConfig.seo.defaultDescription).slice(0, 158);
+  let canonical = `${baseUrl}${reqPath === "/" ? "" : reqPath}`;
+  let ogImage = resolveAbsoluteAssetUrl(baseUrl, storeConfig.seo.defaultOgImagePath);
+  const confirmedSocialUrls = (db.socialAccounts || []).filter((s) => s.isConfirmed && s.handleOrUrl.startsWith("http")).map((s) => s.handleOrUrl);
+  const sameAs = Array.from(/* @__PURE__ */ new Set([...storeConfig.seo.sameAsUrls, ...confirmedSocialUrls]));
+  const jsonLdBlocks = [
+    {
+      "@context": "https://schema.org",
+      "@type": "Organization",
+      name: storeName,
+      url: baseUrl,
+      logo: resolveAbsoluteAssetUrl(baseUrl, storeConfig.identity.logoUrl),
+      ...sameAs.length > 0 ? { sameAs } : {},
+      email: db.storeProfile.supportEmail || storeConfig.identity.supportEmail,
+      telephone: db.storeProfile.supportPhone || storeConfig.identity.supportPhone,
+      contactPoint: {
+        "@type": "ContactPoint",
+        contactType: "customer support",
+        email: db.storeProfile.supportEmail || storeConfig.identity.supportEmail,
+        telephone: db.storeProfile.supportPhone || storeConfig.identity.supportPhone
+      },
+      address: {
+        "@type": "PostalAddress",
+        streetAddress: db.storeProfile.physicalAddress || storeConfig.identity.physicalAddress,
+        addressLocality: db.storeProfile.city || storeConfig.identity.city,
+        addressCountry: db.storeProfile.country || storeConfig.identity.country
+      }
+    }
+  ];
+  const buildMatch = reqPath.match(/^\/builds\/([^/]+)$/);
+  const prodMatch = reqPath.match(/^\/products\/([^/]+)$/);
+  const catMatch = reqPath.match(/^\/categories\/([^/]+)$/);
+  const policyMatch = reqPath.match(/^\/policies\/([^/]+)$/);
+  if (buildMatch) {
+    const build = db.builds.find((b) => b.slug === buildMatch[1] && b.isActive);
+    if (build) {
+      title = build.seo.title;
+      description = build.seo.description;
+      canonical = `${baseUrl}${build.seo.canonicalPath}`;
+      jsonLdBlocks.push(
+        {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          itemListElement: [
+            { "@type": "ListItem", position: 1, name: storeName, item: baseUrl },
+            { "@type": "ListItem", position: 2, name: build.name, item: canonical }
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "ItemList",
+          name: build.name,
+          description: build.geoSummary,
+          url: canonical,
+          numberOfItems: build.slots.length
+        }
+      );
+      if (build.aeoFaqs.length > 0) {
+        jsonLdBlocks.push({
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          mainEntity: build.aeoFaqs.map((faq) => ({
+            "@type": "Question",
+            name: faq.question,
+            acceptedAnswer: { "@type": "Answer", text: faq.answer }
+          }))
+        });
+      }
+    }
+  } else if (prodMatch) {
+    const prod = db.products.find(
+      (p) => (p.slug === prodMatch[1] || p.sku === prodMatch[1]) && p.isActive
+    );
+    if (prod) {
+      title = prod.seo.title;
+      description = prod.seo.description;
+      canonical = `${baseUrl}${prod.seo.canonicalPath}`;
+      if (prod.imageUrl) {
+        ogImage = resolveAbsoluteAssetUrl(baseUrl, prod.imageUrl);
+      }
+      jsonLdBlocks.push(
+        {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          itemListElement: [
+            { "@type": "ListItem", position: 1, name: storeName, item: baseUrl },
+            { "@type": "ListItem", position: 2, name: prod.category, item: `${baseUrl}/categories/${prod.categorySlug}` },
+            { "@type": "ListItem", position: 3, name: prod.name, item: canonical }
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "Product",
+          name: prod.name,
+          sku: prod.sku,
+          ...prod.imageUrl ? {
+            image: prod.imageUrl.startsWith("http") ? prod.imageUrl : `${baseUrl}${prod.imageUrl}`
+          } : {},
+          brand: { "@type": "Brand", name: prod.brand },
+          description: prod.geoSummary,
+          offers: {
+            "@type": "Offer",
+            priceCurrency: "USD",
+            price: String(prod.salePriceUsd ?? prod.priceUsd),
+            availability: prod.stockQty > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
+            url: canonical
+          }
+        }
+      );
+      if (prod.aeoFaqs.length > 0) {
+        jsonLdBlocks.push({
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          mainEntity: prod.aeoFaqs.map((faq) => ({
+            "@type": "Question",
+            name: faq.question,
+            acceptedAnswer: { "@type": "Answer", text: faq.answer }
+          }))
+        });
+      }
+    }
+  } else if (catMatch) {
+    const categories = getCategorySummaries(db);
+    const cat = categories.find((c) => c.slug === catMatch[1]);
+    if (cat) {
+      title = `${cat.name} | ${storeName}`;
+      description = `Browse ${cat.name} (${cat.subcategories.join(", ")}) at ${storeName}.`;
+      canonical = `${baseUrl}/categories/${cat.slug}`;
+      jsonLdBlocks.push({
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: storeName, item: baseUrl },
+          { "@type": "ListItem", position: 2, name: cat.name, item: canonical }
+        ]
+      });
+    }
+  } else if (policyMatch) {
+    const doc = db.legalDocuments.find((d) => d.slug === policyMatch[1]);
+    if (doc) {
+      title = `${doc.title} | ${storeName}`;
+      description = `${doc.title} for ${storeName}.`;
+      canonical = `${baseUrl}/policies/${doc.slug}`;
+    }
+  } else if (reqPath === "/shop") {
+    title = `${storeConfig.terminology.catalogTitle} | ${storeName}`;
+    description = `Browse ${storeConfig.terminology.itemPlural.toLowerCase()}, curated kits, and accessories at ${storeName}.`;
+  } else if (reqPath === "/community") {
+    title = `${storeConfig.terminology.communityTitle} | ${storeName}`;
+    description = `Browse verified ${storeConfig.terminology.bundlePlural.toLowerCase()} on ${storeName} and clone any setup straight into the configurator.`;
+  }
+  const activeStorefrontFaqs = sortActiveStorefrontFaqs(db.storefrontFaqs || []);
+  if ((reqPath === "/" || reqPath === "/shop" || reqPath === "/community") && activeStorefrontFaqs.length > 0) {
+    jsonLdBlocks.push({
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      mainEntity: activeStorefrontFaqs.map((faq) => ({
+        "@type": "Question",
+        name: faq.question,
+        acceptedAnswer: { "@type": "Answer", text: faq.answer }
+      }))
+    });
+  }
+  const tags = [
+    `<link rel="canonical" href="${escapeHtml(canonical)}" />`,
+    `<meta property="og:url" content="${escapeHtml(canonical)}" />`,
+    `<meta property="og:image" content="${escapeHtml(ogImage)}" />`,
+    `<meta name="twitter:card" content="summary_large_image" />`,
+    `<meta name="twitter:image" content="${escapeHtml(ogImage)}" />`,
+    `<meta name="theme-active" content="${escapeHtml(activeTheme.themeKey)}" />`
+  ];
+  if (db.analytics.googleSearchConsoleMeta.trim()) {
+    tags.push(
+      `<meta name="google-site-verification" content="${escapeHtml(db.analytics.googleSearchConsoleMeta.trim())}" />`
+    );
+  }
+  if (db.analytics.bingSearchConsoleMeta.trim()) {
+    tags.push(
+      `<meta name="msvalidate.01" content="${escapeHtml(db.analytics.bingSearchConsoleMeta.trim())}" />`
+    );
+  }
+  const resolvedTheme = resolveBrandColorTokens(activeTheme.themeKey, db.brandColors);
+  const inlineThemeCss = Object.entries(resolvedTheme.cssVars).map(([k, v]) => `${k}:${v}`).join(";");
+  tags.push(`<style id="sb-ssr-theme-vars">:root{${inlineThemeCss}}</style>`);
+  for (const block of jsonLdBlocks) {
+    const safeJson = JSON.stringify(block).replace(/</g, "\\u003c");
+    tags.push(`<script type="application/ld+json">${safeJson}</script>`);
+  }
+  return {
+    title,
+    description,
+    canonical,
+    themeKey: resolvedTheme.themeKey,
+    themeMode: resolvedTheme.mode,
+    heroMode: resolvedTheme.heroMode,
+    layoutVariant: resolvedTheme.layoutVariant,
+    extraHeadTags: tags.join("\n    ")
+  };
+}
+function applySsrHeadToHtml(template, req, db) {
+  const { title, description, themeKey, themeMode, heroMode, layoutVariant, extraHeadTags } = buildRouteHeadModel(req, db);
+  const safeTitle = escapeHtml(title);
+  const safeDesc = escapeHtml(description);
+  return template.replace(
+    /<html\s+lang="([^"]*)"(?![^>]*data-theme=)/i,
+    `<html lang="$1" data-theme="${escapeHtml(themeKey)}" data-theme-mode="${escapeHtml(themeMode)}" data-hero-mode="${escapeHtml(heroMode)}" data-layout-variant="${escapeHtml(layoutVariant)}"`
+  ).replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`).replace(
+    /<meta\s+name="description"[\s\S]*?\/>/i,
+    `<meta name="description" content="${safeDesc}" />`
+  ).replace(
+    /<meta\s+property="og:title"[\s\S]*?\/>/i,
+    `<meta property="og:title" content="${safeTitle}" />`
+  ).replace(
+    /<meta\s+property="og:description"[\s\S]*?\/>/i,
+    `<meta property="og:description" content="${safeDesc}" />`
+  ).replace(
+    /<meta\s+name="twitter:title"[\s\S]*?\/>/i,
+    `<meta name="twitter:title" content="${safeTitle}" />`
+  ).replace(
+    /<meta\s+name="twitter:description"[\s\S]*?\/>/i,
+    `<meta name="twitter:description" content="${safeDesc}" />`
+  ).replace("<!--SSR_HEAD-->", extraHeadTags);
 }
 function buildSitemapXml(req, db) {
   const baseUrl = getBaseUrl(req);
@@ -3064,18 +4627,62 @@ function timingSafeStringMatch(a, b) {
   const bufA = Buffer.from(a, "utf8");
   const bufB = Buffer.from(b, "utf8");
   if (bufA.length !== bufB.length) return false;
-  return crypto2.timingSafeEqual(bufA, bufB);
+  return crypto4.timingSafeEqual(bufA, bufB);
 }
-function createApiApp() {
+function resolveRequestBaseUrl(req, configuredAppUrl) {
+  if (configuredAppUrl) return configuredAppUrl;
+  const proto = req.headers["x-forwarded-proto"]?.split(",")[0] || req.protocol || "http";
+  const host = req.headers["x-forwarded-host"]?.split(",")[0] || req.get("host") || "localhost:3000";
+  return `${proto}://${host}`;
+}
+function createApiApp(options = {}) {
+  const env = validateEnvConfig();
+  const emailAdapter = options.emailAdapter || createEmailAdapter(env);
+  const paymentAdapter = options.paymentAdapter || createPaymentAdapter(env);
   const app = express();
+  app.set("trust proxy", 1);
+  app.use(applySecurityAndCorsMiddleware(env));
   app.use((req, _res, next) => {
     if (req.body !== void 0 && typeof req.body === "object" && !("_body" in req)) {
       req._body = true;
     }
     next();
   });
-  app.use(express.json({ limit: "1mb" }));
-  getDb();
+  app.use(
+    express.json({
+      limit: "1mb",
+      verify: (req, _res, buf) => {
+        req.rawBody = buf;
+      }
+    })
+  );
+  if (env.storageAdapter !== "postgres") {
+    getDb();
+  }
+  const authLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1e3,
+    maxRequests: 25,
+    message: "Too many authentication attempts. Please wait 15 minutes and try again."
+  });
+  const resetLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1e3,
+    maxRequests: 6,
+    keyGenerator: (req) => {
+      const email = String(req.body?.email || "").trim().toLowerCase();
+      return `${getClientIp(req)}:${email}`;
+    },
+    message: "Too many password recovery requests. Please wait before trying again."
+  });
+  const adminAuthLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1e3,
+    maxRequests: 12,
+    message: "Too many admin sign-in attempts. Please wait 15 minutes and try again."
+  });
+  const checkoutLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1e3,
+    maxRequests: 25,
+    message: "Too many checkout requests. Please try again shortly."
+  });
   app.get("/sitemap.xml", (req, res) => {
     const db = getDb();
     res.type("application/xml").send(buildSitemapXml(req, db));
@@ -3104,7 +4711,13 @@ function createApiApp() {
         title: l.title,
         isFinalized: l.isFinalized
       })),
-      storefrontFaqs: sortActiveStorefrontFaqs(db.storefrontFaqs || [])
+      storefrontFaqs: sortActiveStorefrontFaqs(db.storefrontFaqs || []),
+      paymentCapabilities: {
+        provider: paymentAdapter.providerId,
+        mode: paymentAdapter.mode,
+        displayName: paymentAdapter.displayName,
+        supportsRetry: paymentAdapter.supportsRetry
+      }
     });
   });
   app.get("/api/storefront/home", (_req, res) => {
@@ -3191,13 +4804,33 @@ function createApiApp() {
     if (typeof maxPriceUsd === "number" && !Number.isNaN(maxPriceUsd) && maxPriceUsd > 0) {
       items = items.filter((p) => (p.salePriceUsd ?? p.priceUsd) <= maxPriceUsd);
     }
+    const sortMode = String(req.query.sort || "featured").trim().toLowerCase();
+    const rawLimit = Number(req.query.limit);
+    const rawPage = Number(req.query.page);
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(100, Math.floor(rawLimit)) : 0;
     if (search) {
       items = items.filter(
         (p) => p.name.toLowerCase().includes(search) || p.brand.toLowerCase().includes(search) || p.sku.toLowerCase().includes(search) || p.category.toLowerCase().includes(search) || p.subcategory.toLowerCase().includes(search) || p.keySpecs.some((s) => s.toLowerCase().includes(search))
       );
     }
+    if (sortMode === "price-asc") {
+      items = items.slice().sort((a, b) => (a.salePriceUsd ?? a.priceUsd) - (b.salePriceUsd ?? b.priceUsd));
+    } else if (sortMode === "price-desc") {
+      items = items.slice().sort((a, b) => (b.salePriceUsd ?? b.priceUsd) - (a.salePriceUsd ?? a.priceUsd));
+    } else if (sortMode === "stock-desc") {
+      items = items.slice().sort((a, b) => b.stockQty - a.stockQty);
+    }
+    const totalCount = items.length;
+    const effectiveLimit = limit > 0 ? limit : Math.max(1, totalCount);
+    const totalPages = Math.max(1, Math.ceil(totalCount / effectiveLimit));
+    const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.min(totalPages, Math.floor(rawPage)) : 1;
+    const pagedItems = limit > 0 ? items.slice((page - 1) * limit, page * limit) : items;
     res.json({
-      products: items,
+      products: pagedItems,
+      totalCount,
+      page,
+      totalPages,
+      limit: limit > 0 ? limit : totalCount,
       categories: getCategorySummaries(db),
       brands,
       specFacets
@@ -3276,10 +4909,10 @@ function createApiApp() {
       res.status(400).json({ error: "buildSlug and customName are required." });
       return;
     }
-    const shareToken = crypto2.randomBytes(6).toString("hex");
+    const shareToken = crypto4.randomBytes(6).toString("hex");
     const isPublic = Boolean(body.isPublic);
     const saved = {
-      id: `saved-${crypto2.randomBytes(4).toString("hex")}`,
+      id: `saved-${crypto4.randomBytes(4).toString("hex")}`,
       customerId: payload?.role === "customer" ? payload.sub : void 0,
       buildSlug: body.buildSlug,
       customName: body.customName.trim().slice(0, 80),
@@ -3326,101 +4959,322 @@ function createApiApp() {
     saveDb(db);
     res.json({ savedBuild: found });
   });
-  app.post("/api/orders/checkout", (req, res) => {
-    const db = getDb();
+  app.post("/api/orders/checkout", checkoutLimiter, async (req, res) => {
     const auth = verifySessionToken(extractBearerToken(req));
     const body = req.body;
     if (!body.customerEmail?.trim() || !body.customerName?.trim() || !body.shippingAddress?.trim()) {
       res.status(400).json({ error: "Customer name, email, and shipping address are required." });
       return;
     }
-    const quote = calculateCartQuote(db, body.quoteInput);
-    const totalLinesCount = quote.standaloneLines.length + quote.buildResults.reduce((sum, b) => sum + b.lines.length, 0);
-    if (totalLinesCount === 0) {
-      res.status(400).json({ error: "Your cart is empty." });
+    let createdOrder = null;
+    let computedQuote = null;
+    try {
+      await mutateDb((db) => {
+        const quote2 = calculateCartQuote(db, body.quoteInput);
+        const totalLinesCount = quote2.standaloneLines.length + quote2.buildResults.reduce((sum, b) => sum + b.lines.length, 0);
+        if (totalLinesCount === 0) {
+          throw new Error("EMPTY_CART");
+        }
+        const itemsSummary = [
+          ...quote2.standaloneLines.map((l) => ({
+            sku: l.sku,
+            name: l.name,
+            qty: l.qty,
+            unitDisplay: l.unitDisplay
+          })),
+          ...quote2.buildResults.flatMap(
+            (b) => b.lines.map((l) => ({
+              sku: l.sku,
+              name: l.name,
+              qty: l.qty,
+              buildName: b.customName || b.buildName,
+              unitDisplay: l.unitDisplay
+            }))
+          )
+        ];
+        const orderNumber = nextOrderNumber(db);
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+        const cleanReferralCode = (body.referralCodeUsed || "").trim().toUpperCase();
+        let attributedReferrerId;
+        if (cleanReferralCode && db.referralRules.isEnabled) {
+          const referrer = db.customers.find(
+            (c) => c.referralCode.toUpperCase() === cleanReferralCode
+          );
+          if (referrer && referrer.email.toLowerCase() !== body.customerEmail.trim().toLowerCase() && referrer.id !== auth?.sub) {
+            attributedReferrerId = referrer.id;
+          }
+        }
+        const isDemoMode = paymentAdapter.mode === "demo_manual";
+        const order2 = {
+          orderNumber,
+          customerId: auth?.role === "customer" ? auth.sub : void 0,
+          customerEmail: body.customerEmail.trim(),
+          customerName: body.customerName.trim(),
+          shippingAddress: body.shippingAddress.trim(),
+          currencyCode: quote2.currency.code,
+          subtotalDisplay: quote2.subtotalDisplay,
+          storefrontSaleSavingsDisplay: quote2.storefrontSaleSavingsDisplay,
+          buildTierDiscountDisplay: quote2.buildTierDiscountDisplay,
+          promoDiscountDisplay: quote2.promoDiscountDisplay,
+          grandTotalDisplay: quote2.grandTotalDisplay,
+          status: "Pending Payment",
+          paymentStatus: isDemoMode ? "manual_demo" : "pending_payment",
+          paymentProvider: paymentAdapter.providerId,
+          referralCodeUsed: attributedReferrerId ? cleanReferralCode : void 0,
+          buildSlugs: Array.from(new Set(quote2.buildResults.map((b) => b.buildSlug))),
+          itemsSummary,
+          trackingEvents: [
+            {
+              statusLabel: isDemoMode ? "Order Recorded (Manual / Demo)" : "Awaiting Payment",
+              location: `${db.storeProfile.city} Hub`,
+              note: isDemoMode ? "Order recorded in Manual / Demo mode. No online payment was processed." : "Checkout session initiated \u2014 awaiting verified payment webhook confirmation.",
+              timestamp: nowIso
+            }
+          ],
+          createdAt: nowIso
+        };
+        db.orders.unshift(order2);
+        if (attributedReferrerId) {
+          const rate = quote2.currency.exchangeRateFromUsd || 1;
+          const orderUsd = Math.round(quote2.grandTotalDisplay / rate * 100) / 100;
+          const eligible = db.referralRules.eligibleScope !== "custom_builds_only" || quote2.buildResults.length > 0;
+          if (eligible) {
+            let commissionUsd = 0;
+            if (db.referralRules.commissionModel === "flat") {
+              commissionUsd = db.referralRules.flatBonusUsd;
+            } else if (db.referralRules.commissionModel === "tiered_order_value") {
+              const multiplier = orderUsd >= 2e3 ? 1.5 : 1;
+              commissionUsd = Math.round(
+                orderUsd * (db.referralRules.baseRatePercent * multiplier / 100) * 100
+              ) / 100;
+            } else {
+              commissionUsd = Math.round(orderUsd * (db.referralRules.baseRatePercent / 100) * 100) / 100;
+            }
+            db.referralLedger.unshift({
+              id: `ref-${crypto4.randomBytes(4).toString("hex")}`,
+              referrerCustomerId: attributedReferrerId,
+              orderNumber,
+              orderTotalUsd: orderUsd,
+              commissionUsd,
+              status: "pending_hold",
+              createdAt: nowIso
+            });
+          }
+        }
+        createdOrder = order2;
+        computedQuote = quote2;
+      });
+    } catch (err) {
+      if (err.message === "EMPTY_CART") {
+        res.status(400).json({ error: "Your cart is empty." });
+        return;
+      }
+      throw err;
+    }
+    const order = createdOrder;
+    const quote = computedQuote;
+    const baseUrl = resolveRequestBaseUrl(req, env.appUrl);
+    try {
+      const payment = await paymentAdapter.createCheckout({
+        order,
+        currency: quote.currency.code,
+        amountDisplay: quote.grandTotalDisplay,
+        successUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}&payment=submitted`,
+        cancelUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}&payment=cancelled`
+      });
+      await mutateDb((db) => {
+        const target = db.orders.find((o) => o.orderNumber === order.orderNumber);
+        if (target) {
+          target.paymentSessionId = payment.sessionId;
+          target.paymentStatus = payment.paymentStatus;
+          createdOrder = target;
+        }
+      });
+      res.status(201).json({ order: createdOrder, quote, payment });
+    } catch (err) {
+      await mutateDb((db) => {
+        const target = db.orders.find((o) => o.orderNumber === order.orderNumber);
+        if (target) {
+          target.paymentStatus = "failed";
+          target.trackingEvents.push({
+            statusLabel: "Payment Initialization Failed",
+            location: `${db.storeProfile.city} Hub`,
+            note: err.message,
+            timestamp: (/* @__PURE__ */ new Date()).toISOString()
+          });
+        }
+      });
+      res.status(502).json({
+        error: err.message || "Unable to initialize payment session.",
+        orderNumber: order.orderNumber
+      });
+    }
+  });
+  app.post("/api/orders/:orderNumber/retry-payment", checkoutLimiter, async (req, res) => {
+    if (!paymentAdapter.supportsRetry || paymentAdapter.mode === "demo_manual") {
+      res.status(400).json({ error: "Online payment retry is not active in Manual / Demo mode." });
       return;
     }
-    const itemsSummary = [
-      ...quote.standaloneLines.map((l) => ({
-        sku: l.sku,
-        name: l.name,
-        qty: l.qty,
-        unitDisplay: l.unitDisplay
-      })),
-      ...quote.buildResults.flatMap(
-        (b) => b.lines.map((l) => ({
-          sku: l.sku,
-          name: l.name,
-          qty: l.qty,
-          buildName: b.customName || b.buildName,
-          unitDisplay: l.unitDisplay
-        }))
-      )
-    ];
-    const orderNumber = `SB-${(/* @__PURE__ */ new Date()).getFullYear()}-${Math.floor(1e3 + Math.random() * 9e3)}`;
-    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-    const cleanReferralCode = (body.referralCodeUsed || "").trim().toUpperCase();
-    let attributedReferrerId;
-    if (cleanReferralCode && db.referralRules.isEnabled) {
-      const referrer = db.customers.find((c) => c.referralCode.toUpperCase() === cleanReferralCode);
-      if (referrer && referrer.email.toLowerCase() !== body.customerEmail.trim().toLowerCase() && referrer.id !== auth?.sub) {
-        attributedReferrerId = referrer.id;
-      }
+    const auth = verifySessionToken(extractBearerToken(req));
+    const email = String(req.body?.email || "").trim().toLowerCase();
+    const db = getDb();
+    const targetOrderNumber = String(req.params.orderNumber || "").trim().toLowerCase();
+    const order = db.orders.find(
+      (o) => o.orderNumber.toLowerCase() === targetOrderNumber
+    );
+    if (!order) {
+      res.status(404).json({ error: "Order not found." });
+      return;
     }
-    const order = {
-      orderNumber,
-      customerId: auth?.role === "customer" ? auth.sub : void 0,
-      customerEmail: body.customerEmail.trim(),
-      customerName: body.customerName.trim(),
-      shippingAddress: body.shippingAddress.trim(),
-      currencyCode: quote.currency.code,
-      subtotalDisplay: quote.subtotalDisplay,
-      storefrontSaleSavingsDisplay: quote.storefrontSaleSavingsDisplay,
-      buildTierDiscountDisplay: quote.buildTierDiscountDisplay,
-      promoDiscountDisplay: quote.promoDiscountDisplay,
-      grandTotalDisplay: quote.grandTotalDisplay,
-      status: "Confirmed",
-      referralCodeUsed: attributedReferrerId ? cleanReferralCode : void 0,
-      buildSlugs: Array.from(new Set(quote.buildResults.map((b) => b.buildSlug))),
-      itemsSummary,
-      trackingEvents: [
-        {
-          statusLabel: "Order Confirmed",
-          location: `${db.storeProfile.city} Hub`,
-          note: "Order received and queued for fulfillment",
-          timestamp: nowIso
-        }
-      ],
-      createdAt: nowIso
-    };
-    db.orders.unshift(order);
-    if (attributedReferrerId) {
-      const rate = quote.currency.exchangeRateFromUsd || 1;
-      const orderUsd = Math.round(quote.grandTotalDisplay / rate * 100) / 100;
-      const eligible = db.referralRules.eligibleScope !== "custom_builds_only" || quote.buildResults.length > 0;
-      if (eligible) {
-        let commissionUsd = 0;
-        if (db.referralRules.commissionModel === "flat") {
-          commissionUsd = db.referralRules.flatBonusUsd;
-        } else if (db.referralRules.commissionModel === "tiered_order_value") {
-          const multiplier = orderUsd >= 2e3 ? 1.5 : 1;
-          commissionUsd = Math.round(orderUsd * (db.referralRules.baseRatePercent * multiplier / 100) * 100) / 100;
-        } else {
-          commissionUsd = Math.round(orderUsd * (db.referralRules.baseRatePercent / 100) * 100) / 100;
-        }
-        db.referralLedger.unshift({
-          id: `ref-${crypto2.randomBytes(4).toString("hex")}`,
-          referrerCustomerId: attributedReferrerId,
-          orderNumber,
-          orderTotalUsd: orderUsd,
-          commissionUsd,
-          status: "pending_hold",
-          createdAt: nowIso
+    const ownsOrder = auth?.role === "customer" && (order.customerId === auth.sub || order.customerEmail.toLowerCase() === auth.email.toLowerCase()) || email && order.customerEmail.toLowerCase() === email;
+    if (!ownsOrder) {
+      res.status(403).json({ error: "Order verification required to retry payment." });
+      return;
+    }
+    if (order.paymentStatus === "paid" || order.status === "Confirmed") {
+      res.status(409).json({ error: "This order has already been paid." });
+      return;
+    }
+    const baseUrl = resolveRequestBaseUrl(req, env.appUrl);
+    const payment = await paymentAdapter.createCheckout({
+      order,
+      currency: order.currencyCode,
+      amountDisplay: order.grandTotalDisplay,
+      successUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}&payment=submitted`,
+      cancelUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}&payment=cancelled`
+    });
+    await mutateDb((draftDb) => {
+      const target = draftDb.orders.find((o) => o.orderNumber === order.orderNumber);
+      if (target) {
+        target.status = "Pending Payment";
+        target.paymentStatus = "pending_payment";
+        target.paymentSessionId = payment.sessionId;
+        target.trackingEvents.push({
+          statusLabel: "Payment Retry Initiated",
+          location: `${draftDb.storeProfile.city} Hub`,
+          note: "A new payment checkout session was generated.",
+          timestamp: (/* @__PURE__ */ new Date()).toISOString()
         });
       }
+    });
+    res.json({ payment });
+  });
+  app.post("/api/orders/:orderNumber/cancel", async (req, res) => {
+    const auth = verifySessionToken(extractBearerToken(req));
+    const email = String(req.body?.email || "").trim().toLowerCase();
+    let updatedOrder = null;
+    try {
+      await mutateDb((db) => {
+        const targetOrderNumber = String(req.params.orderNumber || "").trim().toLowerCase();
+        const order = db.orders.find(
+          (o) => o.orderNumber.toLowerCase() === targetOrderNumber
+        );
+        if (!order) throw new Error("NOT_FOUND");
+        const ownsOrder = auth?.role === "customer" && (order.customerId === auth.sub || order.customerEmail.toLowerCase() === auth.email.toLowerCase()) || email && order.customerEmail.toLowerCase() === email;
+        if (!ownsOrder) throw new Error("FORBIDDEN");
+        if (order.paymentStatus === "paid" || order.status === "Shipped" || order.status === "Delivered") {
+          throw new Error("CANNOT_CANCEL");
+        }
+        order.status = "Cancelled";
+        order.paymentStatus = "cancelled";
+        order.trackingEvents.push({
+          statusLabel: "Order Cancelled",
+          location: `${db.storeProfile.city} Hub`,
+          note: "Order cancelled prior to payment settlement.",
+          timestamp: (/* @__PURE__ */ new Date()).toISOString()
+        });
+        for (const entry of db.referralLedger) {
+          if (entry.orderNumber === order.orderNumber && entry.status === "pending_hold") {
+            entry.status = "voided";
+          }
+        }
+        updatedOrder = order;
+      });
+      res.json({ order: updatedOrder });
+    } catch (err) {
+      const code = err.message;
+      if (code === "NOT_FOUND") {
+        res.status(404).json({ error: "Order not found." });
+        return;
+      }
+      if (code === "FORBIDDEN") {
+        res.status(403).json({ error: "Order verification required to cancel." });
+        return;
+      }
+      if (code === "CANNOT_CANCEL") {
+        res.status(409).json({ error: "Paid or fulfilled orders cannot be cancelled online." });
+        return;
+      }
+      throw err;
     }
-    saveDb(db);
-    res.status(201).json({ order, quote });
+  });
+  app.post("/api/payments/webhook/:provider", async (req, res) => {
+    const providerParam = String(req.params.provider || "").trim().toLowerCase();
+    if (providerParam !== paymentAdapter.providerId) {
+      res.status(400).json({ error: `Unsupported or inactive payment provider "${providerParam}".` });
+      return;
+    }
+    const rawBody = req.rawBody || Buffer.from(typeof req.body === "string" ? req.body : JSON.stringify(req.body || {}), "utf8");
+    let event;
+    try {
+      event = await paymentAdapter.verifyWebhook(
+        rawBody,
+        req.headers
+      );
+    } catch (err) {
+      res.status(400).json({ error: err.message || "Invalid webhook signature." });
+      return;
+    }
+    const outcome = await mutateDb((db) => {
+      if (!Array.isArray(db.processedWebhookEvents)) {
+        db.processedWebhookEvents = [];
+      }
+      if (db.processedWebhookEvents.some((e) => e.eventId === event.eventId)) {
+        return { duplicate: true, orderNumber: event.orderNumber };
+      }
+      db.processedWebhookEvents.push({
+        eventId: event.eventId,
+        provider: event.provider,
+        eventType: event.type,
+        orderNumber: event.orderNumber,
+        processedAt: (/* @__PURE__ */ new Date()).toISOString()
+      });
+      if (db.processedWebhookEvents.length > 500) {
+        db.processedWebhookEvents = db.processedWebhookEvents.slice(-500);
+      }
+      const order = db.orders.find(
+        (o) => event.orderNumber && o.orderNumber.toLowerCase() === event.orderNumber.toLowerCase() || event.sessionId && o.paymentSessionId === event.sessionId
+      );
+      if (order) {
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+        if (event.type === "payment_succeeded") {
+          order.paymentStatus = "paid";
+          order.status = "Confirmed";
+          order.paymentReference = event.paymentReference;
+          order.trackingEvents.push({
+            statusLabel: "Payment Confirmed",
+            location: `${db.storeProfile.city} Hub`,
+            note: "Payment verified via payment provider webhook. Order queued for fulfillment.",
+            timestamp: nowIso
+          });
+        } else if (event.type === "payment_failed" || event.type === "payment_expired") {
+          order.paymentStatus = event.type === "payment_expired" ? "cancelled" : "failed";
+          order.trackingEvents.push({
+            statusLabel: event.type === "payment_expired" ? "Checkout Session Expired" : "Payment Failed",
+            location: `${db.storeProfile.city} Hub`,
+            note: event.reason || "Payment did not complete.",
+            timestamp: nowIso
+          });
+          for (const ref of db.referralLedger) {
+            if (ref.orderNumber === order.orderNumber && ref.status === "pending_hold") {
+              ref.status = "voided";
+            }
+          }
+        }
+      }
+      return { duplicate: false, orderNumber: order?.orderNumber };
+    });
+    res.json({ received: true, ...outcome });
   });
   app.get("/api/orders/track/:orderNumber", (req, res) => {
     const db = getDb();
@@ -3447,43 +5301,53 @@ function createApiApp() {
     }
     res.json({ policy: doc });
   });
-  app.post("/api/auth/register", (req, res) => {
-    const db = getDb();
+  app.post("/api/auth/register", authLimiter, async (req, res) => {
     const { email, password, fullName, referralCode } = req.body;
     if (!email?.trim() || !password || password.length < 6 || !fullName?.trim()) {
       res.status(400).json({ error: "Full name, valid email, and password (6+ chars) are required." });
       return;
     }
     const cleanEmail = email.trim().toLowerCase();
-    if (db.customers.some((c) => c.email.toLowerCase() === cleanEmail)) {
-      res.status(409).json({ error: "An account with this email already exists." });
-      return;
-    }
-    const referrer = referralCode ? db.customers.find((c) => c.referralCode.toUpperCase() === referralCode.trim().toUpperCase()) : void 0;
-    const newCustomer = {
-      id: `cust-${crypto2.randomBytes(5).toString("hex")}`,
-      email: cleanEmail,
-      passwordHash: hashPassword(password),
-      fullName: fullName.trim(),
-      referralCode: `${fullName.trim().split(" ")[0].toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) || "SPACE"}-${crypto2.randomBytes(2).toString("hex").toUpperCase()}`,
-      referredByCustomerId: referrer?.id,
-      createdAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-    db.customers.push(newCustomer);
-    saveDb(db);
-    const token = signSessionToken({ sub: newCustomer.id, role: "customer", email: newCustomer.email });
-    res.status(201).json({
-      token,
-      customer: {
-        id: newCustomer.id,
-        email: newCustomer.email,
-        fullName: newCustomer.fullName,
-        referralCode: newCustomer.referralCode,
-        createdAt: newCustomer.createdAt
+    try {
+      const created = await mutateDb((db) => {
+        if (db.customers.some((c) => c.email.toLowerCase() === cleanEmail)) {
+          throw new Error("EMAIL_EXISTS");
+        }
+        const referrer = referralCode ? db.customers.find(
+          (c) => c.referralCode.toUpperCase() === referralCode.trim().toUpperCase()
+        ) : void 0;
+        const newCustomer = {
+          id: `cust-${crypto4.randomBytes(5).toString("hex")}`,
+          email: cleanEmail,
+          passwordHash: hashPassword(password),
+          fullName: fullName.trim(),
+          referralCode: `${fullName.trim().split(" ")[0].toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) || "SPACE"}-${crypto4.randomBytes(2).toString("hex").toUpperCase()}`,
+          referredByCustomerId: referrer?.id,
+          createdAt: (/* @__PURE__ */ new Date()).toISOString()
+        };
+        db.customers.push(newCustomer);
+        return newCustomer;
+      });
+      const token = signSessionToken({ sub: created.id, role: "customer", email: created.email });
+      res.status(201).json({
+        token,
+        customer: {
+          id: created.id,
+          email: created.email,
+          fullName: created.fullName,
+          referralCode: created.referralCode,
+          createdAt: created.createdAt
+        }
+      });
+    } catch (err) {
+      if (err.message === "EMAIL_EXISTS") {
+        res.status(409).json({ error: "An account with this email already exists." });
+        return;
       }
-    });
+      throw err;
+    }
   });
-  app.post("/api/auth/login", (req, res) => {
+  app.post("/api/auth/login", authLimiter, (req, res) => {
     const db = getDb();
     const { email, password } = req.body;
     if (!email || !password) {
@@ -3508,56 +5372,116 @@ function createApiApp() {
       }
     });
   });
-  app.post("/api/auth/forgot", (req, res) => {
-    const db = getDb();
+  app.post("/api/auth/forgot", resetLimiter, async (req, res) => {
     const { email } = req.body;
     if (!email?.trim()) {
       res.status(400).json({ error: "Account email is required." });
       return;
     }
     const cleanEmail = email.trim().toLowerCase();
-    const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
-    if (!customer) {
-      res.status(404).json({ error: "No customer account was found for that email address." });
-      return;
+    const genericMessage = "If an account matches that email address, password recovery instructions have been dispatched.";
+    let rawTokenToSend = null;
+    let recipientEmail = cleanEmail;
+    let storeName = "Space Builds";
+    await mutateDb((db) => {
+      storeName = db.storeProfile.storeName || "Space Builds";
+      const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
+      if (!customer) return;
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      if (!Array.isArray(db.passwordResetTokens)) {
+        db.passwordResetTokens = [];
+      }
+      for (const existing of db.passwordResetTokens) {
+        if (existing.customerId === customer.id && !existing.consumedAt) {
+          existing.consumedAt = nowIso;
+        }
+      }
+      const rawToken = generatePasswordResetToken();
+      const expiresAt = new Date(Date.now() + 15 * 60 * 1e3).toISOString();
+      db.passwordResetTokens.push({
+        id: `rst-${crypto4.randomBytes(4).toString("hex")}`,
+        customerId: customer.id,
+        email: cleanEmail,
+        tokenHash: hashPasswordResetToken(rawToken),
+        expiresAt,
+        createdAt: nowIso
+      });
+      const cutoff = Date.now() - 24 * 60 * 60 * 1e3;
+      db.passwordResetTokens = db.passwordResetTokens.filter(
+        (t) => new Date(t.createdAt).getTime() >= cutoff
+      );
+      rawTokenToSend = rawToken;
+      recipientEmail = customer.email;
+    });
+    if (rawTokenToSend) {
+      try {
+        await emailAdapter.send({
+          to: recipientEmail,
+          subject: `${storeName} Password Recovery Code`,
+          text: `Use this single-use recovery code within 15 minutes to reset your ${storeName} password:
+
+${rawTokenToSend}
+
+If you did not request this reset, you can safely ignore this message.`
+        });
+      } catch (err) {
+        console.error("Failed to dispatch password recovery email:", err);
+      }
     }
-    const resetToken = signPasswordResetToken(cleanEmail);
     res.json({
       ok: true,
-      message: "Verification code generated. Enter a new password to complete recovery.",
-      resetToken
+      message: genericMessage
     });
   });
-  app.post("/api/auth/reset", (req, res) => {
-    const db = getDb();
+  app.post("/api/auth/reset", resetLimiter, async (req, res) => {
     const { email, resetToken, newPassword } = req.body;
     if (!email?.trim() || !resetToken?.trim() || !newPassword || newPassword.length < 6) {
       res.status(400).json({ error: "Email, recovery code, and a new password (6+ chars) are required." });
       return;
     }
     const cleanEmail = email.trim().toLowerCase();
-    if (!verifyPasswordResetToken(resetToken.trim(), cleanEmail)) {
-      res.status(401).json({ error: "Invalid or expired password recovery code." });
-      return;
-    }
-    const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
-    if (!customer) {
-      res.status(404).json({ error: "Customer account not found." });
-      return;
-    }
-    customer.passwordHash = hashPassword(newPassword);
-    saveDb(db);
-    const token = signSessionToken({ sub: customer.id, role: "customer", email: customer.email });
-    res.json({
-      token,
-      customer: {
-        id: customer.id,
-        email: customer.email,
-        fullName: customer.fullName,
-        referralCode: customer.referralCode,
-        createdAt: customer.createdAt
+    try {
+      const updatedCustomer = await mutateDb((db) => {
+        const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
+        if (!customer) {
+          throw new Error("INVALID_TOKEN");
+        }
+        const nowMs = Date.now();
+        const records = (db.passwordResetTokens || []).filter(
+          (r) => r.customerId === customer.id && r.email === cleanEmail && !r.consumedAt && new Date(r.expiresAt).getTime() > nowMs
+        );
+        const matchedRecord = records.find(
+          (r) => verifyPasswordResetHash(resetToken.trim(), r.tokenHash)
+        );
+        if (!matchedRecord) {
+          throw new Error("INVALID_TOKEN");
+        }
+        matchedRecord.consumedAt = (/* @__PURE__ */ new Date()).toISOString();
+        customer.passwordHash = hashPassword(newPassword);
+        return customer;
+      });
+      const token = signSessionToken({
+        sub: updatedCustomer.id,
+        role: "customer",
+        email: updatedCustomer.email
+      });
+      res.json({
+        token,
+        customer: {
+          id: updatedCustomer.id,
+          email: updatedCustomer.email,
+          fullName: updatedCustomer.fullName,
+          referralCode: updatedCustomer.referralCode,
+          createdAt: updatedCustomer.createdAt
+        }
+      });
+    } catch (err) {
+      if (err.message === "INVALID_TOKEN") {
+        res.status(401).json({ error: "Invalid or expired password recovery code." });
+        return;
       }
-    });
+      throw err;
+    }
   });
   app.get("/api/account/me", requireCustomer, (req, res) => {
     const db = getDb();
@@ -3665,35 +5589,69 @@ function createApiApp() {
   });
   app.get("/api/admin/auth/status", (_req, res) => {
     const db = getDb();
-    const usesEnvPasscode = Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0);
-    const needsClaim = !usesEnvPasscode && !db.adminCredentialHash;
-    res.json({ needsClaim, usesEnvPasscode });
+    const usesEnvPasscode = Boolean(env.adminPasscode);
+    const hasPersistedAdmin = Boolean(db.adminCredentialHash);
+    const requiresSetupToken = Boolean(env.isProduction || env.adminSetupToken);
+    const claimLocked = Boolean(
+      env.isProduction && !usesEnvPasscode && !hasPersistedAdmin && !env.adminSetupToken
+    );
+    const needsClaim = !usesEnvPasscode && !hasPersistedAdmin && !db.adminSetupConsumed && !claimLocked;
+    res.json({
+      needsClaim,
+      usesEnvPasscode,
+      requiresSetupToken,
+      claimLocked,
+      demoAvailable: true
+    });
   });
-  app.post("/api/admin/auth/claim", (req, res) => {
-    const db = getDb();
-    const usesEnvPasscode = Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0);
-    if (usesEnvPasscode || db.adminCredentialHash) {
-      res.status(403).json({ error: "Admin access is already configured." });
-      return;
-    }
-    const { passcode } = req.body;
+  app.post("/api/admin/auth/claim", adminAuthLimiter, async (req, res) => {
+    const { passcode, setupToken } = req.body;
     if (!passcode || passcode.length < 8) {
       res.status(400).json({ error: "Choose an admin password of at least 8 characters." });
       return;
     }
-    db.adminCredentialHash = hashPassword(passcode);
-    saveDb(db);
-    const token = signSessionToken({ sub: "admin-owner", role: "admin", email: "admin@spacebuilds" });
-    res.status(201).json({ token });
+    if (env.adminPasscode) {
+      res.status(403).json({ error: "Admin access is managed via ADMIN_PASSCODE." });
+      return;
+    }
+    if (env.isProduction && !env.adminSetupToken) {
+      res.status(403).json({
+        error: "First-run browser claiming is disabled in production without ADMIN_SETUP_TOKEN or ADMIN_PASSCODE."
+      });
+      return;
+    }
+    if (env.adminSetupToken) {
+      if (!setupToken || !timingSafeStringMatch(setupToken.trim(), env.adminSetupToken)) {
+        res.status(403).json({ error: "Valid ADMIN_SETUP_TOKEN is required to claim owner access." });
+        return;
+      }
+    }
+    try {
+      await mutateDb((db) => {
+        if (db.adminCredentialHash || db.adminSetupConsumed) {
+          throw new Error("ALREADY_CLAIMED");
+        }
+        db.adminCredentialHash = hashPassword(passcode);
+        db.adminSetupConsumed = true;
+      });
+      const token = signSessionToken({ sub: "admin-owner", role: "admin", email: "admin@spacebuilds" });
+      res.status(201).json({ token });
+    } catch (err) {
+      if (err.message === "ALREADY_CLAIMED") {
+        res.status(403).json({ error: "Admin access is already configured." });
+        return;
+      }
+      throw err;
+    }
   });
-  app.post("/api/admin/auth/login", (req, res) => {
+  app.post("/api/admin/auth/login", adminAuthLimiter, (req, res) => {
     const db = getDb();
     const { passcode } = req.body;
     if (!passcode) {
       res.status(400).json({ error: "Admin passcode is required." });
       return;
     }
-    const envPasscode = process.env.ADMIN_PASSCODE?.trim();
+    const envPasscode = env.adminPasscode;
     let authorized = false;
     if (envPasscode) {
       authorized = timingSafeStringMatch(passcode, envPasscode);
@@ -3706,6 +5664,48 @@ function createApiApp() {
     }
     const token = signSessionToken({ sub: "admin-owner", role: "admin", email: "admin@spacebuilds" });
     res.json({ token });
+  });
+  app.get("/api/admin/demo/overview", (_req, res) => {
+    if (!storeConfig.features.enableAdminDemo) {
+      res.status(403).json({ error: "Read-only admin demo mode is disabled for this storefront." });
+      return;
+    }
+    const db = getDb();
+    res.json({
+      isDemo: true,
+      storeProfile: db.storeProfile,
+      themes: db.themes,
+      brandColors: db.brandColors,
+      currencies: db.currencies,
+      socialAccounts: db.socialAccounts,
+      legalDocuments: db.legalDocuments,
+      analytics: {
+        googleSearchConsoleMeta: "",
+        bingSearchConsoleMeta: "",
+        ga4MeasurementId: db.analytics.ga4MeasurementId ? "G-DEMOXXXX" : "",
+        metaPixelId: "",
+        tiktokPixelId: "",
+        googleAdsId: ""
+      },
+      referralRules: db.referralRules,
+      referralLedger: db.referralLedger.map((entry, idx) => ({
+        ...entry,
+        referrerCustomerId: `demo-partner-${idx + 1}`,
+        referralCode: "DEMO-REF"
+      })),
+      adminGuide: db.adminGuide,
+      storefrontFaqs: (db.storefrontFaqs || []).slice().sort((a, b) => a.displayOrder - b.displayOrder),
+      products: db.products,
+      builds: db.builds,
+      orders: db.orders.map((o, idx) => ({
+        ...o,
+        customerId: void 0,
+        customerName: `Demo Buyer #${idx + 1}`,
+        customerEmail: `buyer${idx + 1}@example.com`,
+        shippingAddress: `${db.storeProfile.city || "Austin"}, ${db.storeProfile.country || "USA"} (Sample Address)`
+      })),
+      promotions: db.promotions
+    });
   });
   app.get("/api/admin/overview", requireAdmin, (_req, res) => {
     const db = getDb();
@@ -3838,7 +5838,7 @@ function createApiApp() {
     const cleanPath = sanitizeFaqRelatedPath(body.relatedLinkPath);
     const cleanLabel = cleanPath ? (body.relatedLinkLabel || "").trim() || void 0 : void 0;
     const item = {
-      id: `faq-${crypto2.randomBytes(4).toString("hex")}`,
+      id: `faq-${crypto4.randomBytes(4).toString("hex")}`,
       topic,
       topicLabel: (body.topicLabel || "").trim() || getTopicLabelForFaqTopic(topic),
       question: question.slice(0, 240),
@@ -4172,20 +6172,51 @@ function createApiApp() {
   app.use("/api/{*splat}", (_req, res) => {
     res.status(404).json({ error: "API endpoint not found." });
   });
+  if (options.enableSsrHtml) {
+    const templateCandidates = [
+      options.htmlTemplatePath,
+      path4.resolve(process.cwd(), "api/ssr-template.html"),
+      path4.resolve(process.cwd(), "dist/index.html"),
+      path4.resolve(process.cwd(), "index.html")
+    ].filter((p) => Boolean(p));
+    app.get("/{*splat}", (req, res, next) => {
+      if (req.path.startsWith("/api/") || req.path.startsWith("/assets/")) {
+        next();
+        return;
+      }
+      const templatePath = templateCandidates.find((p) => fs4.existsSync(p));
+      if (!templatePath) {
+        res.status(404).send("Storefront HTML template not found.");
+        return;
+      }
+      const template = fs4.readFileSync(templatePath, "utf-8");
+      const html = applySsrHeadToHtml(template, req, getDb());
+      res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).end(html);
+    });
+  }
   return app;
 }
 
 // server/vercel-entry.ts
 var cachedApp = null;
-function getApp() {
-  if (!cachedApp) {
-    cachedApp = createApiApp();
+var initPromise = null;
+async function getInitializedApp() {
+  if (cachedApp) return cachedApp;
+  if (!initPromise) {
+    initPromise = (async () => {
+      await initStoreRepository();
+      cachedApp = createApiApp({ enableSsrHtml: true });
+      return cachedApp;
+    })().catch((err) => {
+      initPromise = null;
+      throw err;
+    });
   }
-  return cachedApp;
+  return initPromise;
 }
-function handler(req, res) {
+async function handler(req, res) {
   try {
-    const app = getApp();
+    const app = await getInitializedApp();
     app(req, res);
   } catch (err) {
     console.error("Vercel API handler error:", err);
@@ -4194,8 +6225,7 @@ function handler(req, res) {
       res.setHeader("Content-Type", "application/json; charset=utf-8");
       res.end(
         JSON.stringify({
-          error: "Storefront API initialization failed.",
-          detail: err instanceof Error ? err.message : String(err)
+          error: "Storefront API initialization failed."
         })
       );
     }

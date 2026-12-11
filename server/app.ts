@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import type {
   CartQuoteRequest,
@@ -19,16 +21,22 @@ import {
   sanitizeFaqRelatedPath,
   sortActiveStorefrontFaqs,
 } from '../src/lib/storefrontFaqs';
+import { storeConfig } from '../src/config/store.config';
+import { createEmailAdapter, type EmailAdapter } from './adapters/email';
+import { validateEnvConfig } from './env';
+import { applySecurityAndCorsMiddleware, createRateLimiter, getClientIp } from './httpSecurity';
+import { createPaymentAdapter, type PaymentAdapter } from './payments';
 import { calculateCartQuote, getAllowedSwapProductsForSlot, validateStrictCategorySwap } from './pricing';
 import {
   buildValidatedColorScheme,
+  generatePasswordResetToken,
   hashPassword,
+  hashPasswordResetToken,
   sanitizeExternalUrl,
-  signPasswordResetToken,
   signSessionToken,
   validateBrandColorInputs,
   verifyPassword,
-  verifyPasswordResetToken,
+  verifyPasswordResetHash,
   verifySessionToken,
   type SessionTokenPayload,
 } from './security';
@@ -38,17 +46,27 @@ import {
   computeMonthlyBuildCounts,
   formatAuthorDisplayName,
 } from './community';
-import { buildRobotsTxt, buildSitemapXml } from './seo';
+import { applySsrHeadToHtml, buildRobotsTxt, buildSitemapXml } from './seo';
 import {
   activateTheme,
   getActiveTheme,
   getCategorySummaries,
   getDb,
+  mutateDb,
+  nextOrderNumber,
   saveDb,
 } from './store';
 
 interface AuthenticatedRequest extends Request {
   auth?: SessionTokenPayload;
+  rawBody?: Buffer;
+}
+
+export interface CreateApiAppOptions {
+  emailAdapter?: EmailAdapter;
+  paymentAdapter?: PaymentAdapter;
+  enableSsrHtml?: boolean;
+  htmlTemplatePath?: string;
 }
 
 function extractBearerToken(req: Request): string | undefined {
@@ -84,8 +102,21 @@ function timingSafeStringMatch(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-export function createApiApp(): express.Express {
+function resolveRequestBaseUrl(req: Request, configuredAppUrl: string): string {
+  if (configuredAppUrl) return configuredAppUrl;
+  const proto = (req.headers['x-forwarded-proto'] as string)?.split(',')[0] || req.protocol || 'http';
+  const host = (req.headers['x-forwarded-host'] as string)?.split(',')[0] || req.get('host') || 'localhost:3000';
+  return `${proto}://${host}`;
+}
+
+export function createApiApp(options: CreateApiAppOptions = {}): express.Express {
+  const env = validateEnvConfig();
+  const emailAdapter = options.emailAdapter || createEmailAdapter(env);
+  const paymentAdapter = options.paymentAdapter || createPaymentAdapter(env);
   const app = express();
+
+  app.set('trust proxy', 1);
+  app.use(applySecurityAndCorsMiddleware(env));
 
   // Compatibility guard for serverless platforms (like Vercel) that may pre-parse req.body
   app.use((req, _res, next) => {
@@ -94,10 +125,47 @@ export function createApiApp(): express.Express {
     }
     next();
   });
-  app.use(express.json({ limit: '1mb' }));
+  app.use(
+    express.json({
+      limit: '1mb',
+      verify: (req, _res, buf) => {
+        (req as AuthenticatedRequest).rawBody = buf;
+      },
+    })
+  );
 
-  // Initialize DB early
-  getDb();
+  // Initialize DB snapshot when local-json/memory adapter is active
+  if (env.storageAdapter !== 'postgres') {
+    getDb();
+  }
+
+  const authLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    maxRequests: 25,
+    message: 'Too many authentication attempts. Please wait 15 minutes and try again.',
+  });
+
+  const resetLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    maxRequests: 6,
+    keyGenerator: (req) => {
+      const email = String((req.body as { email?: string })?.email || '').trim().toLowerCase();
+      return `${getClientIp(req)}:${email}`;
+    },
+    message: 'Too many password recovery requests. Please wait before trying again.',
+  });
+
+  const adminAuthLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    maxRequests: 12,
+    message: 'Too many admin sign-in attempts. Please wait 15 minutes and try again.',
+  });
+
+  const checkoutLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    maxRequests: 25,
+    message: 'Too many checkout requests. Please try again shortly.',
+  });
 
   // Dynamic SEO crawl routes
   app.get('/sitemap.xml', (req, res) => {
@@ -139,6 +207,12 @@ export function createApiApp(): express.Express {
         isFinalized: l.isFinalized,
       })),
       storefrontFaqs: sortActiveStorefrontFaqs(db.storefrontFaqs || []),
+      paymentCapabilities: {
+        provider: paymentAdapter.providerId,
+        mode: paymentAdapter.mode,
+        displayName: paymentAdapter.displayName,
+        supportsRetry: paymentAdapter.supportsRetry,
+      },
     });
   });
 
@@ -239,6 +313,12 @@ export function createApiApp(): express.Express {
     if (typeof maxPriceUsd === 'number' && !Number.isNaN(maxPriceUsd) && maxPriceUsd > 0) {
       items = items.filter((p) => (p.salePriceUsd ?? p.priceUsd) <= maxPriceUsd);
     }
+    const sortMode = String(req.query.sort || 'featured').trim().toLowerCase();
+    const rawLimit = Number(req.query.limit);
+    const rawPage = Number(req.query.page);
+    const limit =
+      Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(100, Math.floor(rawLimit)) : 0;
+
     if (search) {
       items = items.filter(
         (p) =>
@@ -251,8 +331,36 @@ export function createApiApp(): express.Express {
       );
     }
 
+    if (sortMode === 'price-asc') {
+      items = items
+        .slice()
+        .sort((a, b) => (a.salePriceUsd ?? a.priceUsd) - (b.salePriceUsd ?? b.priceUsd));
+    } else if (sortMode === 'price-desc') {
+      items = items
+        .slice()
+        .sort((a, b) => (b.salePriceUsd ?? b.priceUsd) - (a.salePriceUsd ?? a.priceUsd));
+    } else if (sortMode === 'stock-desc') {
+      items = items.slice().sort((a, b) => b.stockQty - a.stockQty);
+    }
+
+    const totalCount = items.length;
+    const effectiveLimit = limit > 0 ? limit : Math.max(1, totalCount);
+    const totalPages = Math.max(1, Math.ceil(totalCount / effectiveLimit));
+    const page =
+      Number.isFinite(rawPage) && rawPage >= 1
+        ? Math.min(totalPages, Math.floor(rawPage))
+        : 1;
+    const pagedItems =
+      limit > 0
+        ? items.slice((page - 1) * limit, page * limit)
+        : items;
+
     res.json({
-      products: items,
+      products: pagedItems,
+      totalCount,
+      page,
+      totalPages,
+      limit: limit > 0 ? limit : totalCount,
       categories: getCategorySummaries(db),
       brands,
       specFacets,
@@ -413,8 +521,7 @@ export function createApiApp(): express.Express {
     res.json({ savedBuild: found });
   });
 
-  app.post('/api/orders/checkout', (req: AuthenticatedRequest, res) => {
-    const db = getDb();
+  app.post('/api/orders/checkout', checkoutLimiter, async (req: AuthenticatedRequest, res) => {
     const auth = verifySessionToken(extractBearerToken(req));
     const body = req.body as {
       customerEmail: string;
@@ -429,111 +536,369 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    const quote = calculateCartQuote(db, body.quoteInput);
-    const totalLinesCount =
-      quote.standaloneLines.length +
-      quote.buildResults.reduce((sum, b) => sum + b.lines.length, 0);
+    let createdOrder: Order | null = null;
+    let computedQuote: ReturnType<typeof calculateCartQuote> | null = null;
 
-    if (totalLinesCount === 0) {
-      res.status(400).json({ error: 'Your cart is empty.' });
+    try {
+      await mutateDb((db) => {
+        const quote = calculateCartQuote(db, body.quoteInput);
+        const totalLinesCount =
+          quote.standaloneLines.length +
+          quote.buildResults.reduce((sum, b) => sum + b.lines.length, 0);
+
+        if (totalLinesCount === 0) {
+          throw new Error('EMPTY_CART');
+        }
+
+        const itemsSummary: Order['itemsSummary'] = [
+          ...quote.standaloneLines.map((l) => ({
+            sku: l.sku,
+            name: l.name,
+            qty: l.qty,
+            unitDisplay: l.unitDisplay,
+          })),
+          ...quote.buildResults.flatMap((b) =>
+            b.lines.map((l) => ({
+              sku: l.sku,
+              name: l.name,
+              qty: l.qty,
+              buildName: b.customName || b.buildName,
+              unitDisplay: l.unitDisplay,
+            }))
+          ),
+        ];
+
+        const orderNumber = nextOrderNumber(db);
+        const nowIso = new Date().toISOString();
+
+        const cleanReferralCode = (body.referralCodeUsed || '').trim().toUpperCase();
+        let attributedReferrerId: string | undefined;
+        if (cleanReferralCode && db.referralRules.isEnabled) {
+          const referrer = db.customers.find(
+            (c) => c.referralCode.toUpperCase() === cleanReferralCode
+          );
+          if (
+            referrer &&
+            referrer.email.toLowerCase() !== body.customerEmail.trim().toLowerCase() &&
+            referrer.id !== auth?.sub
+          ) {
+            attributedReferrerId = referrer.id;
+          }
+        }
+
+        const isDemoMode = paymentAdapter.mode === 'demo_manual';
+        const order: Order = {
+          orderNumber,
+          customerId: auth?.role === 'customer' ? auth.sub : undefined,
+          customerEmail: body.customerEmail.trim(),
+          customerName: body.customerName.trim(),
+          shippingAddress: body.shippingAddress.trim(),
+          currencyCode: quote.currency.code,
+          subtotalDisplay: quote.subtotalDisplay,
+          storefrontSaleSavingsDisplay: quote.storefrontSaleSavingsDisplay,
+          buildTierDiscountDisplay: quote.buildTierDiscountDisplay,
+          promoDiscountDisplay: quote.promoDiscountDisplay,
+          grandTotalDisplay: quote.grandTotalDisplay,
+          status: 'Pending Payment',
+          paymentStatus: isDemoMode ? 'manual_demo' : 'pending_payment',
+          paymentProvider: paymentAdapter.providerId,
+          referralCodeUsed: attributedReferrerId ? cleanReferralCode : undefined,
+          buildSlugs: Array.from(new Set(quote.buildResults.map((b) => b.buildSlug))),
+          itemsSummary,
+          trackingEvents: [
+            {
+              statusLabel: isDemoMode ? 'Order Recorded (Manual / Demo)' : 'Awaiting Payment',
+              location: `${db.storeProfile.city} Hub`,
+              note: isDemoMode
+                ? 'Order recorded in Manual / Demo mode. No online payment was processed.'
+                : 'Checkout session initiated — awaiting verified payment webhook confirmation.',
+              timestamp: nowIso,
+            },
+          ],
+          createdAt: nowIso,
+        };
+
+        db.orders.unshift(order);
+
+        if (attributedReferrerId) {
+          const rate = quote.currency.exchangeRateFromUsd || 1;
+          const orderUsd = Math.round((quote.grandTotalDisplay / rate) * 100) / 100;
+          const eligible =
+            db.referralRules.eligibleScope !== 'custom_builds_only' || quote.buildResults.length > 0;
+          if (eligible) {
+            let commissionUsd = 0;
+            if (db.referralRules.commissionModel === 'flat') {
+              commissionUsd = db.referralRules.flatBonusUsd;
+            } else if (db.referralRules.commissionModel === 'tiered_order_value') {
+              const multiplier = orderUsd >= 2000 ? 1.5 : 1;
+              commissionUsd =
+                Math.round(
+                  orderUsd * ((db.referralRules.baseRatePercent * multiplier) / 100) * 100
+                ) / 100;
+            } else {
+              commissionUsd =
+                Math.round(orderUsd * (db.referralRules.baseRatePercent / 100) * 100) / 100;
+            }
+
+            db.referralLedger.unshift({
+              id: `ref-${crypto.randomBytes(4).toString('hex')}`,
+              referrerCustomerId: attributedReferrerId,
+              orderNumber,
+              orderTotalUsd: orderUsd,
+              commissionUsd,
+              status: 'pending_hold',
+              createdAt: nowIso,
+            });
+          }
+        }
+
+        createdOrder = order;
+        computedQuote = quote;
+      });
+    } catch (err) {
+      if ((err as Error).message === 'EMPTY_CART') {
+        res.status(400).json({ error: 'Your cart is empty.' });
+        return;
+      }
+      throw err;
+    }
+
+    const order = createdOrder!;
+    const quote = computedQuote!;
+    const baseUrl = resolveRequestBaseUrl(req, env.appUrl);
+
+    try {
+      const payment = await paymentAdapter.createCheckout({
+        order,
+        currency: quote.currency.code,
+        amountDisplay: quote.grandTotalDisplay,
+        successUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}&payment=submitted`,
+        cancelUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}&payment=cancelled`,
+      });
+
+      await mutateDb((db) => {
+        const target = db.orders.find((o) => o.orderNumber === order.orderNumber);
+        if (target) {
+          target.paymentSessionId = payment.sessionId;
+          target.paymentStatus = payment.paymentStatus;
+          createdOrder = target;
+        }
+      });
+
+      res.status(201).json({ order: createdOrder, quote, payment });
+    } catch (err) {
+      await mutateDb((db) => {
+        const target = db.orders.find((o) => o.orderNumber === order.orderNumber);
+        if (target) {
+          target.paymentStatus = 'failed';
+          target.trackingEvents.push({
+            statusLabel: 'Payment Initialization Failed',
+            location: `${db.storeProfile.city} Hub`,
+            note: (err as Error).message,
+            timestamp: new Date().toISOString(),
+          });
+        }
+      });
+      res.status(502).json({
+        error: (err as Error).message || 'Unable to initialize payment session.',
+        orderNumber: order.orderNumber,
+      });
+    }
+  });
+
+  app.post('/api/orders/:orderNumber/retry-payment', checkoutLimiter, async (req: AuthenticatedRequest, res) => {
+    if (!paymentAdapter.supportsRetry || paymentAdapter.mode === 'demo_manual') {
+      res.status(400).json({ error: 'Online payment retry is not active in Manual / Demo mode.' });
       return;
     }
 
-    const itemsSummary: Order['itemsSummary'] = [
-      ...quote.standaloneLines.map((l) => ({
-        sku: l.sku,
-        name: l.name,
-        qty: l.qty,
-        unitDisplay: l.unitDisplay,
-      })),
-      ...quote.buildResults.flatMap((b) =>
-        b.lines.map((l) => ({
-          sku: l.sku,
-          name: l.name,
-          qty: l.qty,
-          buildName: b.customName || b.buildName,
-          unitDisplay: l.unitDisplay,
-        }))
-      ),
-    ];
-
-    const orderNumber = `SB-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-    const nowIso = new Date().toISOString();
-
-    const cleanReferralCode = (body.referralCodeUsed || '').trim().toUpperCase();
-    let attributedReferrerId: string | undefined;
-    if (cleanReferralCode && db.referralRules.isEnabled) {
-      const referrer = db.customers.find((c) => c.referralCode.toUpperCase() === cleanReferralCode);
-      // Self-referral check
-      if (
-        referrer &&
-        referrer.email.toLowerCase() !== body.customerEmail.trim().toLowerCase() &&
-        referrer.id !== auth?.sub
-      ) {
-        attributedReferrerId = referrer.id;
-      }
+    const auth = verifySessionToken(extractBearerToken(req));
+    const email = String((req.body as { email?: string })?.email || '').trim().toLowerCase();
+    const db = getDb();
+    const targetOrderNumber = String(req.params.orderNumber || '').trim().toLowerCase();
+    const order = db.orders.find(
+      (o) => o.orderNumber.toLowerCase() === targetOrderNumber
+    );
+    if (!order) {
+      res.status(404).json({ error: 'Order not found.' });
+      return;
+    }
+    const ownsOrder =
+      (auth?.role === 'customer' &&
+        (order.customerId === auth.sub || order.customerEmail.toLowerCase() === auth.email.toLowerCase())) ||
+      (email && order.customerEmail.toLowerCase() === email);
+    if (!ownsOrder) {
+      res.status(403).json({ error: 'Order verification required to retry payment.' });
+      return;
+    }
+    if (order.paymentStatus === 'paid' || order.status === 'Confirmed') {
+      res.status(409).json({ error: 'This order has already been paid.' });
+      return;
     }
 
-    const order: Order = {
-      orderNumber,
-      customerId: auth?.role === 'customer' ? auth.sub : undefined,
-      customerEmail: body.customerEmail.trim(),
-      customerName: body.customerName.trim(),
-      shippingAddress: body.shippingAddress.trim(),
-      currencyCode: quote.currency.code,
-      subtotalDisplay: quote.subtotalDisplay,
-      storefrontSaleSavingsDisplay: quote.storefrontSaleSavingsDisplay,
-      buildTierDiscountDisplay: quote.buildTierDiscountDisplay,
-      promoDiscountDisplay: quote.promoDiscountDisplay,
-      grandTotalDisplay: quote.grandTotalDisplay,
-      status: 'Confirmed',
-      referralCodeUsed: attributedReferrerId ? cleanReferralCode : undefined,
-      buildSlugs: Array.from(new Set(quote.buildResults.map((b) => b.buildSlug))),
-      itemsSummary,
-      trackingEvents: [
-        {
-          statusLabel: 'Order Confirmed',
-          location: `${db.storeProfile.city} Hub`,
-          note: 'Order received and queued for fulfillment',
-          timestamp: nowIso,
-        },
-      ],
-      createdAt: nowIso,
-    };
+    const baseUrl = resolveRequestBaseUrl(req, env.appUrl);
+    const payment = await paymentAdapter.createCheckout({
+      order,
+      currency: order.currencyCode,
+      amountDisplay: order.grandTotalDisplay,
+      successUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}&payment=submitted`,
+      cancelUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}&payment=cancelled`,
+    });
 
-    db.orders.unshift(order);
-
-    // Open-book referral commission calculation
-    if (attributedReferrerId) {
-      const rate = quote.currency.exchangeRateFromUsd || 1;
-      const orderUsd = Math.round((quote.grandTotalDisplay / rate) * 100) / 100;
-      const eligible =
-        db.referralRules.eligibleScope !== 'custom_builds_only' || quote.buildResults.length > 0;
-      if (eligible) {
-        let commissionUsd = 0;
-        if (db.referralRules.commissionModel === 'flat') {
-          commissionUsd = db.referralRules.flatBonusUsd;
-        } else if (db.referralRules.commissionModel === 'tiered_order_value') {
-          const multiplier = orderUsd >= 2000 ? 1.5 : 1;
-          commissionUsd = Math.round(orderUsd * ((db.referralRules.baseRatePercent * multiplier) / 100) * 100) / 100;
-        } else {
-          commissionUsd = Math.round(orderUsd * (db.referralRules.baseRatePercent / 100) * 100) / 100;
-        }
-
-        db.referralLedger.unshift({
-          id: `ref-${crypto.randomBytes(4).toString('hex')}`,
-          referrerCustomerId: attributedReferrerId,
-          orderNumber,
-          orderTotalUsd: orderUsd,
-          commissionUsd,
-          status: 'pending_hold',
-          createdAt: nowIso,
+    await mutateDb((draftDb) => {
+      const target = draftDb.orders.find((o) => o.orderNumber === order.orderNumber);
+      if (target) {
+        target.status = 'Pending Payment';
+        target.paymentStatus = 'pending_payment';
+        target.paymentSessionId = payment.sessionId;
+        target.trackingEvents.push({
+          statusLabel: 'Payment Retry Initiated',
+          location: `${draftDb.storeProfile.city} Hub`,
+          note: 'A new payment checkout session was generated.',
+          timestamp: new Date().toISOString(),
         });
       }
+    });
+
+    res.json({ payment });
+  });
+
+  app.post('/api/orders/:orderNumber/cancel', async (req: AuthenticatedRequest, res) => {
+    const auth = verifySessionToken(extractBearerToken(req));
+    const email = String((req.body as { email?: string })?.email || '').trim().toLowerCase();
+
+    let updatedOrder: Order | null = null;
+    try {
+      await mutateDb((db) => {
+        const targetOrderNumber = String(req.params.orderNumber || '').trim().toLowerCase();
+        const order = db.orders.find(
+          (o) => o.orderNumber.toLowerCase() === targetOrderNumber
+        );
+        if (!order) throw new Error('NOT_FOUND');
+
+        const ownsOrder =
+          (auth?.role === 'customer' &&
+            (order.customerId === auth.sub || order.customerEmail.toLowerCase() === auth.email.toLowerCase())) ||
+          (email && order.customerEmail.toLowerCase() === email);
+        if (!ownsOrder) throw new Error('FORBIDDEN');
+        if (order.paymentStatus === 'paid' || order.status === 'Shipped' || order.status === 'Delivered') {
+          throw new Error('CANNOT_CANCEL');
+        }
+
+        order.status = 'Cancelled';
+        order.paymentStatus = 'cancelled';
+        order.trackingEvents.push({
+          statusLabel: 'Order Cancelled',
+          location: `${db.storeProfile.city} Hub`,
+          note: 'Order cancelled prior to payment settlement.',
+          timestamp: new Date().toISOString(),
+        });
+
+        for (const entry of db.referralLedger) {
+          if (entry.orderNumber === order.orderNumber && entry.status === 'pending_hold') {
+            entry.status = 'voided';
+          }
+        }
+        updatedOrder = order;
+      });
+      res.json({ order: updatedOrder });
+    } catch (err) {
+      const code = (err as Error).message;
+      if (code === 'NOT_FOUND') {
+        res.status(404).json({ error: 'Order not found.' });
+        return;
+      }
+      if (code === 'FORBIDDEN') {
+        res.status(403).json({ error: 'Order verification required to cancel.' });
+        return;
+      }
+      if (code === 'CANNOT_CANCEL') {
+        res.status(409).json({ error: 'Paid or fulfilled orders cannot be cancelled online.' });
+        return;
+      }
+      throw err;
+    }
+  });
+
+  app.post('/api/payments/webhook/:provider', async (req: AuthenticatedRequest, res) => {
+    const providerParam = String(req.params.provider || '').trim().toLowerCase();
+    if (providerParam !== paymentAdapter.providerId) {
+      res.status(400).json({ error: `Unsupported or inactive payment provider "${providerParam}".` });
+      return;
     }
 
-    saveDb(db);
-    res.status(201).json({ order, quote });
+    const rawBody =
+      req.rawBody ||
+      Buffer.from(typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {}), 'utf8');
+
+    let event;
+    try {
+      event = await paymentAdapter.verifyWebhook(
+        rawBody,
+        req.headers as Record<string, string | string[] | undefined>
+      );
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message || 'Invalid webhook signature.' });
+      return;
+    }
+
+    const outcome = await mutateDb((db) => {
+      if (!Array.isArray(db.processedWebhookEvents)) {
+        db.processedWebhookEvents = [];
+      }
+      if (db.processedWebhookEvents.some((e) => e.eventId === event.eventId)) {
+        return { duplicate: true, orderNumber: event.orderNumber };
+      }
+
+      db.processedWebhookEvents.push({
+        eventId: event.eventId,
+        provider: event.provider,
+        eventType: event.type,
+        orderNumber: event.orderNumber,
+        processedAt: new Date().toISOString(),
+      });
+      if (db.processedWebhookEvents.length > 500) {
+        db.processedWebhookEvents = db.processedWebhookEvents.slice(-500);
+      }
+
+      const order = db.orders.find(
+        (o) =>
+          (event.orderNumber && o.orderNumber.toLowerCase() === event.orderNumber.toLowerCase()) ||
+          (event.sessionId && o.paymentSessionId === event.sessionId)
+      );
+
+      if (order) {
+        const nowIso = new Date().toISOString();
+        if (event.type === 'payment_succeeded') {
+          order.paymentStatus = 'paid';
+          order.status = 'Confirmed';
+          order.paymentReference = event.paymentReference;
+          order.trackingEvents.push({
+            statusLabel: 'Payment Confirmed',
+            location: `${db.storeProfile.city} Hub`,
+            note: 'Payment verified via payment provider webhook. Order queued for fulfillment.',
+            timestamp: nowIso,
+          });
+        } else if (event.type === 'payment_failed' || event.type === 'payment_expired') {
+          order.paymentStatus = event.type === 'payment_expired' ? 'cancelled' : 'failed';
+          order.trackingEvents.push({
+            statusLabel: event.type === 'payment_expired' ? 'Checkout Session Expired' : 'Payment Failed',
+            location: `${db.storeProfile.city} Hub`,
+            note: event.reason || 'Payment did not complete.',
+            timestamp: nowIso,
+          });
+          for (const ref of db.referralLedger) {
+            if (ref.orderNumber === order.orderNumber && ref.status === 'pending_hold') {
+              ref.status = 'voided';
+            }
+          }
+        }
+      }
+
+      return { duplicate: false, orderNumber: order?.orderNumber };
+    });
+
+    res.json({ received: true, ...outcome });
   });
 
   app.get('/api/orders/track/:orderNumber', (req, res) => {
@@ -566,8 +931,7 @@ export function createApiApp(): express.Express {
   // ---------------------------------------------------------------------------
   // Customer Auth & Account APIs
   // ---------------------------------------------------------------------------
-  app.post('/api/auth/register', (req, res) => {
-    const db = getDb();
+  app.post('/api/auth/register', authLimiter, async (req, res) => {
     const { email, password, fullName, referralCode } = req.body as {
       email?: string;
       password?: string;
@@ -579,40 +943,52 @@ export function createApiApp(): express.Express {
       return;
     }
     const cleanEmail = email.trim().toLowerCase();
-    if (db.customers.some((c) => c.email.toLowerCase() === cleanEmail)) {
-      res.status(409).json({ error: 'An account with this email already exists.' });
-      return;
+
+    try {
+      const created = await mutateDb((db) => {
+        if (db.customers.some((c) => c.email.toLowerCase() === cleanEmail)) {
+          throw new Error('EMAIL_EXISTS');
+        }
+        const referrer = referralCode
+          ? db.customers.find(
+              (c) => c.referralCode.toUpperCase() === referralCode.trim().toUpperCase()
+            )
+          : undefined;
+
+        const newCustomer = {
+          id: `cust-${crypto.randomBytes(5).toString('hex')}`,
+          email: cleanEmail,
+          passwordHash: hashPassword(password),
+          fullName: fullName.trim(),
+          referralCode: `${fullName.trim().split(' ')[0].toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'SPACE'}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+          referredByCustomerId: referrer?.id,
+          createdAt: new Date().toISOString(),
+        };
+        db.customers.push(newCustomer);
+        return newCustomer;
+      });
+
+      const token = signSessionToken({ sub: created.id, role: 'customer', email: created.email });
+      res.status(201).json({
+        token,
+        customer: {
+          id: created.id,
+          email: created.email,
+          fullName: created.fullName,
+          referralCode: created.referralCode,
+          createdAt: created.createdAt,
+        },
+      });
+    } catch (err) {
+      if ((err as Error).message === 'EMAIL_EXISTS') {
+        res.status(409).json({ error: 'An account with this email already exists.' });
+        return;
+      }
+      throw err;
     }
-    const referrer = referralCode
-      ? db.customers.find((c) => c.referralCode.toUpperCase() === referralCode.trim().toUpperCase())
-      : undefined;
-
-    const newCustomer = {
-      id: `cust-${crypto.randomBytes(5).toString('hex')}`,
-      email: cleanEmail,
-      passwordHash: hashPassword(password),
-      fullName: fullName.trim(),
-      referralCode: `${fullName.trim().split(' ')[0].toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'SPACE'}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
-      referredByCustomerId: referrer?.id,
-      createdAt: new Date().toISOString(),
-    };
-    db.customers.push(newCustomer);
-    saveDb(db);
-
-    const token = signSessionToken({ sub: newCustomer.id, role: 'customer', email: newCustomer.email });
-    res.status(201).json({
-      token,
-      customer: {
-        id: newCustomer.id,
-        email: newCustomer.email,
-        fullName: newCustomer.fullName,
-        referralCode: newCustomer.referralCode,
-        createdAt: newCustomer.createdAt,
-      },
-    });
   });
 
-  app.post('/api/auth/login', (req, res) => {
+  app.post('/api/auth/login', authLimiter, (req, res) => {
     const db = getDb();
     const { email, password } = req.body as { email?: string; password?: string };
     if (!email || !password) {
@@ -638,29 +1014,78 @@ export function createApiApp(): express.Express {
     });
   });
 
-  app.post('/api/auth/forgot', (req, res) => {
-    const db = getDb();
+  app.post('/api/auth/forgot', resetLimiter, async (req, res) => {
     const { email } = req.body as { email?: string };
     if (!email?.trim()) {
       res.status(400).json({ error: 'Account email is required.' });
       return;
     }
     const cleanEmail = email.trim().toLowerCase();
-    const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
-    if (!customer) {
-      res.status(404).json({ error: 'No customer account was found for that email address.' });
-      return;
+    const genericMessage =
+      'If an account matches that email address, password recovery instructions have been dispatched.';
+
+    let rawTokenToSend: string | null = null;
+    let recipientEmail = cleanEmail;
+    let storeName = 'Space Builds';
+
+    await mutateDb((db) => {
+      storeName = db.storeProfile.storeName || 'Space Builds';
+      const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
+      if (!customer) return;
+
+      const nowIso = new Date().toISOString();
+      if (!Array.isArray(db.passwordResetTokens)) {
+        db.passwordResetTokens = [];
+      }
+
+      // Invalidate any prior unconsumed tokens for this customer
+      for (const existing of db.passwordResetTokens) {
+        if (existing.customerId === customer.id && !existing.consumedAt) {
+          existing.consumedAt = nowIso;
+        }
+      }
+
+      const rawToken = generatePasswordResetToken();
+      const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+      db.passwordResetTokens.push({
+        id: `rst-${crypto.randomBytes(4).toString('hex')}`,
+        customerId: customer.id,
+        email: cleanEmail,
+        tokenHash: hashPasswordResetToken(rawToken),
+        expiresAt,
+        createdAt: nowIso,
+      });
+
+      // Prune stale tokens older than 24h
+      const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+      db.passwordResetTokens = db.passwordResetTokens.filter(
+        (t) => new Date(t.createdAt).getTime() >= cutoff
+      );
+
+      rawTokenToSend = rawToken;
+      recipientEmail = customer.email;
+    });
+
+    if (rawTokenToSend) {
+      try {
+        await emailAdapter.send({
+          to: recipientEmail,
+          subject: `${storeName} Password Recovery Code`,
+          text: `Use this single-use recovery code within 15 minutes to reset your ${storeName} password:\n\n${rawTokenToSend}\n\nIf you did not request this reset, you can safely ignore this message.`,
+        });
+      } catch (err) {
+        console.error('Failed to dispatch password recovery email:', err);
+      }
     }
-    const resetToken = signPasswordResetToken(cleanEmail);
+
+    // Never leak account existence or the reset token in the public HTTP response
     res.json({
       ok: true,
-      message: 'Verification code generated. Enter a new password to complete recovery.',
-      resetToken,
+      message: genericMessage,
     });
   });
 
-  app.post('/api/auth/reset', (req, res) => {
-    const db = getDb();
+  app.post('/api/auth/reset', resetLimiter, async (req, res) => {
     const { email, resetToken, newPassword } = req.body as {
       email?: string;
       resetToken?: string;
@@ -671,28 +1096,57 @@ export function createApiApp(): express.Express {
       return;
     }
     const cleanEmail = email.trim().toLowerCase();
-    if (!verifyPasswordResetToken(resetToken.trim(), cleanEmail)) {
-      res.status(401).json({ error: 'Invalid or expired password recovery code.' });
-      return;
+
+    try {
+      const updatedCustomer = await mutateDb((db) => {
+        const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
+        if (!customer) {
+          throw new Error('INVALID_TOKEN');
+        }
+
+        const nowMs = Date.now();
+        const records = (db.passwordResetTokens || []).filter(
+          (r) =>
+            r.customerId === customer.id &&
+            r.email === cleanEmail &&
+            !r.consumedAt &&
+            new Date(r.expiresAt).getTime() > nowMs
+        );
+
+        const matchedRecord = records.find((r) =>
+          verifyPasswordResetHash(resetToken.trim(), r.tokenHash)
+        );
+        if (!matchedRecord) {
+          throw new Error('INVALID_TOKEN');
+        }
+
+        matchedRecord.consumedAt = new Date().toISOString();
+        customer.passwordHash = hashPassword(newPassword);
+        return customer;
+      });
+
+      const token = signSessionToken({
+        sub: updatedCustomer.id,
+        role: 'customer',
+        email: updatedCustomer.email,
+      });
+      res.json({
+        token,
+        customer: {
+          id: updatedCustomer.id,
+          email: updatedCustomer.email,
+          fullName: updatedCustomer.fullName,
+          referralCode: updatedCustomer.referralCode,
+          createdAt: updatedCustomer.createdAt,
+        },
+      });
+    } catch (err) {
+      if ((err as Error).message === 'INVALID_TOKEN') {
+        res.status(401).json({ error: 'Invalid or expired password recovery code.' });
+        return;
+      }
+      throw err;
     }
-    const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
-    if (!customer) {
-      res.status(404).json({ error: 'Customer account not found.' });
-      return;
-    }
-    customer.passwordHash = hashPassword(newPassword);
-    saveDb(db);
-    const token = signSessionToken({ sub: customer.id, role: 'customer', email: customer.email });
-    res.json({
-      token,
-      customer: {
-        id: customer.id,
-        email: customer.email,
-        fullName: customer.fullName,
-        referralCode: customer.referralCode,
-        createdAt: customer.createdAt,
-      },
-    });
   });
 
   app.get('/api/account/me', requireCustomer, (req: AuthenticatedRequest, res) => {
@@ -816,41 +1270,80 @@ export function createApiApp(): express.Express {
   });
 
   // ---------------------------------------------------------------------------
-  // Admin Auth (Env Passcode OR First-Run Atomic Claim) & Admin APIs
+  // Admin Auth (Env Passcode OR Token-Gated Claim) & Admin APIs
   // ---------------------------------------------------------------------------
   app.get('/api/admin/auth/status', (_req, res) => {
     const db = getDb();
-    const usesEnvPasscode = Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0);
-    const needsClaim = !usesEnvPasscode && !db.adminCredentialHash;
-    res.json({ needsClaim, usesEnvPasscode });
+    const usesEnvPasscode = Boolean(env.adminPasscode);
+    const hasPersistedAdmin = Boolean(db.adminCredentialHash);
+    const requiresSetupToken = Boolean(env.isProduction || env.adminSetupToken);
+    const claimLocked = Boolean(
+      env.isProduction && !usesEnvPasscode && !hasPersistedAdmin && !env.adminSetupToken
+    );
+    const needsClaim = !usesEnvPasscode && !hasPersistedAdmin && !db.adminSetupConsumed && !claimLocked;
+    res.json({
+      needsClaim,
+      usesEnvPasscode,
+      requiresSetupToken,
+      claimLocked,
+      demoAvailable: true,
+    });
   });
 
-  app.post('/api/admin/auth/claim', (req, res) => {
-    const db = getDb();
-    const usesEnvPasscode = Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0);
-    if (usesEnvPasscode || db.adminCredentialHash) {
-      res.status(403).json({ error: 'Admin access is already configured.' });
-      return;
-    }
-    const { passcode } = req.body as { passcode?: string };
+  app.post('/api/admin/auth/claim', adminAuthLimiter, async (req, res) => {
+    const { passcode, setupToken } = req.body as { passcode?: string; setupToken?: string };
     if (!passcode || passcode.length < 8) {
       res.status(400).json({ error: 'Choose an admin password of at least 8 characters.' });
       return;
     }
-    db.adminCredentialHash = hashPassword(passcode);
-    saveDb(db);
-    const token = signSessionToken({ sub: 'admin-owner', role: 'admin', email: 'admin@spacebuilds' });
-    res.status(201).json({ token });
+
+    if (env.adminPasscode) {
+      res.status(403).json({ error: 'Admin access is managed via ADMIN_PASSCODE.' });
+      return;
+    }
+
+    if (env.isProduction && !env.adminSetupToken) {
+      res.status(403).json({
+        error:
+          'First-run browser claiming is disabled in production without ADMIN_SETUP_TOKEN or ADMIN_PASSCODE.',
+      });
+      return;
+    }
+
+    if (env.adminSetupToken) {
+      if (!setupToken || !timingSafeStringMatch(setupToken.trim(), env.adminSetupToken)) {
+        res.status(403).json({ error: 'Valid ADMIN_SETUP_TOKEN is required to claim owner access.' });
+        return;
+      }
+    }
+
+    try {
+      await mutateDb((db) => {
+        if (db.adminCredentialHash || db.adminSetupConsumed) {
+          throw new Error('ALREADY_CLAIMED');
+        }
+        db.adminCredentialHash = hashPassword(passcode);
+        db.adminSetupConsumed = true;
+      });
+      const token = signSessionToken({ sub: 'admin-owner', role: 'admin', email: 'admin@spacebuilds' });
+      res.status(201).json({ token });
+    } catch (err) {
+      if ((err as Error).message === 'ALREADY_CLAIMED') {
+        res.status(403).json({ error: 'Admin access is already configured.' });
+        return;
+      }
+      throw err;
+    }
   });
 
-  app.post('/api/admin/auth/login', (req, res) => {
+  app.post('/api/admin/auth/login', adminAuthLimiter, (req, res) => {
     const db = getDb();
     const { passcode } = req.body as { passcode?: string };
     if (!passcode) {
       res.status(400).json({ error: 'Admin passcode is required.' });
       return;
     }
-    const envPasscode = process.env.ADMIN_PASSCODE?.trim();
+    const envPasscode = env.adminPasscode;
     let authorized = false;
     if (envPasscode) {
       authorized = timingSafeStringMatch(passcode, envPasscode);
@@ -863,6 +1356,49 @@ export function createApiApp(): express.Express {
     }
     const token = signSessionToken({ sub: 'admin-owner', role: 'admin', email: 'admin@spacebuilds' });
     res.json({ token });
+  });
+
+  app.get('/api/admin/demo/overview', (_req, res) => {
+    if (!storeConfig.features.enableAdminDemo) {
+      res.status(403).json({ error: 'Read-only admin demo mode is disabled for this storefront.' });
+      return;
+    }
+    const db = getDb();
+    res.json({
+      isDemo: true,
+      storeProfile: db.storeProfile,
+      themes: db.themes,
+      brandColors: db.brandColors,
+      currencies: db.currencies,
+      socialAccounts: db.socialAccounts,
+      legalDocuments: db.legalDocuments,
+      analytics: {
+        googleSearchConsoleMeta: '',
+        bingSearchConsoleMeta: '',
+        ga4MeasurementId: db.analytics.ga4MeasurementId ? 'G-DEMOXXXX' : '',
+        metaPixelId: '',
+        tiktokPixelId: '',
+        googleAdsId: '',
+      },
+      referralRules: db.referralRules,
+      referralLedger: db.referralLedger.map((entry, idx) => ({
+        ...entry,
+        referrerCustomerId: `demo-partner-${idx + 1}`,
+        referralCode: 'DEMO-REF',
+      })),
+      adminGuide: db.adminGuide,
+      storefrontFaqs: (db.storefrontFaqs || []).slice().sort((a, b) => a.displayOrder - b.displayOrder),
+      products: db.products,
+      builds: db.builds,
+      orders: db.orders.map((o, idx) => ({
+        ...o,
+        customerId: undefined,
+        customerName: `Demo Buyer #${idx + 1}`,
+        customerEmail: `buyer${idx + 1}@example.com`,
+        shippingAddress: `${db.storeProfile.city || 'Austin'}, ${db.storeProfile.country || 'USA'} (Sample Address)`,
+      })),
+      promotions: db.promotions,
+    });
   });
 
   app.get('/api/admin/overview', requireAdmin, (_req, res) => {
@@ -1395,6 +1931,30 @@ export function createApiApp(): express.Express {
   app.use('/api/{*splat}', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found.' });
   });
+
+  if (options.enableSsrHtml) {
+    const templateCandidates = [
+      options.htmlTemplatePath,
+      path.resolve(process.cwd(), 'api/ssr-template.html'),
+      path.resolve(process.cwd(), 'dist/index.html'),
+      path.resolve(process.cwd(), 'index.html'),
+    ].filter((p): p is string => Boolean(p));
+
+    app.get('/{*splat}', (req, res, next) => {
+      if (req.path.startsWith('/api/') || req.path.startsWith('/assets/')) {
+        next();
+        return;
+      }
+      const templatePath = templateCandidates.find((p) => fs.existsSync(p));
+      if (!templatePath) {
+        res.status(404).send('Storefront HTML template not found.');
+        return;
+      }
+      const template = fs.readFileSync(templatePath, 'utf-8');
+      const html = applySsrHeadToHtml(template, req, getDb());
+      res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(html);
+    });
+  }
 
   return app;
 }

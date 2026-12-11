@@ -5,6 +5,7 @@ export const orbitalCommandPreset: ThemePreset = {
   displayName: 'Orbital Command',
   mode: 'dark',
   heroMode: 'dark',
+  layoutVariant: 'command-deck',
   surfaceGrammar: 'Precision aerospace slate-charcoal command deck with 1px telemetry hairlines and top specular rim',
   densityProfile: 'balanced',
   tokens: {

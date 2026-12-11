@@ -1,5 +1,6 @@
 import React from 'react';
 import { ArrowLeft, CheckCircle2, FileText, PackageCheck, Search } from 'lucide-react';
+import { storeConfig } from '../config/store.config';
 import type { CurrencyConfig, LegalDocument, Order } from '../types';
 import { apiRequest } from '../lib/api';
 import { formatMoney } from '../lib/currency';
@@ -77,27 +78,59 @@ export const PolicyView: React.FC<PolicyViewProps> = ({ slug, onBackHome }) => {
 interface OrderTrackViewProps {
   currencies: CurrencyConfig[];
   initialOrderNumber?: string;
+  paymentCapabilities?: {
+    provider: string;
+    mode: 'demo_manual' | 'live_gateway';
+    displayName: string;
+    supportsRetry: boolean;
+  };
+  paymentRedirectHint?: string;
+  customerToken?: string | null;
+}
+
+function formatPaymentStatusLabel(status?: Order['paymentStatus']): string {
+  switch (status) {
+    case 'paid':
+      return 'Paid (Verified)';
+    case 'manual_demo':
+      return 'Manual / Demo (No Online Charge)';
+    case 'pending_payment':
+      return 'Awaiting Payment';
+    case 'failed':
+      return 'Payment Failed';
+    case 'cancelled':
+      return 'Cancelled';
+    default:
+      return 'Verified';
+  }
 }
 
 export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
   currencies,
-  initialOrderNumber = 'SB-2026-1042',
+  initialOrderNumber = storeConfig.seo.sampleOrderNumber,
+  paymentCapabilities,
+  paymentRedirectHint = '',
+  customerToken = null,
 }) => {
   const [orderNumber, setOrderNumber] = React.useState(initialOrderNumber);
   const [email, setEmail] = React.useState('');
   const [order, setOrder] = React.useState<Order | null>(null);
   const [loading, setLoading] = React.useState(false);
+  const [actionLoading, setActionLoading] = React.useState(false);
   const [error, setError] = React.useState('');
+  const [actionNotice, setActionNotice] = React.useState('');
 
-  const handleLookup = async (e?: React.FormEvent) => {
+  const handleLookup = async (e?: React.FormEvent, overrideOrderNum?: string) => {
     if (e) e.preventDefault();
-    if (!orderNumber.trim()) return;
+    const targetNum = (overrideOrderNum ?? orderNumber).trim();
+    if (!targetNum) return;
     setLoading(true);
     setError('');
+    setActionNotice('');
     try {
       const q = email.trim() ? `?email=${encodeURIComponent(email.trim())}` : '';
       const res = await apiRequest<{ order: Order }>(
-        `/api/orders/track/${encodeURIComponent(orderNumber.trim())}${q}`
+        `/api/orders/track/${encodeURIComponent(targetNum)}${q}`
       );
       setOrder(res.order);
     } catch (err) {
@@ -109,15 +142,81 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
   };
 
   React.useEffect(() => {
+    setOrderNumber(initialOrderNumber);
     if (initialOrderNumber) {
-      void handleLookup();
+      void handleLookup(undefined, initialOrderNumber);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [initialOrderNumber]);
+
+  const handleRetryPayment = async () => {
+    if (!order) return;
+    setActionLoading(true);
+    setError('');
+    setActionNotice('');
+    try {
+      const res = await apiRequest<{
+        payment: { checkoutUrl?: string; message: string };
+      }>(`/api/orders/${encodeURIComponent(order.orderNumber)}/retry-payment`, {
+        method: 'POST',
+        token: customerToken,
+        body: { email: email.trim() || undefined },
+      });
+      if (res.payment.checkoutUrl) {
+        window.location.assign(res.payment.checkoutUrl);
+        return;
+      }
+      setActionNotice(res.payment.message);
+      await handleLookup(undefined, order.orderNumber);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleCancelOrder = async () => {
+    if (!order) return;
+    setActionLoading(true);
+    setError('');
+    setActionNotice('');
+    try {
+      const res = await apiRequest<{ order: Order }>(
+        `/api/orders/${encodeURIComponent(order.orderNumber)}/cancel`,
+        {
+          method: 'POST',
+          token: customerToken,
+          body: { email: email.trim() || undefined },
+        }
+      );
+      setOrder(res.order);
+      setActionNotice(`Order ${res.order.orderNumber} has been cancelled.`);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setActionLoading(false);
+    }
+  };
 
   const orderCurrency =
     currencies.find((c) => c.code === order?.currencyCode) ||
     currencies[0] || { code: 'USD', symbol: '$', label: 'US Dollar', exchangeRateFromUsd: 1, regionHints: [], isActive: true };
+
+  const isPaid = !order?.paymentStatus || order.paymentStatus === 'paid';
+  const canCancel =
+    Boolean(order) &&
+    order?.paymentStatus !== 'paid' &&
+    order?.status !== 'Cancelled' &&
+    order?.status !== 'Shipped' &&
+    order?.status !== 'Delivered';
+  const canRetryPayment =
+    Boolean(order) &&
+    Boolean(paymentCapabilities?.supportsRetry) &&
+    paymentCapabilities?.mode === 'live_gateway' &&
+    (order?.paymentStatus === 'pending_payment' ||
+      order?.paymentStatus === 'failed' ||
+      order?.paymentStatus === 'cancelled') &&
+    order?.status !== 'Cancelled';
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:px-8">
@@ -130,11 +229,22 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
           <span>Real-Time Order &amp; Build Fulfillment Tracker</span>
         </div>
         <h1 className="font-display mt-2 text-2xl font-bold text-[var(--text-primary)] sm:text-3xl">
-          Track Your Space Builds Order
+          Track Your Order
         </h1>
         <p className="mt-2 text-sm text-[var(--text-secondary)]">
           Enter your order number (for example, <span className="font-mono-num font-semibold text-[var(--text-primary)]">SB-2026-1042</span>) to view build bench verification and dispatch milestones.
         </p>
+
+        {paymentRedirectHint === 'submitted' && order && !isPaid && (
+          <div className="mt-4 border border-[var(--brand-primary)]/40 bg-[var(--bg-surface-muted)] p-3 text-xs text-[var(--text-primary)]" style={{ borderRadius: 'var(--radius-card)' }}>
+            Checkout completed in your browser — awaiting webhook confirmation from the payment provider before marking payment as Paid.
+          </div>
+        )}
+        {paymentRedirectHint === 'cancelled' && (
+          <div className="mt-4 border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-[var(--text-primary)]" style={{ borderRadius: 'var(--radius-card)' }}>
+            Checkout was cancelled before payment completed. Enter your order email below to retry payment or cancel the order.
+          </div>
+        )}
 
         <form onSubmit={handleLookup} className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-12">
           <div className="sm:col-span-5">
@@ -155,7 +265,7 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
 
           <div className="sm:col-span-5">
             <label htmlFor="track-order-email" className="block text-xs font-semibold text-[var(--text-primary)]">
-              Order Email (Optional verification)
+              Order Email (Required for retry/cancel if signed out)
             </label>
             <input
               id="track-order-email"
@@ -188,13 +298,19 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
         {error && (
           <p className="mt-4 text-sm font-medium text-[var(--status-danger-ink)]">{error}</p>
         )}
+        {actionNotice && (
+          <p className="mt-4 text-sm font-medium text-[var(--status-success-ink)]">{actionNotice}</p>
+        )}
 
         {order && (
           <div className="mt-8 border-t border-[var(--border-hairline)] pt-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold text-[var(--text-secondary)]">
-                  Order #{order.orderNumber} · Status: {order.status}
+                  Order #{order.orderNumber} · Status: {order.status} · Payment:{' '}
+                  <span className="text-[var(--text-primary)]">
+                    {formatPaymentStatusLabel(order.paymentStatus)}
+                  </span>
                 </p>
                 <h2 className="font-display mt-1 text-xl font-bold text-[var(--text-primary)]">
                   {order.customerName}
@@ -204,12 +320,49 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
                 </p>
               </div>
               <div className="text-right">
-                <p className="text-xs text-[var(--text-secondary)]">Total Paid</p>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  {isPaid
+                    ? 'Total Paid'
+                    : order.paymentStatus === 'manual_demo'
+                      ? 'Order Total (Manual / Demo)'
+                      : 'Amount Due'}
+                </p>
                 <p className="font-mono-num text-xl font-bold text-[var(--text-primary)]">
                   {formatMoney(order.grandTotalDisplay, orderCurrency)}
                 </p>
               </div>
             </div>
+
+            {(canRetryPayment || canCancel) && (
+              <div className="mt-4 flex flex-wrap gap-2.5">
+                {canRetryPayment && (
+                  <button
+                    type="button"
+                    disabled={actionLoading}
+                    onClick={handleRetryPayment}
+                    className="inline-flex h-10 items-center justify-center px-4 text-xs font-semibold"
+                    style={{
+                      backgroundColor: 'var(--brand-primary)',
+                      color: 'var(--on-primary)',
+                      borderRadius: 'var(--radius-button)',
+                    }}
+                  >
+                    {actionLoading ? 'Please wait...' : 'Retry Secure Payment'}
+                  </button>
+                )}
+                {canCancel && (
+                  <button
+                    type="button"
+                    disabled={actionLoading}
+                    onClick={handleCancelOrder}
+                    className="inline-flex h-10 items-center justify-center border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-4 text-xs font-semibold text-[var(--status-danger-ink)] hover:border-red-500"
+                    style={{ borderRadius: 'var(--radius-button)' }}
+                  >
+                    Cancel Unpaid Order
+                  </button>
+                )}
+              </div>
+            )}
 
             {/* Timeline */}
             <ol className="mt-6 space-y-4">

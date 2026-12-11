@@ -1,5 +1,14 @@
 import type { ThemePreset } from './types';
 
+export const WCAG_AA_NORMAL_RATIO = 4.5;
+export const WCAG_AA_LARGE_RATIO = 3.0;
+
+export interface ContrastEvaluation {
+  ratio: number;
+  meetsAA: boolean;
+  meetsAALarge: boolean;
+}
+
 export function normalizeHex(raw: string | undefined, fallback: string): string {
   const trimmed = (raw || '').trim();
   if (/^#[0-9A-Fa-f]{6}$/.test(trimmed)) {
@@ -9,7 +18,7 @@ export function normalizeHex(raw: string | undefined, fallback: string): string 
 }
 
 export function parseHexRgb(hex: string): [number, number, number] {
-  const clean = normalizeHex(hex, '#0284C7').slice(1);
+  const clean = normalizeHex(hex, '#0369A1').slice(1);
   return [
     parseInt(clean.slice(0, 2), 16),
     parseInt(clean.slice(2, 4), 16),
@@ -34,6 +43,15 @@ export function getContrastRatio(hexA: string, hexB: string): number {
   return (bright + 0.05) / (dark + 0.05);
 }
 
+export function evaluateContrast(fgHex: string, bgHex: string): ContrastEvaluation {
+  const ratio = Number(getContrastRatio(fgHex, bgHex).toFixed(2));
+  return {
+    ratio,
+    meetsAA: ratio >= WCAG_AA_NORMAL_RATIO,
+    meetsAALarge: ratio >= WCAG_AA_LARGE_RATIO,
+  };
+}
+
 export function mixHexColors(hexA: string, hexB: string, weightA: number): string {
   const w = Math.max(0, Math.min(1, weightA));
   const [r1, g1, b1] = parseHexRgb(hexA);
@@ -50,19 +68,29 @@ export function pickContrastForeground(
 ): string {
   const lightRatio = getContrastRatio(bgHex, lightHex);
   const darkRatio = getContrastRatio(bgHex, darkHex);
-  // Saturated mid-tone brand primaries (e.g. #0284C7 at 4.10:1) read cleaner with white bold button labels
-  if (lightRatio >= 4.05 && lightHex.toUpperCase() === '#FFFFFF' && darkHex.toUpperCase() === '#0B1220') {
+
+  if (lightRatio >= WCAG_AA_NORMAL_RATIO && darkRatio >= WCAG_AA_NORMAL_RATIO) {
+    return lightRatio >= darkRatio ? lightHex : darkHex;
+  }
+  if (lightRatio >= WCAG_AA_NORMAL_RATIO) {
     return lightHex;
   }
-  return lightRatio >= darkRatio ? lightHex : darkHex;
+  if (darkRatio >= WCAG_AA_NORMAL_RATIO) {
+    return darkHex;
+  }
+
+  // Fallback for mid-luminance backgrounds where custom darkHex falls just short of 4.5:1
+  const pureWhiteRatio = getContrastRatio(bgHex, '#FFFFFF');
+  const pureBlackRatio = getContrastRatio(bgHex, '#000000');
+  return pureWhiteRatio >= pureBlackRatio ? '#FFFFFF' : '#000000';
 }
 
 export function ensureInkContrast(
   inkHex: string,
   bgHex: string,
-  minRatio = 4.5
+  minRatio = WCAG_AA_NORMAL_RATIO
 ): string {
-  const cleanInk = normalizeHex(inkHex, '#0284C7');
+  const cleanInk = normalizeHex(inkHex, '#0369A1');
   if (getContrastRatio(cleanInk, bgHex) >= minRatio) {
     return cleanInk;
   }
@@ -74,7 +102,7 @@ export function ensureInkContrast(
       return candidate;
     }
   }
-  return target;
+  return getContrastRatio(target, bgHex) >= minRatio ? target : bgLum < 0.35 ? '#FFFFFF' : '#000000';
 }
 
 export function balanceSurfaceTint(
@@ -83,7 +111,7 @@ export function balanceSurfaceTint(
   primaryHex: string
 ): string {
   const cleanTint = normalizeHex(rawSurfaceTintHex, '#F0F9FF');
-  const cleanPrimary = normalizeHex(primaryHex, '#0284C7');
+  const cleanPrimary = normalizeHex(primaryHex, '#0369A1');
 
   if (preset.mode === 'dark') {
     const baseDark = mixHexColors(preset.tokens.bgSurface, cleanPrimary, 0.84);

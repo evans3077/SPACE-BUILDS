@@ -85,8 +85,11 @@ export const HardwareVisual: React.FC<HardwareVisualProps> = ({
         <img
           src={activeSrc}
           alt={name || `${category || swapGroup} hardware product`}
+          width={640}
+          height={480}
           referrerPolicy="no-referrer"
           loading={priority ? 'eager' : 'lazy'}
+          fetchPriority={priority ? 'high' : undefined}
           decoding="async"
           onError={() => {
             if (useRealProductPhoto) {

@@ -9,6 +9,7 @@ import {
   Share2,
   Video,
 } from 'lucide-react';
+import { storeConfig } from '../config/store.config';
 import type {
   CurrencyCode,
   CurrencyConfig,
@@ -112,7 +113,7 @@ export const ConditionalFooter: React.FC<ConditionalFooterProps> = ({
                   }}
                   className="transition-colors hover:text-[var(--text-primary)]"
                 >
-                  Custom Builds
+                  {storeConfig.terminology.bundlePlural}
                 </a>
               </li>
               <li>
@@ -124,33 +125,37 @@ export const ConditionalFooter: React.FC<ConditionalFooterProps> = ({
                   }}
                   className="transition-colors hover:text-[var(--text-primary)]"
                 >
-                  Full Hardware Catalog
+                  {storeConfig.terminology.catalogTitle}
                 </a>
               </li>
-              <li>
-                <a
-                  href="/community"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onNavigate('/community');
-                  }}
-                  className="transition-colors hover:text-[var(--text-primary)]"
-                >
-                  Community Builds Gallery
-                </a>
-              </li>
-              <li>
-                <a
-                  href="/track"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onNavigate('/track');
-                  }}
-                  className="transition-colors hover:text-[var(--text-primary)]"
-                >
-                  Track an Order
-                </a>
-              </li>
+              {storeConfig.features.enableCommunityGallery && (
+                <li>
+                  <a
+                    href="/community"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onNavigate('/community');
+                    }}
+                    className="transition-colors hover:text-[var(--text-primary)]"
+                  >
+                    {storeConfig.terminology.communityTitle}
+                  </a>
+                </li>
+              )}
+              {storeConfig.features.enableTrackOrder && (
+                <li>
+                  <a
+                    href="/track"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onNavigate('/track');
+                    }}
+                    className="transition-colors hover:text-[var(--text-primary)]"
+                  >
+                    Track an Order
+                  </a>
+                </li>
+              )}
               <li>
                 <a
                   href="/account"
@@ -160,7 +165,9 @@ export const ConditionalFooter: React.FC<ConditionalFooterProps> = ({
                   }}
                   className="transition-colors hover:text-[var(--text-primary)]"
                 >
-                  Customer Portal &amp; Referrals
+                  {storeConfig.features.enableReferrals
+                    ? 'Customer Portal & Referrals'
+                    : 'Customer Portal'}
                 </a>
               </li>
             </ul>

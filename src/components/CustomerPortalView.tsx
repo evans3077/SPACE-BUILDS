@@ -31,6 +31,7 @@ import type {
   SavedBuild,
 } from '../types';
 import { apiRequest } from '../lib/api';
+import { copyToClipboard } from '../lib/clipboard';
 import { formatMoney } from '../lib/currency';
 import {
   getPersonaProfile,
@@ -114,7 +115,6 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
   // Password recovery state
   const [resetRequested, setResetRequested] = React.useState(false);
   const [resetTokenInput, setResetTokenInput] = React.useState('');
-  const [issuedResetHint, setIssuedResetHint] = React.useState('');
   const [newPassword, setNewPassword] = React.useState('');
   const [authNotice, setAuthNotice] = React.useState('');
 
@@ -124,8 +124,11 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
   const [overview, setOverview] = React.useState<AccountOverviewPayload | null>(null);
   const [activeTab, setActiveTab] = React.useState<'orders' | 'builds' | 'promos' | 'referrals'>('orders');
   const [copiedRef, setCopiedRef] = React.useState(false);
+  const [copyRefFailed, setCopyRefFailed] = React.useState(false);
   const [copiedBuildId, setCopiedBuildId] = React.useState<string | null>(null);
+  const [copyBuildFallback, setCopyBuildFallback] = React.useState<{ id: string; url: string } | null>(null);
   const [copiedPromoCode, setCopiedPromoCode] = React.useState<string | null>(null);
+  const [copyPromoFailed, setCopyPromoFailed] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     setMode(initialMode);
@@ -169,7 +172,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
         onAuthSuccess(res.token, res.customer);
       } else if (mode === 'reset') {
         if (!resetRequested) {
-          const res = await apiRequest<{ ok: true; message: string; resetToken: string }>(
+          const res = await apiRequest<{ ok: true; message: string }>(
             '/api/auth/forgot',
             {
               method: 'POST',
@@ -177,8 +180,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
             }
           );
           setResetRequested(true);
-          setIssuedResetHint(res.resetToken);
-          setResetTokenInput(res.resetToken);
+          setResetTokenInput('');
           setAuthNotice(res.message);
         } else {
           const res = await apiRequest<{ token: string; customer: PublicCustomer }>(
@@ -192,6 +194,9 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               },
             }
           );
+          setResetRequested(false);
+          setResetTokenInput('');
+          setNewPassword('');
           onAuthSuccess(res.token, res.customer);
         }
       }
@@ -365,23 +370,35 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
             {mode === 'reset' && resetRequested && (
               <>
                 <div>
-                  <label htmlFor="reset-code" className="block text-xs font-semibold text-[var(--text-primary)]">
-                    Verification Recovery Code
-                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="reset-code" className="block text-xs font-semibold text-[var(--text-primary)]">
+                      Single-Use Recovery Code
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setResetRequested(false);
+                        setResetTokenInput('');
+                        setAuthNotice('');
+                      }}
+                      className="text-[11px] font-semibold text-[var(--brand-primary-ink)] hover:underline"
+                    >
+                      Request a new code
+                    </button>
+                  </div>
                   <input
                     id="reset-code"
                     type="text"
                     required
                     value={resetTokenInput}
                     onChange={(e) => setResetTokenInput(e.target.value)}
+                    placeholder="Paste the code sent to your email"
                     className="font-mono-num mt-1 h-10 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-xs"
                     style={{ borderRadius: 'var(--radius-button)' }}
                   />
-                  {issuedResetHint && (
-                    <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
-                      Timed 15-minute token prefilled cleanly for verification.
-                    </p>
-                  )}
+                  <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                    Enter the 15-minute single-use recovery code sent to your configured email provider (or server console in local development).
+                  </p>
                 </div>
 
                 <div>
@@ -471,10 +488,16 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
 
   const shareLink = `${window.location.origin}/?ref=${encodeURIComponent(customer.referralCode)}`;
 
-  const handleCopyRefLink = () => {
-    navigator.clipboard?.writeText(shareLink).catch(() => {});
-    setCopiedRef(true);
-    window.setTimeout(() => setCopiedRef(false), 2000);
+  const handleCopyRefLink = async () => {
+    const ok = await copyToClipboard(shareLink);
+    if (ok) {
+      setCopyRefFailed(false);
+      setCopiedRef(true);
+      window.setTimeout(() => setCopiedRef(false), 2000);
+    } else {
+      setCopiedRef(false);
+      setCopyRefFailed(true);
+    }
   };
 
   return (
@@ -769,12 +792,18 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            navigator.clipboard?.writeText(shareBuildUrl).catch(() => {});
-                            setCopiedBuildId(sb.id);
-                            window.setTimeout(() => setCopiedBuildId(null), 2000);
+                          onClick={async () => {
+                            const ok = await copyToClipboard(shareBuildUrl);
+                            if (ok) {
+                              setCopyBuildFallback(null);
+                              setCopiedBuildId(sb.id);
+                              window.setTimeout(() => setCopiedBuildId(null), 2000);
+                            } else {
+                              setCopiedBuildId(null);
+                              setCopyBuildFallback({ id: sb.id, url: shareBuildUrl });
+                            }
                           }}
-                          className="inline-flex h-9 flex-1 items-center justify-center gap-1 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)] sm:flex-none"
+                          className="inline-flex h-10 flex-1 items-center justify-center gap-1 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)] sm:flex-none"
                           style={{ borderRadius: 'var(--radius-button)' }}
                           aria-label={`Copy share link for ${sb.customName}`}
                         >
@@ -789,12 +818,23 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                           type="button"
                           onClick={() => handleDeleteSavedBuild(sb.id)}
                           aria-label={`Delete saved build ${sb.customName}`}
-                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-red-500 hover:text-[var(--status-danger-ink)]"
+                          className="inline-flex h-10 w-10 shrink-0 items-center justify-center border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-red-500 hover:text-[var(--status-danger-ink)]"
                           style={{ borderRadius: 'var(--radius-button)' }}
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
+                      {copyBuildFallback?.id === sb.id && (
+                        <input
+                          type="text"
+                          readOnly
+                          value={copyBuildFallback.url}
+                          aria-label={`Manual share URL for ${sb.customName}`}
+                          onFocus={(e) => e.currentTarget.select()}
+                          className="font-mono-num mt-2 h-9 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2.5 text-[11px] text-[var(--text-primary)]"
+                          style={{ borderRadius: 'var(--radius-button)' }}
+                        />
+                      )}
                       {sb.isPublic && onOpenCommunity && (
                         <button
                           type="button"
@@ -826,12 +866,18 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                       </p>
                       <button
                         type="button"
-                        onClick={() => {
-                          navigator.clipboard?.writeText(promo.code).catch(() => {});
-                          setCopiedPromoCode(promo.code);
-                          window.setTimeout(() => setCopiedPromoCode(null), 2000);
+                        onClick={async () => {
+                          const ok = await copyToClipboard(promo.code);
+                          if (ok) {
+                            setCopyPromoFailed(null);
+                            setCopiedPromoCode(promo.code);
+                            window.setTimeout(() => setCopiedPromoCode(null), 2000);
+                          } else {
+                            setCopiedPromoCode(null);
+                            setCopyPromoFailed(promo.code);
+                          }
                         }}
-                        className="inline-flex h-7 items-center gap-1 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2.5 text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
+                        className="inline-flex h-9 items-center gap-1 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2.5 text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
                         style={{ borderRadius: 'var(--radius-button)' }}
                       >
                         {copiedPromoCode === promo.code ? (
@@ -842,6 +888,11 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                         <span>{copiedPromoCode === promo.code ? 'Copied' : 'Copy Code'}</span>
                       </button>
                     </div>
+                    {copyPromoFailed === promo.code && (
+                      <p className="mt-1.5 text-[11px] text-[var(--text-secondary)]">
+                        Copy manually: <span className="font-mono-num select-all font-bold text-[var(--text-primary)]">{promo.code}</span>
+                      </p>
+                    )}
                     <h2 className="font-display mt-1.5 text-base font-bold text-[var(--text-primary)]">
                       {promo.title} ({promo.discountPercent}% Off)
                     </h2>
@@ -881,7 +932,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                   <button
                     type="button"
                     onClick={handleCopyRefLink}
-                    className="inline-flex h-10 items-center gap-1.5 px-4 text-xs font-semibold"
+                    className="inline-flex h-11 items-center gap-1.5 px-4 text-xs font-semibold"
                     style={{
                       backgroundColor: 'var(--brand-primary)',
                       color: 'var(--on-primary)',
@@ -892,6 +943,22 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                     {copiedRef ? 'Copied Referral Link' : 'Copy Referral Link'}
                   </button>
                 </div>
+                {copyRefFailed && (
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                      Copy referral link manually:
+                    </span>
+                    <input
+                      type="text"
+                      readOnly
+                      value={shareLink}
+                      aria-label="Referral link manual copy fallback"
+                      onFocus={(e) => e.currentTarget.select()}
+                      className="font-mono-num h-9 flex-1 min-w-[200px] border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2.5 text-[11px] text-[var(--text-primary)]"
+                      style={{ borderRadius: 'var(--radius-button)' }}
+                    />
+                  </div>
+                )}
 
                 <div className="mt-4 grid grid-cols-1 gap-3 border-t border-[var(--border-hairline)] pt-4 text-xs sm:grid-cols-3">
                   <div>

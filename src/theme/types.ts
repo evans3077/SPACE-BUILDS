@@ -2,6 +2,13 @@ import type { BrandColorScheme, ThemeKey } from '../types';
 
 export type ThemeCanvasMode = 'light' | 'dark';
 export type HeroSurfaceMode = 'light' | 'dark';
+export type StorefrontLayoutVariant =
+  | 'command-deck'
+  | 'editorial-gallery'
+  | 'performance-lab'
+  | 'blueprint-grid'
+  | 'creator-workspace'
+  | 'express-mobile';
 
 export interface ThemeTokens {
   bgCanvas: string;
@@ -46,6 +53,7 @@ export interface ThemePreset {
   displayName: string;
   mode: ThemeCanvasMode;
   heroMode: HeroSurfaceMode;
+  layoutVariant: StorefrontLayoutVariant;
   surfaceGrammar: string;
   densityProfile: 'balanced' | 'airy' | 'high-energy' | 'schematic' | 'warm' | 'compact';
   tokens: ThemeTokens;
@@ -55,6 +63,7 @@ export interface ResolvedThemeBrandTokens {
   themeKey: ThemeKey;
   mode: ThemeCanvasMode;
   heroMode: HeroSurfaceMode;
+  layoutVariant: StorefrontLayoutVariant;
   primaryHex: string;
   onPrimaryHex: string;
   primaryInkOnCanvas: string;

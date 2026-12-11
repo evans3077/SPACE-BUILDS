@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import type { ThemeKey } from '../types';
 import {
   THEME_PRESETS,
+  WCAG_AA_NORMAL_RATIO,
   applyThemeToDocument,
+  evaluateContrast,
   getContrastRatio,
   getThemePreset,
   isDarkCanvasTheme,
@@ -31,13 +33,15 @@ const ALL_PERSONA_SLUGS = [
   'mobile-ecosystem',
 ];
 
-test('all 6 V2.0 themes define distinct surface language, radius, density, and motion personality', () => {
+test('all 6 V2.0 themes define distinct surface language, layoutVariant, radius, density, and motion personality', () => {
   const signatures = new Set<string>();
   const radiusSignatures = new Set<string>();
+  const layoutVariants = new Set<string>();
 
   for (const key of ALL_THEME_KEYS) {
     const preset = getThemePreset(key);
     assert.equal(preset.themeKey, key);
+    assert.ok(preset.layoutVariant);
     assert.ok(preset.surfaceGrammar.length > 20);
     assert.ok(preset.tokens.bgCanvas);
     assert.ok(preset.tokens.bgSurfaceRaised);
@@ -55,6 +59,7 @@ test('all 6 V2.0 themes define distinct surface language, radius, density, and m
     const sig = [
       preset.mode,
       preset.heroMode,
+      preset.layoutVariant,
       preset.densityProfile,
       preset.tokens.bgCanvas,
       preset.tokens.radiusCard,
@@ -62,10 +67,12 @@ test('all 6 V2.0 themes define distinct surface language, radius, density, and m
       preset.tokens.motionCardMs,
     ].join('|');
     signatures.add(sig);
+    layoutVariants.add(preset.layoutVariant);
     radiusSignatures.add(`${preset.tokens.radiusCard}|${preset.tokens.radiusBadge}`);
   }
 
   assert.equal(signatures.size, 6);
+  assert.equal(layoutVariants.size, 6);
   assert.equal(radiusSignatures.size, 6);
   assert.equal(getThemePreset('unknown-theme').themeKey, 'orbital-command');
   assert.equal(isDarkCanvasTheme('orbital-command'), true);
@@ -258,6 +265,20 @@ test('persona ink mixes remain readable on all 6 theme card surfaces', () => {
 test('admin hex overrides remain WCAG AA legible across all 6 V2.0 themes', () => {
   const palettes = [
     {
+      primaryHex: '#0369A1',
+      accentHex: '#38BDF8',
+      surfaceTintHex: '#F0F9FF',
+      onPrimaryHex: '#FFFFFF',
+      onAccentHex: '#0F172A',
+    },
+    {
+      primaryHex: '#0284C7',
+      accentHex: '#767676',
+      surfaceTintHex: '#F0F9FF',
+      onPrimaryHex: '#0B1220',
+      onAccentHex: '#FFFFFF',
+    },
+    {
       primaryHex: '#EAB308',
       accentHex: '#38BDF8',
       surfaceTintHex: '#FEF9C3',
@@ -404,6 +425,28 @@ test('resolveBrandColorTokens produces complete V2.0 CSS var payload for SSR and
   assert.equal(esports.cssVars['--hero-ambient-opacity'], '1.18');
 });
 
+test('strict WCAG AA foreground picker refuses 4.05 mid-tone exceptions and enforces >= 4.5:1', () => {
+  const sky = resolveBrandColorTokens('orbital-command', {
+    primaryHex: '#0284C7',
+    accentHex: '#38BDF8',
+    surfaceTintHex: '#F0F9FF',
+    onPrimaryHex: '#FFFFFF',
+    onAccentHex: '#0B1220',
+  });
+  assert.ok(getContrastRatio(sky.primaryHex, sky.onPrimaryHex) >= WCAG_AA_NORMAL_RATIO);
+  assert.equal(sky.onPrimaryHex, '#0B1220');
+
+  const deepSky = resolveBrandColorTokens('orbital-command', {
+    primaryHex: '#0369A1',
+    accentHex: '#38BDF8',
+    surfaceTintHex: '#F0F9FF',
+    onPrimaryHex: '#FFFFFF',
+    onAccentHex: '#0B1220',
+  });
+  assert.equal(deepSky.onPrimaryHex, '#FFFFFF');
+  assert.equal(evaluateContrast(deepSky.onPrimaryHex, deepSky.primaryHex).meetsAA, true);
+});
+
 test('applyThemeToDocument mounts silently first and enables cross-fade data-theme-switching on live theme changes', () => {
   const properties = new Map<string, string>();
   const mockRoot = {
@@ -416,7 +459,7 @@ test('applyThemeToDocument mounts silently first and enables cross-fade data-the
   } as unknown as HTMLElement;
 
   const brand = {
-    primaryHex: '#0284C7',
+    primaryHex: '#0369A1',
     accentHex: '#38BDF8',
     surfaceTintHex: '#F0F9FF',
     onPrimaryHex: '#FFFFFF',
@@ -428,6 +471,7 @@ test('applyThemeToDocument mounts silently first and enables cross-fade data-the
   assert.equal(mockRoot.dataset.theme, 'orbital-command');
   assert.equal(mockRoot.dataset.themeMode, 'dark');
   assert.equal(mockRoot.dataset.heroMode, 'dark');
+  assert.equal(mockRoot.dataset.layoutVariant, 'command-deck');
   assert.equal(mockRoot.dataset.themeSwitching, undefined);
   assert.equal(properties.get('--bg-canvas'), '#0B0F14');
 
@@ -436,6 +480,7 @@ test('applyThemeToDocument mounts silently first and enables cross-fade data-the
   assert.equal(mockRoot.dataset.theme, 'studio-minimalist');
   assert.equal(mockRoot.dataset.themeMode, 'light');
   assert.equal(mockRoot.dataset.heroMode, 'light');
+  assert.equal(mockRoot.dataset.layoutVariant, 'editorial-gallery');
   assert.equal(mockRoot.dataset.themeSwitching, 'true');
   assert.equal(properties.get('--bg-canvas'), '#F7F5F1');
 });

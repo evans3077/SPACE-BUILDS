@@ -30,6 +30,7 @@ export function isDarkCanvasTheme(themeKey?: string): boolean {
 export type {
   HeroSurfaceMode,
   ResolvedThemeBrandTokens,
+  StorefrontLayoutVariant,
   ThemeBrandInput,
   ThemeCanvasMode,
   ThemePreset,
@@ -37,14 +38,18 @@ export type {
 } from './types';
 
 export {
+  WCAG_AA_LARGE_RATIO,
+  WCAG_AA_NORMAL_RATIO,
   balanceSurfaceTint,
   ensureInkContrast,
+  evaluateContrast,
   getContrastRatio,
   getRelativeLuminance,
   mixHexColors,
   normalizeHex,
   parseHexRgb,
   pickContrastForeground,
+  type ContrastEvaluation,
 } from './contrast';
 
 export {

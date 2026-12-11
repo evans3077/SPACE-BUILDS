@@ -1,12 +1,18 @@
 import React from 'react';
-import { ChevronDown, Menu, ShoppingBag, X } from 'lucide-react';
-import type { CategorySummary, StoreProfile } from '../types';
+import { ChevronDown, Menu, Search, ShoppingBag, X } from 'lucide-react';
+import { storeConfig } from '../config/store.config';
+import type { StorefrontLayoutVariant } from '../theme';
+import type { CategorySummary, CurrencyCode, CurrencyConfig, StoreProfile } from '../types';
 
 export interface StoreHeaderProps {
   storeProfile: StoreProfile;
   currentPath: string;
   bagCount: number;
   categories?: CategorySummary[];
+  currencies?: CurrencyConfig[];
+  selectedCurrency?: CurrencyCode;
+  onSelectCurrency?: (code: CurrencyCode) => void;
+  layoutVariant?: StorefrontLayoutVariant;
   onNavigate: (path: string) => void;
   onOpenCart: () => void;
 }
@@ -16,9 +22,22 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
   currentPath,
   bagCount,
   categories = [],
+  currencies = [],
+  selectedCurrency,
+  onSelectCurrency,
+  layoutVariant = 'command-deck',
   onNavigate,
   onOpenCart,
 }) => {
+  const activeCurrencies = React.useMemo(
+    () => (currencies.some((c) => c.isActive) ? currencies.filter((c) => c.isActive) : currencies),
+    [currencies]
+  );
+  const showCurrencySwitcher =
+    storeConfig.features.enableMultiCurrency &&
+    activeCurrencies.length > 1 &&
+    Boolean(selectedCurrency) &&
+    Boolean(onSelectCurrency);
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
   const [shopDropdownOpen, setShopDropdownOpen] = React.useState(false);
   const [mobileShopOpen, setMobileShopOpen] = React.useState(false);
@@ -26,14 +45,15 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
   const hoverCloseTimer = React.useRef<number | null>(null);
   const lastHoverOpenAtRef = React.useRef<number>(0);
 
-  const navLinks = [
-    { label: 'Builds', path: '/' },
-    { label: 'Shop', path: '/shop' },
-    { label: 'Community', path: '/community' },
-    { label: 'Track', path: '/track' },
-    { label: 'Account', path: '/account' },
-    { label: 'Admin', path: '/admin' },
-  ];
+  const navLinks = React.useMemo(
+    () =>
+      storeConfig.navigation.links.filter((link) => {
+        if (link.path === '/community' && !storeConfig.features.enableCommunityGallery) return false;
+        if (link.path === '/track' && !storeConfig.features.enableTrackOrder) return false;
+        return true;
+      }),
+    []
+  );
 
   const handleNav = (path: string) => {
     setMobileMenuOpen(false);
@@ -96,24 +116,72 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
     currentPath.startsWith('/categories/') ||
     currentPath.startsWith('/products/');
 
-  return (
-    <header className="sticky top-0 z-40 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
-        {/* Left Zone: Store Identity */}
-        <a
-          href="/"
-          onClick={(e) => {
-            e.preventDefault();
-            handleNav('/');
-          }}
-          className="font-display shrink-0 whitespace-nowrap text-base font-bold tracking-tight text-[var(--text-primary)] transition-opacity hover:opacity-75 sm:text-lg"
-        >
-          {storeProfile.storeName}
-        </a>
+  const headerBorderClass =
+    layoutVariant === 'performance-lab'
+      ? 'border-t-2 border-t-[var(--brand-primary)] border-b border-[var(--border-hairline)]'
+      : layoutVariant === 'blueprint-grid'
+        ? 'border-b-2 border-[var(--border-hairline)]'
+        : 'border-b border-[var(--border-hairline)]';
 
-        {/* Center Zone: Clean Single-Line Navigation */}
-        <nav className="hidden items-center gap-5 md:flex lg:gap-7" aria-label="Primary Navigation">
-          {navLinks.map((link) => {
+  const headerHeightClass =
+    layoutVariant === 'express-mobile'
+      ? 'h-14'
+      : layoutVariant === 'editorial-gallery'
+        ? 'h-16 sm:h-[72px]'
+        : 'h-16';
+
+  return (
+    <header className={`sticky top-0 z-40 ${headerBorderClass} bg-[var(--bg-surface)]/95 backdrop-blur-md`}>
+      <div className={`mx-auto flex ${headerHeightClass} max-w-7xl items-center justify-between gap-4 px-4 sm:gap-8 sm:px-6 lg:px-8`}>
+        {/* Left Zone: Store Identity (Theme-Differentiated Chrome) */}
+        <div className="flex min-w-0 items-center gap-3">
+          <a
+            href="/"
+            onClick={(e) => {
+              e.preventDefault();
+              handleNav('/');
+            }}
+            className={`font-display shrink-0 whitespace-nowrap font-bold tracking-tight text-[var(--text-primary)] transition-opacity hover:opacity-75 ${
+              layoutVariant === 'editorial-gallery'
+                ? 'text-lg tracking-[-0.03em] sm:text-xl'
+                : layoutVariant === 'performance-lab'
+                  ? 'text-base uppercase tracking-[0.04em] sm:text-lg'
+                  : 'text-base sm:text-lg'
+            }`}
+          >
+            {storeProfile.storeName}
+          </a>
+
+          {layoutVariant === 'command-deck' && (
+            <span
+              className="font-mono-num hidden border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--text-secondary)] lg:inline-flex"
+              style={{ borderRadius: 'var(--radius-badge)' }}
+            >
+              DECK // LIVE
+            </span>
+          )}
+          {layoutVariant === 'blueprint-grid' && (
+            <span className="font-mono-num hidden border-l border-[var(--border-hairline)] pl-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--brand-primary-ink)] lg:inline-flex">
+              SYS // SCHEMATIC
+            </span>
+          )}
+        </div>
+
+        {/* Center Zone: Single-Line Navigation Adapted to Layout Variant */}
+        <nav
+          className={`hidden items-center md:flex ${
+            layoutVariant === 'editorial-gallery'
+              ? 'gap-7 lg:gap-9'
+              : layoutVariant === 'express-mobile'
+                ? 'gap-4 lg:gap-5'
+                : 'gap-5 lg:gap-7'
+          }`}
+          aria-label="Primary Navigation"
+        >
+          {navLinks.map((link, navIndex) => {
+            const blueprintPrefix =
+              layoutVariant === 'blueprint-grid' ? `${String(navIndex + 1).padStart(2, '0')}/ ` : '';
+
             if (link.path === '/shop') {
               return (
                 <div
@@ -128,12 +196,28 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
                     onClick={handleShopTriggerClick}
                     aria-expanded={shopDropdownOpen}
                     aria-haspopup="menu"
-                    className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap py-1 text-sm font-medium transition-colors duration-150 ${
+                    className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap py-1 transition-colors duration-150 ${
+                      layoutVariant === 'performance-lab'
+                        ? 'text-xs font-bold uppercase tracking-[0.08em]'
+                        : layoutVariant === 'creator-workspace'
+                          ? `px-3 py-1.5 text-sm font-medium ${isShopActive ? 'bg-[var(--surface-tint)] text-[var(--on-surface-tint)]' : ''}`
+                          : 'text-sm font-medium'
+                    } ${
                       isShopActive
                         ? 'font-semibold text-[var(--text-primary)]'
                         : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
+                    style={
+                      layoutVariant === 'creator-workspace'
+                        ? { borderRadius: 'var(--radius-button)' }
+                        : undefined
+                    }
                   >
+                    {blueprintPrefix && (
+                      <span className="font-mono-num text-[11px] text-[var(--brand-primary-ink)]">
+                        {blueprintPrefix}
+                      </span>
+                    )}
                     <span>Shop</span>
                     <ChevronDown
                       className={`h-3.5 w-3.5 transition-transform duration-150 ${
@@ -156,7 +240,7 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
                         className="flex w-full items-center justify-between px-3 py-2 text-left text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-surface-muted)]"
                         style={{ borderRadius: 'var(--radius-button)' }}
                       >
-                        <span>All Hardware</span>
+                        <span>{storeConfig.terminology.allItemsLabel}</span>
                         <span className="font-mono-num text-[var(--text-secondary)]">Catalog</span>
                       </button>
 
@@ -209,39 +293,88 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
                   e.preventDefault();
                   handleNav(link.path);
                 }}
-                className={`shrink-0 whitespace-nowrap py-1 text-sm font-medium transition-colors duration-150 ${
+                className={`shrink-0 whitespace-nowrap transition-colors duration-150 ${
+                  layoutVariant === 'performance-lab'
+                    ? 'py-1 text-xs font-bold uppercase tracking-[0.08em]'
+                    : layoutVariant === 'creator-workspace'
+                      ? `px-3 py-1.5 text-sm font-medium ${isActive ? 'bg-[var(--surface-tint)] text-[var(--on-surface-tint)]' : ''}`
+                      : 'py-1 text-sm font-medium'
+                } ${
                   isActive
-                    ? 'font-semibold text-[var(--text-primary)] underline decoration-[var(--brand-primary)] decoration-2 underline-offset-8'
+                    ? layoutVariant === 'creator-workspace'
+                      ? 'font-semibold'
+                      : 'font-semibold text-[var(--text-primary)] underline decoration-[var(--brand-primary)] decoration-2 underline-offset-8'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
+                style={
+                  layoutVariant === 'creator-workspace'
+                    ? { borderRadius: 'var(--radius-button)' }
+                    : undefined
+                }
               >
+                {blueprintPrefix && (
+                  <span className="font-mono-num text-[11px] text-[var(--brand-primary-ink)]">
+                    {blueprintPrefix}
+                  </span>
+                )}
                 {link.label}
               </a>
             );
           })}
         </nav>
 
-        {/* Right Zone: Quiet Primary Bag Action + Mobile Menu Trigger */}
+        {/* Right Zone: Currency Switcher + Express Shortcut + Bag Action + Mobile Menu Trigger */}
         <div className="flex shrink-0 items-center gap-2">
+          {showCurrencySwitcher && (
+            <select
+              value={selectedCurrency}
+              onChange={(e) => onSelectCurrency?.(e.target.value as CurrencyCode)}
+              aria-label="Storefront currency"
+              className="font-mono-num hidden h-10 cursor-pointer border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2.5 text-xs font-semibold text-[var(--text-primary)] outline-none transition-colors hover:border-[var(--brand-primary)] focus:border-[var(--brand-primary)] md:inline-flex"
+              style={{ borderRadius: 'var(--radius-button)' }}
+            >
+              {activeCurrencies.map((cur) => (
+                <option key={cur.code} value={cur.code}>
+                  {cur.code} ({cur.symbol})
+                </option>
+              ))}
+            </select>
+          )}
+
+          {layoutVariant === 'express-mobile' && (
+            <button
+              type="button"
+              onClick={() => handleNav('/shop')}
+              className="inline-flex h-10 w-10 items-center justify-center border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] sm:w-auto sm:gap-1.5 sm:px-3"
+              style={{ borderRadius: 'var(--radius-button)' }}
+              aria-label="Browse quick catalog"
+            >
+              <Search className="h-4 w-4 shrink-0" />
+              <span className="hidden text-xs font-semibold sm:inline">Catalog</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onOpenCart}
-            className="inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap px-3.5 text-xs font-semibold transition-transform duration-150 active:scale-[0.98] sm:h-10 sm:px-4 sm:text-sm"
+            className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap px-3.5 text-xs font-semibold transition-transform duration-150 active:scale-[0.98] sm:px-4 sm:text-sm ${
+              layoutVariant === 'express-mobile' ? 'h-10' : 'h-10'
+            }`}
             style={{
               backgroundColor: 'var(--brand-primary)',
               color: 'var(--on-primary)',
               borderRadius: 'var(--radius-button)',
             }}
-            aria-label={`Open shopping bag with ${bagCount} items`}
+            aria-label={`Open ${storeConfig.terminology.bagLabel.toLowerCase()} with ${bagCount} items`}
           >
             <ShoppingBag className="h-4 w-4 shrink-0" strokeWidth={2} />
-            <span className="tabular-nums">Bag ({bagCount})</span>
+            <span className="tabular-nums">{storeConfig.terminology.bagLabel} ({bagCount})</span>
           </button>
 
           <button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
-            className="inline-flex h-10 w-10 items-center justify-center text-[var(--text-primary)] transition-opacity hover:opacity-75 md:hidden"
+            className="inline-flex h-11 w-11 items-center justify-center text-[var(--text-primary)] transition-opacity hover:opacity-75 md:hidden"
             aria-label="Toggle navigation menu"
             aria-expanded={mobileMenuOpen}
           >
@@ -287,7 +420,7 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
                           onClick={() => handleNav('/shop')}
                           className="flex min-h-[44px] items-center text-left text-xs font-semibold text-[var(--text-primary)]"
                         >
-                          All Hardware
+                          {storeConfig.terminology.allItemsLabel}
                         </button>
                         <button
                           type="button"
@@ -338,6 +471,27 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
                 </a>
               );
             })}
+
+            {showCurrencySwitcher && (
+              <div className="mt-2 flex items-center justify-between gap-3 border-t border-[var(--border-hairline)] px-3 pt-3">
+                <label htmlFor="mobile-header-currency" className="text-xs font-semibold text-[var(--text-secondary)]">
+                  Currency
+                </label>
+                <select
+                  id="mobile-header-currency"
+                  value={selectedCurrency}
+                  onChange={(e) => onSelectCurrency?.(e.target.value as CurrencyCode)}
+                  className="font-mono-num min-h-[44px] flex-1 max-w-[200px] border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-xs font-semibold text-[var(--text-primary)]"
+                  style={{ borderRadius: 'var(--radius-button)' }}
+                >
+                  {activeCurrencies.map((cur) => (
+                    <option key={cur.code} value={cur.code}>
+                      {cur.code} ({cur.symbol}) · {cur.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
         </nav>
       )}

@@ -1,10 +1,14 @@
 import crypto from 'node:crypto';
 import type { BrandColorScheme } from '../src/types';
-
-const EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
+import {
+  evaluateContrast,
+  normalizeHex,
+  pickContrastForeground,
+} from '../src/theme/contrast';
+import { validateEnvConfig } from './env';
 
 function getSessionSecret(): string {
-  return process.env.SESSION_SECRET || EPHEMERAL_SESSION_SECRET;
+  return validateEnvConfig().sessionSecret;
 }
 
 export function hashPassword(password: string): string {
@@ -25,12 +29,15 @@ export function verifyPassword(password: string, storedHash: string): boolean {
 
 export interface SessionTokenPayload {
   sub: string;
-  role: 'customer' | 'admin';
+  role: 'customer' | 'admin' | 'admin_demo';
   email: string;
   exp: number;
 }
 
-export function signSessionToken(payload: Omit<SessionTokenPayload, 'exp'>, ttlSeconds = 60 * 60 * 24 * 7): string {
+export function signSessionToken(
+  payload: Omit<SessionTokenPayload, 'exp'>,
+  ttlSeconds = 60 * 60 * 24 * 7
+): string {
   const fullPayload: SessionTokenPayload = {
     ...payload,
     exp: Math.floor(Date.now() / 1000) + ttlSeconds,
@@ -74,20 +81,8 @@ export function isValidHex(hex: string): boolean {
   return HEX_REGEX.test(hex.trim());
 }
 
-function relativeLuminance(hex: string): number {
-  const clean = hex.replace('#', '');
-  const r = parseInt(clean.slice(0, 2), 16) / 255;
-  const g = parseInt(clean.slice(2, 4), 16) / 255;
-  const b = parseInt(clean.slice(4, 6), 16) / 255;
-  const toLinear = (c: number) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
-  return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
-}
-
 export function pickAccessibleForeground(bgHex: string): string {
-  const lum = relativeLuminance(bgHex);
-  const whiteContrast = (1.0 + 0.05) / (lum + 0.05);
-  const darkContrast = (lum + 0.05) / (0.015 + 0.05);
-  return whiteContrast >= darkContrast ? '#FFFFFF' : '#0F172A';
+  return pickContrastForeground(bgHex);
 }
 
 export function buildValidatedColorScheme(input: {
@@ -95,9 +90,9 @@ export function buildValidatedColorScheme(input: {
   accentHex: string;
   surfaceTintHex: string;
 }): BrandColorScheme {
-  const primaryHex = isValidHex(input.primaryHex) ? input.primaryHex.trim().toUpperCase() : '#0284C7';
-  const accentHex = isValidHex(input.accentHex) ? input.accentHex.trim().toUpperCase() : '#0EA5E9';
-  const surfaceTintHex = isValidHex(input.surfaceTintHex) ? input.surfaceTintHex.trim().toUpperCase() : '#F0F9FF';
+  const primaryHex = normalizeHex(input.primaryHex, '#0369A1');
+  const accentHex = normalizeHex(input.accentHex, '#0EA5E9');
+  const surfaceTintHex = normalizeHex(input.surfaceTintHex, '#F0F9FF');
   return {
     primaryHex,
     accentHex,
@@ -121,53 +116,41 @@ export function validateBrandColorInputs(input: {
     if (value !== undefined && !isValidHex(value)) {
       return {
         valid: false,
-        error: `${label} must be a valid 6-digit hex code (for example #0284C7).`,
+        error: `${label} must be a valid 6-digit hex code (for example #0369A1).`,
       };
     }
+  }
+  const scheme = buildValidatedColorScheme({
+    primaryHex: input.primaryHex || '#0369A1',
+    accentHex: input.accentHex || '#0EA5E9',
+    surfaceTintHex: input.surfaceTintHex || '#F0F9FF',
+  });
+  const primaryEval = evaluateContrast(scheme.onPrimaryHex, scheme.primaryHex);
+  const accentEval = evaluateContrast(scheme.onAccentHex, scheme.accentHex);
+  if (!primaryEval.meetsAA || !accentEval.meetsAA) {
+    return {
+      valid: false,
+      error: 'Selected brand hex colors failed minimum 4.5:1 WCAG AA foreground contrast validation.',
+    };
   }
   return { valid: true };
 }
 
-export function signPasswordResetToken(email: string, ttlSeconds = 900): string {
-  const payload = {
-    purpose: 'password_reset',
-    email: email.trim().toLowerCase(),
-    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
-  };
-  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const sig = crypto
-    .createHmac('sha256', getSessionSecret())
-    .update(encoded)
-    .digest('base64url');
-  return `${encoded}.${sig}`;
+export function generatePasswordResetToken(): string {
+  return crypto.randomBytes(32).toString('base64url');
 }
 
-export function verifyPasswordResetToken(token: string | undefined, expectedEmail: string): boolean {
-  if (!token) return false;
-  const parts = token.split('.');
-  if (parts.length !== 2) return false;
-  const [encoded, sig] = parts;
-  const expectedSig = crypto
-    .createHmac('sha256', getSessionSecret())
-    .update(encoded)
-    .digest('base64url');
-  const sigBuf = Buffer.from(sig);
-  const expBuf = Buffer.from(expectedSig);
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-    return false;
-  }
-  try {
-    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as {
-      purpose?: string;
-      email?: string;
-      exp?: number;
-    };
-    if (parsed.purpose !== 'password_reset') return false;
-    if (!parsed.exp || parsed.exp < Math.floor(Date.now() / 1000)) return false;
-    return parsed.email === expectedEmail.trim().toLowerCase();
-  } catch {
-    return false;
-  }
+export function hashPasswordResetToken(rawToken: string): string {
+  return crypto.createHash('sha256').update(rawToken.trim(), 'utf8').digest('hex');
+}
+
+export function verifyPasswordResetHash(rawToken: string | undefined, storedHashHex: string): boolean {
+  if (!rawToken || !storedHashHex) return false;
+  const candidateHex = hashPasswordResetToken(rawToken);
+  const a = Buffer.from(candidateHex, 'hex');
+  const b = Buffer.from(storedHashHex, 'hex');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
 }
 
 export function sanitizeExternalUrl(rawUrl: string, platform: string): string {

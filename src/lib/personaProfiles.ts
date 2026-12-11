@@ -1,3 +1,5 @@
+import { storeConfig } from '../config/store.config';
+
 export type PersonaIconKey =
   | 'brain-circuit'
   | 'terminal'
@@ -42,14 +44,10 @@ export interface SlotEducationNote {
 }
 
 export const STOREFRONT_TRUST_STANDARD = {
-  shipWindow: 'Ships bench-tested in 2–4 business days',
-  warrantyLabel: '3-Year Hardware & Assembly Warranty',
-  returnSummary: '30-Day Returns · Free DOA Replacement',
-  nextSteps: [
-    '1. Bench Assembly & Burn-In Diagnostics',
-    '2. Priority Insured Courier Dispatch',
-    '3. Live Milestone & Courier Tracking',
-  ],
+  shipWindow: storeConfig.trust.shipWindow,
+  warrantyLabel: storeConfig.trust.warrantyLabel,
+  returnSummary: storeConfig.trust.returnSummary,
+  nextSteps: storeConfig.trust.nextSteps,
 } as const;
 
 const PERSONA_MAP: Record<string, PersonaProfileMeta> = {

@@ -28,6 +28,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
+import { storeConfig } from '../config/store.config';
 import type {
   BuildSlot,
   CartQuoteBuildGroupInput,
@@ -51,7 +52,9 @@ import {
   STOREFRONT_TRUST_STANDARD,
   type PersonaIconKey,
 } from '../lib/personaProfiles';
+import { copyToClipboard } from '../lib/clipboard';
 import { getViewportBucket, trackEcommerceEvent } from './ClientSeoAndAnalytics';
+import { useFocusTrap } from './AccessibleModal';
 import { HardwareVisual } from './HardwareVisual';
 
 function renderConfiguratorPersonaIcon(iconKey: PersonaIconKey, className = 'h-3.5 w-3.5') {
@@ -101,29 +104,32 @@ interface BuildConfiguratorViewProps {
   onOpenProduct: (slug: string) => void;
 }
 
-const ZONE_LABELS: Record<TopologyZone, string> = {
-  compute: 'Core Compute',
-  display: 'Displays',
-  input: 'Input & Control',
-  studio: 'Audio / Creative',
-  power: 'Power & Protection',
-};
+const ZONE_LABELS: Record<TopologyZone, string> = storeConfig.configuratorZones.reduce(
+  (acc, zone) => {
+    acc[zone.id] = zone.label;
+    return acc;
+  },
+  {
+    compute: 'Core Compute',
+    display: 'Displays',
+    input: 'Input & Control',
+    studio: 'Audio / Creative',
+    power: 'Power & Protection',
+  } as Record<TopologyZone, string>
+);
 
-const ZONE_ORDER: TopologyZone[] = ['compute', 'display', 'input', 'studio', 'power'];
+const ZONE_ORDER: TopologyZone[] = storeConfig.configuratorZones.map((z) => z.id);
 
 function inferZoneFromProduct(product: Product): TopologyZone {
+  const configuredGroup = storeConfig.compatibilityGroups.find(
+    (g) => g.id === product.swapGroup
+  );
+  if (configuredGroup) return configuredGroup.zone;
   const key = `${product.swapGroup} ${product.category} ${product.subcategory}`.toLowerCase();
-  if (key.includes('monitor') || key.includes('display') || key.includes('arm') || key.includes('extender')) {
-    return 'display';
-  }
-  if (key.includes('mouse') || key.includes('keyboard') || key.includes('tablet') || key.includes('stylus') || key.includes('pen')) {
-    return 'input';
-  }
-  if (key.includes('audio') || key.includes('mic') || key.includes('headset') || key.includes('webcam') || key.includes('light') || key.includes('camera')) {
-    return 'studio';
-  }
-  if (key.includes('ups') || key.includes('power') || key.includes('dock') || key.includes('bag')) {
-    return 'power';
+  for (const zone of storeConfig.configuratorZones) {
+    if (zone.keywords.some((kw) => key.includes(kw.toLowerCase()))) {
+      return zone.id;
+    }
   }
   return 'compute';
 }
@@ -170,6 +176,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
   const [preloadedNotice, setPreloadedNotice] = React.useState('');
   const [shareUrl, setShareUrl] = React.useState('');
   const [copiedShare, setCopiedShare] = React.useState(false);
+  const [copyShareFailed, setCopyShareFailed] = React.useState(false);
   const [slotDefaultsMap, setSlotDefaultsMap] = React.useState<Record<string, Product | undefined>>({});
   const [liveAnnouncement, setLiveAnnouncement] = React.useState('');
   const [loading, setLoading] = React.useState(true);
@@ -177,6 +184,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
   const prevAppliedTierRef = React.useRef<number | null>(null);
   const milestonesLoggedRef = React.useRef<Set<number>>(new Set());
   const draftHydratedRef = React.useRef(false);
+  const swapDrawerRef = React.useRef<HTMLDivElement | null>(null);
 
   // Fetch build details from server & restore draft / preselected catalog SKU
   React.useEffect(() => {
@@ -386,14 +394,11 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
     }, 210);
   }, []);
 
-  React.useEffect(() => {
-    if (!swapDrawerSlot) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeSwapDrawer();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [swapDrawerSlot, closeSwapDrawer]);
+  useFocusTrap({
+    isOpen: Boolean(swapDrawerSlot),
+    containerRef: swapDrawerRef,
+    onClose: closeSwapDrawer,
+  });
 
   const handleConfirmSwap = async (slot: BuildSlot, targetProduct: Product) => {
     if (!build) return;
@@ -524,11 +529,17 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
     }
   };
 
-  const handleCopyShare = () => {
+  const handleCopyShare = async () => {
     if (!shareUrl) return;
-    navigator.clipboard?.writeText(shareUrl).catch(() => {});
-    setCopiedShare(true);
-    window.setTimeout(() => setCopiedShare(false), 2000);
+    const ok = await copyToClipboard(shareUrl);
+    if (ok) {
+      setCopyShareFailed(false);
+      setCopiedShare(true);
+      window.setTimeout(() => setCopiedShare(false), 2000);
+    } else {
+      setCopiedShare(false);
+      setCopyShareFailed(true);
+    }
   };
 
   const handleAddBuildToBagClick = () => {
@@ -755,15 +766,28 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
           <span className="font-medium">{saveMessage}</span>
           <div className="flex flex-wrap items-center gap-2">
             {shareUrl && (
-              <button
-                type="button"
-                onClick={handleCopyShare}
-                className="inline-flex h-8 items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 font-semibold text-[var(--text-primary)]"
-                style={{ borderRadius: 'var(--radius-button)' }}
-              >
-                {copiedShare ? <Check className="h-3.5 w-3.5 text-[var(--status-success-ink)]" /> : <Copy className="h-3.5 w-3.5" />}
-                {copiedShare ? 'Copied Link' : 'Copy Share Link'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopyShare}
+                  className="inline-flex h-10 items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 font-semibold text-[var(--text-primary)]"
+                  style={{ borderRadius: 'var(--radius-button)' }}
+                >
+                  {copiedShare ? <Check className="h-3.5 w-3.5 text-[var(--status-success-ink)]" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedShare ? 'Copied Link' : 'Copy Share Link'}
+                </button>
+                {copyShareFailed && (
+                  <input
+                    type="text"
+                    readOnly
+                    value={shareUrl}
+                    aria-label="Share link fallback — copy manually"
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="font-mono-num h-10 w-56 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-[11px] text-[var(--text-primary)]"
+                    style={{ borderRadius: 'var(--radius-button)' }}
+                  />
+                )}
+              </div>
             )}
             {savedWasPublic && onOpenCommunity && (
               <button
@@ -942,6 +966,10 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                 <img
                   src={heroImg}
                   alt={build.name}
+                  width={96}
+                  height={48}
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="hidden h-12 w-24 border border-[var(--border-hairline)] object-cover sm:block"
                   style={{ borderRadius: 'var(--radius-button)' }}
@@ -1199,7 +1227,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                               type="button"
                               onClick={() => handleSlotQtyChange(slot, -1)}
                               disabled={qty <= 1}
-                              className="inline-flex h-8 w-8 items-center justify-center disabled:opacity-40"
+                              className="inline-flex h-10 w-10 items-center justify-center disabled:opacity-40"
                               aria-label={`Decrease quantity for ${slot.roleLabel}`}
                             >
                               <Minus className="h-3.5 w-3.5" />
@@ -1211,7 +1239,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                               type="button"
                               onClick={() => handleSlotQtyChange(slot, 1)}
                               disabled={qty >= slot.maxQty}
-                              className="inline-flex h-8 w-8 items-center justify-center disabled:opacity-40"
+                              className="inline-flex h-10 w-10 items-center justify-center disabled:opacity-40"
                               aria-label={`Increase quantity for ${slot.roleLabel}`}
                             >
                               <Plus className="h-3.5 w-3.5" />
@@ -1226,7 +1254,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                             setSwapDrawerClosing(false);
                             setSwapDrawerSlot(slot);
                           }}
-                          className="inline-flex h-9 items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)]"
+                          className="inline-flex h-11 items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)]"
                           style={{ borderRadius: 'var(--radius-button)' }}
                         >
                           <ArrowLeftRight className="h-3.5 w-3.5 text-[var(--brand-primary-ink)]" />
@@ -1394,7 +1422,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
         {/* Right 4 Columns: Sticky Tiered Discount Progress & Bundle Total */}
         <aside className="lg:col-span-4">
           <div
-            className="sticky top-20 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-sm"
+            className="sticky top-20 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-sm lg:max-h-[calc(100vh-5.5rem)] lg:overflow-y-auto"
             style={{ borderRadius: 'var(--radius-card)' }}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1568,21 +1596,21 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
         </aside>
       </div>
 
-      {/* Slim Mobile Sticky Action Bar (capped well under 15% mobile height) */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 px-4 py-2.5 backdrop-blur-sm lg:hidden">
+      {/* Slim Mobile Sticky Action Bar (capped well under 15% mobile height + safe-area inset) */}
+      <div className="sb-safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 px-4 pt-2.5 backdrop-blur-sm lg:hidden">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
-          <div>
-            <p className="text-[11px] font-semibold text-[var(--status-success-ink)]">
+          <div className="min-w-0">
+            <p className="truncate text-[11px] font-semibold text-[var(--status-success-ink)]">
               {buildQuote?.completionPercent ?? 100}% Build · {buildQuote?.appliedTierPercent ?? 0}% Tier Off
             </p>
-            <p className="font-mono-num text-base font-bold text-[var(--text-primary)]">
+            <p className="font-mono-num truncate text-base font-bold text-[var(--text-primary)]">
               {formatMoney(buildQuote?.netTotalDisplay ?? 0, currency)}
             </p>
           </div>
           <button
             type="button"
             onClick={handleAddBuildToBagClick}
-            className="inline-flex h-10 items-center gap-1.5 px-4 text-xs font-semibold"
+            className="inline-flex h-11 shrink-0 items-center gap-1.5 px-4 text-xs font-semibold"
             style={{
               backgroundColor: 'var(--brand-primary)',
               color: 'var(--on-primary)',
@@ -1609,7 +1637,8 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
           }}
         >
           <div
-            className={`max-h-[88vh] w-full max-w-xl overflow-y-auto border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 text-[var(--text-primary)] shadow-2xl sm:h-full sm:max-h-none sm:max-w-lg sm:border-y-0 sm:border-r-0 ${
+            ref={swapDrawerRef}
+            className={`sb-safe-bottom max-h-[88vh] w-full max-w-xl overflow-y-auto border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 text-[var(--text-primary)] shadow-2xl sm:h-full sm:max-h-none sm:max-w-lg sm:border-y-0 sm:border-r-0 ${
               swapDrawerClosing ? 'sb-sheet-out' : 'sb-sheet-in'
             }`}
             style={{ borderRadius: 'var(--radius-card)' }}
@@ -1629,7 +1658,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
               <button
                 type="button"
                 onClick={closeSwapDrawer}
-                className="inline-flex h-9 w-9 items-center justify-center border border-[var(--border-hairline)] transition-colors hover:border-[var(--brand-primary)]"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center border border-[var(--border-hairline)] transition-colors hover:border-[var(--brand-primary)]"
                 style={{ borderRadius: 'var(--radius-button)' }}
                 aria-label="Close swap drawer"
               >

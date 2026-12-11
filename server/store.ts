@@ -23,40 +23,26 @@ import type {
   ThemeKey,
 } from '../src/types';
 import { DEFAULT_STOREFRONT_FAQS } from '../src/lib/storefrontFaqs';
+import { LocalJsonStoreAdapter } from './adapters/localJsonAdapter';
+import { PostgresStoreAdapter } from './adapters/postgresAdapter';
+import type {
+  CustomerRecord,
+  PasswordResetRecord,
+  ProcessedWebhookEvent,
+  SpaceBuildsDatabase,
+  StoreRepository,
+} from './adapters/types';
+import { validateEnvConfig } from './env';
 import { buildValidatedColorScheme, hashPassword } from './security';
 import { SEED_CATALOG } from './seedCatalog';
 
-export interface CustomerRecord {
-  id: string;
-  email: string;
-  passwordHash: string;
-  fullName: string;
-  referralCode: string;
-  referredByCustomerId?: string;
-  createdAt: string;
-}
-
-export interface SpaceBuildsDatabase {
-  catalogSeedVersion?: number;
-  adminCredentialHash: string | null;
-  storeProfile: StoreProfile;
-  themes: ThemeConfig[];
-  brandColors: BrandColorScheme;
-  currencies: CurrencyConfig[];
-  socialAccounts: SocialAccount[];
-  legalDocuments: LegalDocument[];
-  analytics: AnalyticsIntegration;
-  referralRules: ReferralRuleConfig;
-  adminGuide: AdminGuideArticle[];
-  storefrontFaqs: StorefrontFaqItem[];
-  products: Product[];
-  builds: CustomBuild[];
-  promotions: CustomerPromotion[];
-  customers: CustomerRecord[];
-  savedBuilds: SavedBuild[];
-  orders: Order[];
-  referralLedger: ReferralLedgerEntry[];
-}
+export type {
+  CustomerRecord,
+  PasswordResetRecord,
+  ProcessedWebhookEvent,
+  SpaceBuildsDatabase,
+  StoreRepository,
+};
 
 const CURRENT_CATALOG_SEED_VERSION = 2;
 
@@ -86,16 +72,8 @@ interface RawSeedCatalog {
   products: RawSeedProduct[];
 }
 
-const IS_SERVERLESS = Boolean(
-  process.env.VERCEL ||
-    process.env.VERCEL_ENV ||
-    process.env.AWS_LAMBDA_FUNCTION_NAME ||
-    process.env.NOW_REGION
-);
 const BUNDLED_DATA_DIR = path.resolve(process.cwd(), 'data');
 const BUNDLED_DB_PATH = path.join(BUNDLED_DATA_DIR, 'space-builds-db.json');
-const RUNTIME_DATA_DIR = IS_SERVERLESS ? '/tmp' : BUNDLED_DATA_DIR;
-const RUNTIME_DB_PATH = path.join(RUNTIME_DATA_DIR, 'space-builds-db.json');
 const SEED_PATH = path.resolve(
   process.cwd(),
   'public/assets/aistudio/space_builds_test_catalogs_space_builds_test_catalog_981b43a5.json'
@@ -123,7 +101,7 @@ function defaultTiers(): BuildDiscountTier[] {
   ];
 }
 
-function createInitialSeedDatabase(): SpaceBuildsDatabase {
+export function createInitialSeedDatabase(): SpaceBuildsDatabase {
   let seed: RawSeedCatalog;
   if (fs.existsSync(SEED_PATH)) {
     const rawJson = fs.readFileSync(SEED_PATH, 'utf-8');
@@ -1003,7 +981,7 @@ function createInitialSeedDatabase(): SpaceBuildsDatabase {
   ];
 
   const brandColors = buildValidatedColorScheme({
-    primaryHex: '#0284C7',
+    primaryHex: '#0369A1',
     accentHex: '#0EA5E9',
     surfaceTintHex: '#F0F9FF',
   });
@@ -1418,6 +1396,8 @@ Referral commissions follow the store's active open-book commission rules and cl
   return {
     catalogSeedVersion: CURRENT_CATALOG_SEED_VERSION,
     adminCredentialHash: null,
+    adminSetupConsumed: false,
+    orderSequence: 1042,
     storeProfile,
     themes,
     brandColors,
@@ -1435,150 +1415,178 @@ Referral commissions follow the store's active open-book commission rules and cl
     savedBuilds,
     orders,
     referralLedger,
+    passwordResetTokens: [],
+    processedWebhookEvents: [],
   };
 }
 
-let cachedDb: SpaceBuildsDatabase | null = null;
+export function normalizeLoadedDatabase(parsed: SpaceBuildsDatabase): SpaceBuildsDatabase {
+  if (!parsed.storeProfile.discountPrecedence) {
+    parsed.storeProfile.discountPrecedence = 'stack_both';
+  }
+  if (!Array.isArray(parsed.referralLedger)) {
+    parsed.referralLedger = [];
+  }
+  if (!Array.isArray(parsed.promotions)) {
+    parsed.promotions = [];
+  }
+  if (!Array.isArray(parsed.passwordResetTokens)) {
+    parsed.passwordResetTokens = [];
+  }
+  if (!Array.isArray(parsed.processedWebhookEvents)) {
+    parsed.processedWebhookEvents = [];
+  }
+  if (typeof parsed.orderSequence !== 'number') {
+    parsed.orderSequence = 1042;
+  }
+
+  const hasLegacyFictionalCatalog =
+    (parsed.catalogSeedVersion ?? 1) < CURRENT_CATALOG_SEED_VERSION ||
+    (parsed.products || []).some(
+      (p) =>
+        p.name.startsWith('Aether AI Pro') ||
+        p.name.startsWith('DevCore Pro') ||
+        p.name.startsWith('DeskLine 14')
+    );
+
+  if (hasLegacyFictionalCatalog) {
+    const fresh = createInitialSeedDatabase();
+    const seedSkus = new Set(fresh.products.map((p) => p.sku));
+    const customOwnerProducts = (parsed.products || []).filter((p) => !seedSkus.has(p.sku));
+
+    const existingBuildMap = new Map((parsed.builds || []).map((b) => [b.slug, b]));
+    const upgradedBuilds = fresh.builds.map((fb) => {
+      const prev = existingBuildMap.get(fb.slug);
+      return prev
+        ? {
+            ...fb,
+            isActive: prev.isActive,
+            placementTier: prev.placementTier,
+            discountTiers: prev.discountTiers,
+          }
+        : fb;
+    });
+    const freshBuildSlugs = new Set(fresh.builds.map((b) => b.slug));
+    const customOwnerBuilds = (parsed.builds || []).filter((b) => !freshBuildSlugs.has(b.slug));
+
+    const freshProductBySku = new Map(fresh.products.map((p) => [p.sku, p]));
+    const upgradedOrders = (parsed.orders || []).map((order) => ({
+      ...order,
+      itemsSummary: order.itemsSummary.map((line) => {
+        const matched = freshProductBySku.get(line.sku);
+        return matched ? { ...line, name: matched.name } : line;
+      }),
+    }));
+
+    parsed.catalogSeedVersion = CURRENT_CATALOG_SEED_VERSION;
+    parsed.products = [...fresh.products, ...customOwnerProducts];
+    parsed.builds = [...upgradedBuilds, ...customOwnerBuilds];
+    parsed.orders = upgradedOrders;
+    return parsed;
+  }
+
+  for (const prod of parsed.products || []) {
+    if (prod.brand && prod.brand[0] !== prod.brand[0].toUpperCase()) {
+      prod.brand = prod.brand.charAt(0).toUpperCase() + prod.brand.slice(1);
+    }
+    if (Array.isArray(prod.keySpecs) && prod.keySpecs.length > 1) {
+      const stitched: string[] = [];
+      for (let i = 0; i < prod.keySpecs.length; i += 1) {
+        const cur = prod.keySpecs[i];
+        const next = prod.keySpecs[i + 1];
+        if (next && /(?:^|[\s(])\d{1,3}$/.test(cur) && /^\d{3}(\b|[^0-9])/.test(next)) {
+          stitched.push(`${cur},${next}`);
+          i += 1;
+        } else {
+          stitched.push(cur);
+        }
+      }
+      prod.keySpecs = stitched;
+    }
+  }
+
+  if (!Array.isArray(parsed.savedBuilds)) {
+    parsed.savedBuilds = [];
+  }
+  const existingSavedIds = new Set(parsed.savedBuilds.map((sb) => sb.id));
+  const freshCommunitySeeds = createInitialSeedDatabase().savedBuilds;
+  for (const seedSb of freshCommunitySeeds) {
+    if (!existingSavedIds.has(seedSb.id) && seedSb.id.startsWith('saved-comm-')) {
+      parsed.savedBuilds.push(seedSb);
+    }
+  }
+  const alexSaved = parsed.savedBuilds.find((sb) => sb.id === 'saved-alex-studio');
+  if (alexSaved && typeof alexSaved.isPublic !== 'boolean') {
+    alexSaved.isPublic = true;
+    alexSaved.authorDisplayName = alexSaved.authorDisplayName || 'Alex R.';
+    alexSaved.notes =
+      alexSaved.notes ||
+      'Calibrated dual 27-inch BenQ 4K workflow + Wacom Cintiq 16 for brand and packaging sprints.';
+    alexSaved.cloneCount = typeof alexSaved.cloneCount === 'number' ? alexSaved.cloneCount : 19;
+  }
+
+  if (!Array.isArray(parsed.storefrontFaqs)) {
+    parsed.storefrontFaqs = DEFAULT_STOREFRONT_FAQS.map((faq) => ({ ...faq }));
+  }
+
+  return parsed;
+}
+
+let activeRepository: StoreRepository | null = null;
+
+function createRepositoryFromEnv(): StoreRepository {
+  const env = validateEnvConfig();
+  if (env.storageAdapter === 'postgres') {
+    return new PostgresStoreAdapter({
+      connectionString: env.databaseUrl,
+      createSeed: createInitialSeedDatabase,
+      normalizeLoaded: normalizeLoadedDatabase,
+    });
+  }
+
+  const runtimeFilePath = env.isServerless
+    ? '/tmp/space-builds-db.json'
+    : BUNDLED_DB_PATH;
+  return new LocalJsonStoreAdapter({
+    filePath: runtimeFilePath,
+    mode: env.storageAdapter === 'memory' ? 'memory' : 'local-json',
+    isServerless: env.isServerless,
+    createSeed: createInitialSeedDatabase,
+    normalizeLoaded: normalizeLoadedDatabase,
+  });
+}
+
+export function getRepository(): StoreRepository {
+  if (!activeRepository) {
+    activeRepository = createRepositoryFromEnv();
+  }
+  return activeRepository;
+}
+
+export async function initStoreRepository(): Promise<StoreRepository> {
+  const repo = getRepository();
+  await repo.init();
+  return repo;
+}
+
+export function resetRepositoryForTesting(): void {
+  activeRepository = null;
+}
 
 export function getDb(): SpaceBuildsDatabase {
-  if (cachedDb) return cachedDb;
-  const candidatePaths = Array.from(new Set([RUNTIME_DB_PATH, BUNDLED_DB_PATH]));
-  try {
-    const existingPath = candidatePaths.find((p) => fs.existsSync(p));
-    if (existingPath) {
-      const raw = fs.readFileSync(existingPath, 'utf-8');
-      const parsed = JSON.parse(raw) as SpaceBuildsDatabase;
-      if (!parsed.storeProfile.discountPrecedence) {
-        parsed.storeProfile.discountPrecedence = 'stack_both';
-      }
-      if (!Array.isArray(parsed.referralLedger)) {
-        parsed.referralLedger = [];
-      }
-      if (!Array.isArray(parsed.promotions)) {
-        parsed.promotions = [];
-      }
-
-      const hasLegacyFictionalCatalog =
-        (parsed.catalogSeedVersion ?? 1) < CURRENT_CATALOG_SEED_VERSION ||
-        (parsed.products || []).some(
-          (p) =>
-            p.name.startsWith('Aether AI Pro') ||
-            p.name.startsWith('DevCore Pro') ||
-            p.name.startsWith('DeskLine 14')
-        );
-
-      if (hasLegacyFictionalCatalog) {
-        const fresh = createInitialSeedDatabase();
-        const seedSkus = new Set(fresh.products.map((p) => p.sku));
-        const customOwnerProducts = (parsed.products || []).filter((p) => !seedSkus.has(p.sku));
-
-        const existingBuildMap = new Map((parsed.builds || []).map((b) => [b.slug, b]));
-        const upgradedBuilds = fresh.builds.map((fb) => {
-          const prev = existingBuildMap.get(fb.slug);
-          return prev
-            ? {
-                ...fb,
-                isActive: prev.isActive,
-                placementTier: prev.placementTier,
-                discountTiers: prev.discountTiers,
-              }
-            : fb;
-        });
-        const freshBuildSlugs = new Set(fresh.builds.map((b) => b.slug));
-        const customOwnerBuilds = (parsed.builds || []).filter((b) => !freshBuildSlugs.has(b.slug));
-
-        const freshProductBySku = new Map(fresh.products.map((p) => [p.sku, p]));
-        const upgradedOrders = (parsed.orders || []).map((order) => ({
-          ...order,
-          itemsSummary: order.itemsSummary.map((line) => {
-            const matched = freshProductBySku.get(line.sku);
-            return matched ? { ...line, name: matched.name } : line;
-          }),
-        }));
-
-        parsed.catalogSeedVersion = CURRENT_CATALOG_SEED_VERSION;
-        parsed.products = [...fresh.products, ...customOwnerProducts];
-        parsed.builds = [...upgradedBuilds, ...customOwnerBuilds];
-        parsed.orders = upgradedOrders;
-        saveDb(parsed);
-        return parsed;
-      }
-
-      let repairedNumericSpecs = false;
-      for (const prod of parsed.products || []) {
-        if (prod.brand && prod.brand[0] !== prod.brand[0].toUpperCase()) {
-          prod.brand = prod.brand.charAt(0).toUpperCase() + prod.brand.slice(1);
-        }
-        if (Array.isArray(prod.keySpecs) && prod.keySpecs.length > 1) {
-          const stitched: string[] = [];
-          for (let i = 0; i < prod.keySpecs.length; i += 1) {
-            const cur = prod.keySpecs[i];
-            const next = prod.keySpecs[i + 1];
-            if (next && /(?:^|[\s(])\d{1,3}$/.test(cur) && /^\d{3}(\b|[^0-9])/.test(next)) {
-              stitched.push(`${cur},${next}`);
-              i += 1;
-              repairedNumericSpecs = true;
-            } else {
-              stitched.push(cur);
-            }
-          }
-          prod.keySpecs = stitched;
-        }
-      }
-      if (!Array.isArray(parsed.savedBuilds)) {
-        parsed.savedBuilds = [];
-      }
-      const existingSavedIds = new Set(parsed.savedBuilds.map((sb) => sb.id));
-      let updatedCommunitySeeds = false;
-      const freshCommunitySeeds = createInitialSeedDatabase().savedBuilds;
-      for (const seedSb of freshCommunitySeeds) {
-        if (!existingSavedIds.has(seedSb.id) && seedSb.id.startsWith('saved-comm-')) {
-          parsed.savedBuilds.push(seedSb);
-          updatedCommunitySeeds = true;
-        }
-      }
-      const alexSaved = parsed.savedBuilds.find((sb) => sb.id === 'saved-alex-studio');
-      if (alexSaved && typeof alexSaved.isPublic !== 'boolean') {
-        alexSaved.isPublic = true;
-        alexSaved.authorDisplayName = alexSaved.authorDisplayName || 'Alex R.';
-        alexSaved.notes =
-          alexSaved.notes ||
-          'Calibrated dual 27-inch BenQ 4K workflow + Wacom Cintiq 16 for brand and packaging sprints.';
-        alexSaved.cloneCount = typeof alexSaved.cloneCount === 'number' ? alexSaved.cloneCount : 19;
-        updatedCommunitySeeds = true;
-      }
-
-      if (!Array.isArray(parsed.storefrontFaqs)) {
-        parsed.storefrontFaqs = DEFAULT_STOREFRONT_FAQS.map((faq) => ({ ...faq }));
-        updatedCommunitySeeds = true;
-      }
-
-      if (repairedNumericSpecs || updatedCommunitySeeds) {
-        saveDb(parsed);
-      }
-      cachedDb = parsed;
-      return cachedDb;
-    }
-  } catch (err) {
-    console.warn('Reinitializing Space Builds DB from canonical seed due to read error:', err);
-  }
-  const initial = createInitialSeedDatabase();
-  saveDb(initial);
-  return initial;
+  return getRepository().getSnapshot();
 }
 
 export function saveDb(db: SpaceBuildsDatabase): void {
-  cachedDb = db;
-  try {
-    if (!fs.existsSync(RUNTIME_DATA_DIR)) {
-      fs.mkdirSync(RUNTIME_DATA_DIR, { recursive: true });
-    }
-    const tmpPath = `${RUNTIME_DB_PATH}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(db, null, 2), 'utf-8');
-    fs.renameSync(tmpPath, RUNTIME_DB_PATH);
-  } catch (err) {
-    console.warn('Space Builds DB disk persistence skipped (read-only runtime):', err);
-  }
+  void getRepository().saveSnapshot(db);
+}
+
+export async function mutateDb<T>(fn: (db: SpaceBuildsDatabase) => T | Promise<T>): Promise<T> {
+  return getRepository().mutate(fn);
+}
+
+export function nextOrderNumber(db: SpaceBuildsDatabase): string {
+  return getRepository().nextOrderNumber(db);
 }
 
 export function getCategorySummaries(db: SpaceBuildsDatabase): CategorySummary[] {

@@ -1,40 +1,112 @@
 import type { Request } from 'express';
+import { storeConfig } from '../src/config/store.config';
 import { sortActiveStorefrontFaqs } from '../src/lib/storefrontFaqs';
 import { resolveBrandColorTokens } from '../src/lib/themePresets';
 import { escapeHtml } from './security';
 import { getActiveTheme, getCategorySummaries, type SpaceBuildsDatabase } from './store';
 
-function getBaseUrl(req: Request): string {
-  if (process.env.APP_URL) {
-    return process.env.APP_URL.replace(/\/+$/, '');
+function isValidHostnameWithOptionalPort(host: string): boolean {
+  return /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(host) && !host.includes('..');
+}
+
+function normalizeHostCandidate(raw?: string): string {
+  if (!raw) return '';
+  const first = raw.split(',')[0].trim();
+  if (!isValidHostnameWithOptionalPort(first)) return '';
+  return first.toLowerCase();
+}
+
+export function resolveTrustedBaseUrl(req: Request): string {
+  const configuredAppUrl = (process.env.APP_URL || process.env.SITE_URL || '').trim().replace(/\/+$/, '');
+  if (configuredAppUrl) {
+    return configuredAppUrl;
   }
-  const proto = (req.headers['x-forwarded-proto'] as string)?.split(',')[0] || req.protocol || 'http';
-  const host = (req.headers['x-forwarded-host'] as string)?.split(',')[0] || req.get('host') || 'localhost:3000';
-  return `${proto}://${host}`;
+
+  const trustedHosts = new Set<string>(['localhost', '127.0.0.1', 'localhost:3000', '127.0.0.1:3000']);
+  const vercelUrl = (process.env.VERCEL_URL || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  if (vercelUrl && isValidHostnameWithOptionalPort(vercelUrl)) {
+    trustedHosts.add(vercelUrl.toLowerCase());
+  }
+
+  const extraHosts = [
+    ...(process.env.TRUSTED_HOSTS || '').split(','),
+    ...(process.env.ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((o) => o.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '')),
+  ];
+  for (const h of extraHosts) {
+    const clean = normalizeHostCandidate(h);
+    if (clean) trustedHosts.add(clean);
+  }
+
+  const rawProto = ((req.headers['x-forwarded-proto'] as string) || req.protocol || 'http')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  const proto = rawProto === 'https' ? 'https' : 'http';
+
+  const forwardedHost = normalizeHostCandidate(req.headers['x-forwarded-host'] as string | undefined);
+  const directHost = normalizeHostCandidate(req.get('host'));
+  const candidate = forwardedHost || directHost;
+  const candidateHostname = candidate.split(':')[0];
+
+  if (candidate && (trustedHosts.has(candidate) || trustedHosts.has(candidateHostname))) {
+    return `${proto}://${candidate}`;
+  }
+
+  if (vercelUrl && isValidHostnameWithOptionalPort(vercelUrl)) {
+    return `https://${vercelUrl}`;
+  }
+
+  return 'http://localhost:3000';
+}
+
+function getBaseUrl(req: Request): string {
+  return resolveTrustedBaseUrl(req);
+}
+
+function resolveAbsoluteAssetUrl(baseUrl: string, assetPath: string): string {
+  if (!assetPath) return `${baseUrl}${storeConfig.seo.defaultOgImagePath}`;
+  if (assetPath.startsWith('http://') || assetPath.startsWith('https://')) return assetPath;
+  return `${baseUrl}${assetPath.startsWith('/') ? '' : '/'}${assetPath}`;
 }
 
 function buildRouteHeadModel(req: Request, db: SpaceBuildsDatabase) {
   const baseUrl = getBaseUrl(req);
   const reqPath = (req.originalUrl || req.path || '/').split('?')[0] || '/';
-  const storeName = db.storeProfile.storeName || 'Space Builds';
+  const storeName = db.storeProfile.storeName || storeConfig.identity.storeName;
   const activeTheme = getActiveTheme(db);
 
-  let title = `${storeName} — ${db.storeProfile.tagline || 'Custom PCs, Workstations, Laptops & Electronics'}`;
-  let description = db.storeProfile.aboutText.slice(0, 158);
+  let title = `${storeName} — ${db.storeProfile.tagline || storeConfig.identity.tagline}`;
+  let description = (db.storeProfile.aboutText || storeConfig.seo.defaultDescription).slice(0, 158);
   let canonical = `${baseUrl}${reqPath === '/' ? '' : reqPath}`;
+  let ogImage = resolveAbsoluteAssetUrl(baseUrl, storeConfig.seo.defaultOgImagePath);
+  const confirmedSocialUrls = (db.socialAccounts || [])
+    .filter((s) => s.isConfirmed && s.handleOrUrl.startsWith('http'))
+    .map((s) => s.handleOrUrl);
+  const sameAs = Array.from(new Set([...storeConfig.seo.sameAsUrls, ...confirmedSocialUrls]));
+
   const jsonLdBlocks: Record<string, unknown>[] = [
     {
       '@context': 'https://schema.org',
       '@type': 'Organization',
       name: storeName,
       url: baseUrl,
-      email: db.storeProfile.supportEmail,
-      telephone: db.storeProfile.supportPhone,
+      logo: resolveAbsoluteAssetUrl(baseUrl, storeConfig.identity.logoUrl),
+      ...(sameAs.length > 0 ? { sameAs } : {}),
+      email: db.storeProfile.supportEmail || storeConfig.identity.supportEmail,
+      telephone: db.storeProfile.supportPhone || storeConfig.identity.supportPhone,
+      contactPoint: {
+        '@type': 'ContactPoint',
+        contactType: 'customer support',
+        email: db.storeProfile.supportEmail || storeConfig.identity.supportEmail,
+        telephone: db.storeProfile.supportPhone || storeConfig.identity.supportPhone,
+      },
       address: {
         '@type': 'PostalAddress',
-        streetAddress: db.storeProfile.physicalAddress,
-        addressLocality: db.storeProfile.city,
-        addressCountry: db.storeProfile.country,
+        streetAddress: db.storeProfile.physicalAddress || storeConfig.identity.physicalAddress,
+        addressLocality: db.storeProfile.city || storeConfig.identity.city,
+        addressCountry: db.storeProfile.country || storeConfig.identity.country,
       },
     },
   ];
@@ -88,6 +160,9 @@ function buildRouteHeadModel(req: Request, db: SpaceBuildsDatabase) {
       title = prod.seo.title;
       description = prod.seo.description;
       canonical = `${baseUrl}${prod.seo.canonicalPath}`;
+      if (prod.imageUrl) {
+        ogImage = resolveAbsoluteAssetUrl(baseUrl, prod.imageUrl);
+      }
       jsonLdBlocks.push(
         {
           '@context': 'https://schema.org',
@@ -157,11 +232,11 @@ function buildRouteHeadModel(req: Request, db: SpaceBuildsDatabase) {
       canonical = `${baseUrl}/policies/${doc.slug}`;
     }
   } else if (reqPath === '/shop') {
-    title = `Hardware Catalog | ${storeName}`;
-    description = `Browse workstations, GPUs, monitors, keyboards, creator audio, and mobile gear at ${storeName}.`;
+    title = `${storeConfig.terminology.catalogTitle} | ${storeName}`;
+    description = `Browse ${storeConfig.terminology.itemPlural.toLowerCase()}, curated kits, and accessories at ${storeName}.`;
   } else if (reqPath === '/community') {
-    title = `Community Custom Builds Gallery | ${storeName}`;
-    description = `Browse real customer workstation, developer, creator, and gaming builds on ${storeName} and clone any setup straight into the configurator.`;
+    title = `${storeConfig.terminology.communityTitle} | ${storeName}`;
+    description = `Browse verified ${storeConfig.terminology.bundlePlural.toLowerCase()} on ${storeName} and clone any setup straight into the configurator.`;
   }
 
   const activeStorefrontFaqs = sortActiveStorefrontFaqs(db.storefrontFaqs || []);
@@ -180,6 +255,9 @@ function buildRouteHeadModel(req: Request, db: SpaceBuildsDatabase) {
   const tags: string[] = [
     `<link rel="canonical" href="${escapeHtml(canonical)}" />`,
     `<meta property="og:url" content="${escapeHtml(canonical)}" />`,
+    `<meta property="og:image" content="${escapeHtml(ogImage)}" />`,
+    `<meta name="twitter:card" content="summary_large_image" />`,
+    `<meta name="twitter:image" content="${escapeHtml(ogImage)}" />`,
     `<meta name="theme-active" content="${escapeHtml(activeTheme.themeKey)}" />`,
   ];
 
@@ -212,6 +290,7 @@ function buildRouteHeadModel(req: Request, db: SpaceBuildsDatabase) {
     themeKey: resolvedTheme.themeKey,
     themeMode: resolvedTheme.mode,
     heroMode: resolvedTheme.heroMode,
+    layoutVariant: resolvedTheme.layoutVariant,
     extraHeadTags: tags.join('\n    '),
   };
 }
@@ -221,14 +300,14 @@ export function buildSsrHeadTags(req: Request, db: SpaceBuildsDatabase): string 
 }
 
 export function applySsrHeadToHtml(template: string, req: Request, db: SpaceBuildsDatabase): string {
-  const { title, description, themeKey, themeMode, heroMode, extraHeadTags } = buildRouteHeadModel(req, db);
+  const { title, description, themeKey, themeMode, heroMode, layoutVariant, extraHeadTags } = buildRouteHeadModel(req, db);
   const safeTitle = escapeHtml(title);
   const safeDesc = escapeHtml(description);
 
   return template
     .replace(
       /<html\s+lang="([^"]*)"(?![^>]*data-theme=)/i,
-      `<html lang="$1" data-theme="${escapeHtml(themeKey)}" data-theme-mode="${escapeHtml(themeMode)}" data-hero-mode="${escapeHtml(heroMode)}"`
+      `<html lang="$1" data-theme="${escapeHtml(themeKey)}" data-theme-mode="${escapeHtml(themeMode)}" data-hero-mode="${escapeHtml(heroMode)}" data-layout-variant="${escapeHtml(layoutVariant)}"`
     )
     .replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`)
     .replace(

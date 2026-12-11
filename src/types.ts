@@ -242,6 +242,17 @@ export interface OrderTrackingEvent {
   timestamp: string;
 }
 
+export type PaymentProviderId = 'manual_demo' | 'stripe';
+
+export type PaymentStatus =
+  | 'unpaid'
+  | 'pending_payment'
+  | 'paid'
+  | 'failed'
+  | 'cancelled'
+  | 'refunded'
+  | 'manual_demo';
+
 export interface Order {
   orderNumber: string;
   customerId?: string;
@@ -254,7 +265,11 @@ export interface Order {
   buildTierDiscountDisplay: number;
   promoDiscountDisplay: number;
   grandTotalDisplay: number;
-  status: 'Confirmed' | 'Processing' | 'Shipped' | 'Delivered' | 'Cancelled';
+  status: 'Pending Payment' | 'Confirmed' | 'Processing' | 'Shipped' | 'Delivered' | 'Cancelled';
+  paymentStatus?: PaymentStatus;
+  paymentProvider?: PaymentProviderId;
+  paymentSessionId?: string;
+  paymentReference?: string;
   referralCodeUsed?: string;
   buildSlugs?: string[];
   itemsSummary: Array<{ sku: string; name: string; qty: number; buildName?: string; unitDisplay: number }>;
@@ -383,4 +398,10 @@ export interface StorefrontBootstrap {
   referralRules: ReferralRuleConfig;
   legalDocs: Array<Pick<LegalDocument, 'slug' | 'title' | 'isFinalized'>>;
   storefrontFaqs: StorefrontFaqItem[];
+  paymentCapabilities?: {
+    provider: PaymentProviderId;
+    mode: 'demo_manual' | 'live_gateway';
+    displayName: string;
+    supportsRetry: boolean;
+  };
 }

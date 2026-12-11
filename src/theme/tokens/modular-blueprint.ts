@@ -5,6 +5,7 @@ export const modularBlueprintPreset: ThemePreset = {
   displayName: 'Modular Grid / Blueprint',
   mode: 'light',
   heroMode: 'dark',
+  layoutVariant: 'blueprint-grid',
   surfaceGrammar: 'Cool slate-mist drafting plane with 1px structural schematic cells and near-zero 0–2px corner geometry',
   densityProfile: 'schematic',
   tokens: {

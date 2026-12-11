@@ -3,6 +3,7 @@ import { ArrowLeftRight, Check, Plus, X } from 'lucide-react';
 import type { CurrencyConfig, Product } from '../types';
 import { formatMoney, getDisplayProductPrices } from '../lib/currency';
 import { buildTechnicalSpecBreakdown } from '../lib/productSpecs';
+import { useFocusTrap } from './AccessibleModal';
 import { HardwareVisual } from './HardwareVisual';
 
 interface ProductComparisonModalProps {
@@ -153,22 +154,13 @@ export const ProductComparisonModal: React.FC<ProductComparisonModalProps> = ({
   onAddStandaloneItem,
 }) => {
   const [differencesOnly, setDifferencesOnly] = React.useState(false);
+  const modalRef = React.useRef<HTMLDivElement | null>(null);
 
-  React.useEffect(() => {
-    if (!isOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [isOpen, onClose]);
+  useFocusTrap({
+    isOpen,
+    containerRef: modalRef,
+    onClose,
+  });
 
   if (!isOpen) return null;
 
@@ -186,6 +178,7 @@ export const ProductComparisonModal: React.FC<ProductComparisonModalProps> = ({
       }}
     >
       <div
+        ref={modalRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="compare-modal-title"
@@ -212,7 +205,7 @@ export const ProductComparisonModal: React.FC<ProductComparisonModalProps> = ({
                 type="button"
                 onClick={() => setDifferencesOnly((prev) => !prev)}
                 aria-pressed={differencesOnly}
-                className={`inline-flex h-9 items-center gap-1.5 whitespace-nowrap border px-3 text-xs font-semibold transition-colors ${
+                className={`inline-flex h-11 items-center gap-1.5 whitespace-nowrap border px-3.5 text-xs font-semibold transition-colors ${
                   differencesOnly
                     ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
                     : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
@@ -235,7 +228,7 @@ export const ProductComparisonModal: React.FC<ProductComparisonModalProps> = ({
                   onClearAll();
                   onClose();
                 }}
-                className="inline-flex h-9 items-center whitespace-nowrap border border-[var(--border-hairline)] px-3 text-xs font-semibold text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+                className="inline-flex h-11 items-center whitespace-nowrap border border-[var(--border-hairline)] px-3.5 text-xs font-semibold text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
                 style={{ borderRadius: 'var(--radius-button)' }}
               >
                 Clear All
@@ -246,7 +239,7 @@ export const ProductComparisonModal: React.FC<ProductComparisonModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close product comparison"
-              className="inline-flex h-9 w-9 items-center justify-center border border-[var(--border-hairline)] text-[var(--text-secondary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]"
+              className="inline-flex h-11 w-11 items-center justify-center border border-[var(--border-hairline)] text-[var(--text-secondary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]"
               style={{ borderRadius: 'var(--radius-button)' }}
             >
               <X className="h-4 w-4" />
@@ -318,9 +311,10 @@ export const ProductComparisonModal: React.FC<ProductComparisonModalProps> = ({
                             type="button"
                             onClick={() => onRemoveProduct(product.sku)}
                             aria-label={`Remove ${product.name} from comparison`}
-                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+                            className="inline-flex h-10 w-10 shrink-0 items-center justify-center border border-transparent text-[var(--text-secondary)] transition-colors hover:border-[var(--border-hairline)] hover:text-[var(--text-primary)]"
+                            style={{ borderRadius: 'var(--radius-button)' }}
                           >
-                            <X className="h-3.5 w-3.5" />
+                            <X className="h-4 w-4" />
                           </button>
                         </div>
 

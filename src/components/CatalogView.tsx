@@ -1,5 +1,19 @@
 import React from 'react';
-import { ArrowRight, Layers, Plus, Search, SlidersHorizontal, Tag, X } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  ArrowRight,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Layers,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Tag,
+  X,
+} from 'lucide-react';
+import { storeConfig } from '../config/store.config';
+import type { StorefrontLayoutVariant } from '../theme';
 import type { CategorySummary, CurrencyConfig, CustomBuild, Product } from '../types';
 import { apiRequest } from '../lib/api';
 import { formatMoney, getDisplayProductPrices } from '../lib/currency';
@@ -13,12 +27,17 @@ interface CatalogViewProps {
   initialBuildName?: string;
   initialDealsOnly?: boolean;
   isStandalonePage?: boolean;
+  layoutVariant?: StorefrontLayoutVariant;
+  comparedSkus?: string[];
+  onToggleCompare?: (product: Product) => void;
   onOpenProduct: (slug: string) => void;
   onAddStandaloneItem: (product: Product) => void;
   onLaunchBuildSlug?: (slug: string) => void;
 }
 
 type SortMode = 'featured' | 'price-asc' | 'price-desc' | 'stock-desc';
+
+const CATALOG_PAGE_SIZE = 12;
 
 export const CatalogView: React.FC<CatalogViewProps> = ({
   currency,
@@ -27,45 +46,136 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   initialBuildName = '',
   initialDealsOnly = false,
   isStandalonePage = false,
+  layoutVariant = 'command-deck',
+  comparedSkus = [],
+  onToggleCompare,
   onOpenProduct,
   onAddStandaloneItem,
   onLaunchBuildSlug,
 }) => {
+  const initialQuery = React.useMemo(() => {
+    if (!isStandalonePage || typeof window === 'undefined') return new URLSearchParams();
+    return new URLSearchParams(window.location.search);
+  }, [isStandalonePage]);
+
   const [products, setProducts] = React.useState<Product[]>([]);
+  const [totalCount, setTotalCount] = React.useState(0);
+  const [totalPages, setTotalPages] = React.useState(1);
+  const [page, setPage] = React.useState(() => {
+    const p = Number(initialQuery.get('page'));
+    return Number.isFinite(p) && p >= 1 ? Math.floor(p) : 1;
+  });
   const [categories, setCategories] = React.useState<CategorySummary[]>([]);
   const [availableBrands, setAvailableBrands] = React.useState<string[]>([]);
   const [availableSpecs, setAvailableSpecs] = React.useState<string[]>([]);
 
-  const [selectedCategory, setSelectedCategory] = React.useState(initialCategorySlug);
-  const [selectedSubcategory, setSelectedSubcategory] = React.useState('');
-  const [selectedBuildName, setSelectedBuildName] = React.useState(initialBuildName);
-  const [selectedBrand, setSelectedBrand] = React.useState('');
-  const [selectedSpec, setSelectedSpec] = React.useState('');
-  const [minPriceUsd, setMinPriceUsd] = React.useState('');
-  const [maxPriceUsd, setMaxPriceUsd] = React.useState('');
-  const [search, setSearch] = React.useState('');
-  const [dealsOnly, setDealsOnly] = React.useState(initialDealsOnly);
-  const [inStockOnly, setInStockOnly] = React.useState(false);
-  const [sortMode, setSortMode] = React.useState<SortMode>('featured');
+  const [selectedCategory, setSelectedCategory] = React.useState(
+    () => initialCategorySlug || initialQuery.get('category') || ''
+  );
+  const [selectedSubcategory, setSelectedSubcategory] = React.useState(
+    () => initialQuery.get('subcategory') || ''
+  );
+  const [selectedBuildName, setSelectedBuildName] = React.useState(
+    () => initialBuildName || initialQuery.get('build') || ''
+  );
+  const [selectedBrand, setSelectedBrand] = React.useState(() => initialQuery.get('brand') || '');
+  const [selectedSpec, setSelectedSpec] = React.useState(() => initialQuery.get('spec') || '');
+  const [minPriceUsd, setMinPriceUsd] = React.useState(() => initialQuery.get('minPriceUsd') || '');
+  const [maxPriceUsd, setMaxPriceUsd] = React.useState(() => initialQuery.get('maxPriceUsd') || '');
+  const [searchInput, setSearchInput] = React.useState(() => initialQuery.get('search') || '');
+  const [debouncedSearch, setDebouncedSearch] = React.useState(
+    () => initialQuery.get('search') || ''
+  );
+  const [dealsOnly, setDealsOnly] = React.useState(
+    () => initialDealsOnly || initialQuery.get('deals') === 'true'
+  );
+  const [inStockOnly, setInStockOnly] = React.useState(
+    () => initialQuery.get('inStock') === 'true'
+  );
+  const [sortMode, setSortMode] = React.useState<SortMode>(() => {
+    const s = initialQuery.get('sort') as SortMode | null;
+    return s && ['featured', 'price-asc', 'price-desc', 'stock-desc'].includes(s) ? s : 'featured';
+  });
   const [filtersOpen, setFiltersOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
+  const [catalogError, setCatalogError] = React.useState('');
+  const [retryTick, setRetryTick] = React.useState(0);
 
   React.useEffect(() => {
     setSelectedCategory(initialCategorySlug);
     setSelectedSubcategory('');
+    setPage(1);
   }, [initialCategorySlug]);
 
   React.useEffect(() => {
     setSelectedBuildName(initialBuildName);
+    setPage(1);
   }, [initialBuildName]);
 
   React.useEffect(() => {
     setDealsOnly(initialDealsOnly);
+    setPage(1);
   }, [initialDealsOnly]);
 
+  // 300ms debounced search term update
   React.useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch((prev) => {
+        if (prev !== searchInput) {
+          setPage(1);
+        }
+        return searchInput;
+      });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
+
+  // Synchronize URL query parameters on standalone /shop or /categories/* views
+  React.useEffect(() => {
+    if (!isStandalonePage || typeof window === 'undefined') return;
+    const params = new URLSearchParams();
+    if (selectedCategory && !window.location.pathname.startsWith('/categories/')) {
+      params.set('category', selectedCategory);
+    }
+    if (selectedSubcategory) params.set('subcategory', selectedSubcategory);
+    if (selectedBuildName) params.set('build', selectedBuildName);
+    if (selectedBrand) params.set('brand', selectedBrand);
+    if (selectedSpec) params.set('spec', selectedSpec);
+    if (minPriceUsd.trim()) params.set('minPriceUsd', minPriceUsd.trim());
+    if (maxPriceUsd.trim()) params.set('maxPriceUsd', maxPriceUsd.trim());
+    if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
+    if (dealsOnly) params.set('deals', 'true');
+    if (inStockOnly) params.set('inStock', 'true');
+    if (sortMode !== 'featured') params.set('sort', sortMode);
+    if (page > 1) params.set('page', String(page));
+
+    const nextQs = params.toString();
+    const nextUrl = `${window.location.pathname}${nextQs ? `?${nextQs}` : ''}`;
+    const currentUrl = `${window.location.pathname}${window.location.search}`;
+    if (nextUrl !== currentUrl) {
+      window.history.replaceState({}, '', nextUrl);
+    }
+  }, [
+    isStandalonePage,
+    selectedCategory,
+    selectedSubcategory,
+    selectedBuildName,
+    selectedBrand,
+    selectedSpec,
+    minPriceUsd,
+    maxPriceUsd,
+    debouncedSearch,
+    dealsOnly,
+    inStockOnly,
+    sortMode,
+    page,
+  ]);
+
+  React.useEffect(() => {
+    const controller = new AbortController();
     let active = true;
     setLoading(true);
+    setCatalogError('');
     const params = new URLSearchParams();
     if (selectedCategory) params.set('category', selectedCategory);
     if (selectedSubcategory) params.set('subcategory', selectedSubcategory);
@@ -74,29 +184,42 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     if (selectedSpec) params.set('spec', selectedSpec);
     if (minPriceUsd.trim()) params.set('minPriceUsd', minPriceUsd.trim());
     if (maxPriceUsd.trim()) params.set('maxPriceUsd', maxPriceUsd.trim());
-    if (search.trim()) params.set('search', search.trim());
+    if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
     if (dealsOnly) params.set('deals', 'true');
     if (inStockOnly) params.set('inStock', 'true');
+    if (sortMode !== 'featured') params.set('sort', sortMode);
+    params.set('page', String(page));
+    params.set('limit', String(CATALOG_PAGE_SIZE));
 
     apiRequest<{
       products: Product[];
+      totalCount?: number;
+      page?: number;
+      totalPages?: number;
       categories: CategorySummary[];
       brands?: string[];
       specFacets?: string[];
-    }>(`/api/catalog/products?${params.toString()}`)
+    }>(`/api/catalog/products?${params.toString()}`, { signal: controller.signal })
       .then((res) => {
         if (!active) return;
         setProducts(res.products);
+        setTotalCount(typeof res.totalCount === 'number' ? res.totalCount : res.products.length);
+        setTotalPages(typeof res.totalPages === 'number' ? res.totalPages : 1);
         setCategories(res.categories);
         if (Array.isArray(res.brands)) setAvailableBrands(res.brands);
         if (Array.isArray(res.specFacets)) setAvailableSpecs(res.specFacets);
+        setLoading(false);
       })
-      .finally(() => {
-        if (active) setLoading(false);
+      .catch((err) => {
+        if (!active) return;
+        if ((err as Error).name === 'AbortError') return;
+        setCatalogError((err as Error).message || 'Unable to load hardware catalog.');
+        setLoading(false);
       });
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, [
     selectedCategory,
@@ -106,31 +229,15 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     selectedSpec,
     minPriceUsd,
     maxPriceUsd,
-    search,
+    debouncedSearch,
     dealsOnly,
     inStockOnly,
+    sortMode,
+    page,
+    retryTick,
   ]);
 
-  const sortedProducts = React.useMemo(() => {
-    if (sortMode === 'featured') return products;
-    const copy = [...products];
-    if (sortMode === 'price-asc') {
-      copy.sort(
-        (a, b) =>
-          getDisplayProductPrices(a, currency).effective -
-          getDisplayProductPrices(b, currency).effective
-      );
-    } else if (sortMode === 'price-desc') {
-      copy.sort(
-        (a, b) =>
-          getDisplayProductPrices(b, currency).effective -
-          getDisplayProductPrices(a, currency).effective
-      );
-    } else if (sortMode === 'stock-desc') {
-      copy.sort((a, b) => b.stockQty - a.stockQty);
-    }
-    return copy;
-  }, [products, sortMode, currency]);
+  const sortedProducts = products;
 
   const activeCategoryObj = categories.find((c) => c.slug === selectedCategory);
   const activeBuildObj = builds.find(
@@ -155,9 +262,11 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     setSelectedSpec('');
     setMinPriceUsd('');
     setMaxPriceUsd('');
-    setSearch('');
+    setSearchInput('');
+    setDebouncedSearch('');
     setDealsOnly(false);
     setInStockOnly(false);
+    setPage(1);
   };
 
   const HeadingTag = isStandalonePage ? 'h1' : 'h2';
@@ -173,12 +282,12 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
               : activeBuildObj
                 ? `Used in ${activeBuildObj.name}`
                 : dealsOnly
-                  ? 'Storefront Hardware Sales'
-                  : 'Hardware Catalog'}
+                  ? `Storefront ${storeConfig.terminology.itemPlural} Sales`
+                  : storeConfig.terminology.catalogTitle}
           </HeadingTag>
           <p className="mt-1.5 text-xs text-[var(--text-secondary)] sm:text-sm">
             <span className="font-mono-num font-medium text-[var(--text-primary)]">
-              {loading ? 'Loading...' : `${sortedProducts.length} items`}
+              {loading ? 'Loading...' : `${totalCount} items`}
             </span>
             {activeBuildObj && (
               <>
@@ -239,11 +348,11 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-secondary)]" />
             <input
               type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search hardware..."
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder={storeConfig.terminology.searchPlaceholder}
               aria-label="Search catalog products"
-              className="h-10 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-9 pr-3 text-sm text-[var(--text-primary)] outline-none transition-colors focus:border-[var(--brand-primary)]"
+              className="h-11 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-9 pr-3 text-sm text-[var(--text-primary)] outline-none transition-colors focus:border-[var(--brand-primary)]"
               style={{ borderRadius: 'var(--radius-button)' }}
             />
           </div>
@@ -254,8 +363,11 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           <select
             id="catalog-sort-select"
             value={sortMode}
-            onChange={(e) => setSortMode(e.target.value as SortMode)}
-            className="h-10 cursor-pointer border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] outline-none transition-colors hover:border-[var(--brand-primary)] focus:border-[var(--brand-primary)]"
+            onChange={(e) => {
+              setSortMode(e.target.value as SortMode);
+              setPage(1);
+            }}
+            className="h-11 cursor-pointer border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] outline-none transition-colors hover:border-[var(--brand-primary)] focus:border-[var(--brand-primary)]"
             style={{ borderRadius: 'var(--radius-button)' }}
             aria-label="Sort catalog"
           >
@@ -296,8 +408,11 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           >
             <button
               type="button"
-              onClick={() => setSelectedBuildName('')}
-              className={`inline-flex h-8 shrink-0 items-center whitespace-nowrap border px-3 text-xs font-semibold transition-colors ${
+              onClick={() => {
+                setSelectedBuildName('');
+                setPage(1);
+              }}
+              className={`inline-flex h-10 shrink-0 items-center whitespace-nowrap border px-3 text-xs font-semibold transition-colors ${
                 selectedBuildName === ''
                   ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
                   : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]'
@@ -313,8 +428,11 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                 <button
                   key={b.id}
                   type="button"
-                  onClick={() => setSelectedBuildName((prev) => (prev.toLowerCase() === b.name.toLowerCase() ? '' : b.name))}
-                  className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap border px-3 text-xs font-semibold transition-colors ${
+                  onClick={() => {
+                    setSelectedBuildName((prev) => (prev.toLowerCase() === b.name.toLowerCase() ? '' : b.name));
+                    setPage(1);
+                  }}
+                  className={`inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap border px-3 text-xs font-semibold transition-colors ${
                     active
                       ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
                       : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]'
@@ -411,8 +529,9 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                     onClick={() => {
                       setSelectedCategory('');
                       setSelectedSubcategory('');
+                      setPage(1);
                     }}
-                    className={`h-8 border px-3 text-xs font-semibold transition-colors ${
+                    className={`h-9 border px-3 text-xs font-semibold transition-colors ${
                       selectedCategory === ''
                         ? 'border-transparent'
                         : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
@@ -439,8 +558,9 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                         onClick={() => {
                           setSelectedCategory(cat.slug);
                           setSelectedSubcategory('');
+                          setPage(1);
                         }}
-                        className={`h-8 border px-3 text-xs font-semibold transition-colors ${
+                        className={`h-9 border px-3 text-xs font-semibold transition-colors ${
                           active
                             ? 'border-transparent'
                             : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
@@ -694,6 +814,29 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             </div>
           ))}
         </div>
+      ) : catalogError ? (
+        <div
+          role="alert"
+          className="mt-10 border border-red-500/40 bg-red-500/10 p-10 text-center"
+          style={{ borderRadius: 'var(--radius-card)' }}
+        >
+          <p className="font-display text-base font-bold text-[var(--status-danger-ink)]">
+            Unable to load hardware catalog
+          </p>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">{catalogError}</p>
+          <button
+            type="button"
+            onClick={() => setRetryTick((n) => n + 1)}
+            className="mt-4 inline-flex h-11 items-center px-5 text-xs font-semibold"
+            style={{
+              backgroundColor: 'var(--brand-primary)',
+              color: 'var(--on-primary)',
+              borderRadius: 'var(--radius-button)',
+            }}
+          >
+            Retry Catalog Request
+          </button>
+        </div>
       ) : sortedProducts.length === 0 ? (
         <div
           className="mt-10 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-12 text-center"
@@ -708,24 +851,61 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           <button
             type="button"
             onClick={clearAllFilters}
-            className="mt-4 inline-flex h-9 items-center border border-[var(--border-hairline)] px-4 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
+            className="mt-4 inline-flex h-11 items-center border border-[var(--border-hairline)] px-4 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
             style={{ borderRadius: 'var(--radius-button)' }}
           >
             Reset All Filters
           </button>
         </div>
       ) : (
+        <>
         <div
-          className="mt-8 grid grid-cols-2 gap-x-4 gap-y-9 sm:gap-y-12 lg:grid-cols-3"
-          style={{ columnGap: 'var(--grid-gap, 1.75rem)' }}
+          className={`mt-8 grid ${
+            layoutVariant === 'express-mobile'
+              ? 'grid-cols-2 gap-x-3 gap-y-5 sm:gap-y-7 lg:grid-cols-4'
+              : layoutVariant === 'editorial-gallery'
+                ? 'grid-cols-1 gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3'
+                : 'grid-cols-2 gap-x-4 gap-y-9 sm:gap-y-12 lg:grid-cols-3'
+          }`}
+          style={{ columnGap: layoutVariant === 'express-mobile' ? undefined : 'var(--grid-gap, 1.75rem)' }}
         >
           {sortedProducts.map((product) => {
             const prices = getDisplayProductPrices(product, currency);
+            const showPersistentFooterCta =
+              layoutVariant === 'performance-lab' ||
+              layoutVariant === 'blueprint-grid' ||
+              layoutVariant === 'express-mobile';
+
             return (
               <article
                 key={product.sku}
-                className="sb-gallery-card group relative flex flex-col"
+                className={`sb-gallery-card group relative flex flex-col ${
+                  layoutVariant === 'editorial-gallery' ? 'border-0 bg-transparent p-0' : ''
+                }`}
               >
+                {layoutVariant === 'blueprint-grid' && (
+                  <div className="mb-2 flex items-center justify-between border-b border-[var(--border-hairline)] pb-1.5 font-mono-num text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+                    <span className="text-[var(--brand-primary-ink)]">[{product.sku}]</span>
+                    <span className="truncate">{product.swapGroup}</span>
+                  </div>
+                )}
+
+                {layoutVariant === 'performance-lab' && (
+                  <div className="mb-2 flex items-center justify-between font-mono-num text-[10px] font-bold uppercase tracking-[0.12em]">
+                    <span className="text-[var(--text-secondary)]">{product.brand}</span>
+                    <span
+                      style={{
+                        color:
+                          product.stockQty > 0
+                            ? 'var(--status-success-ink)'
+                            : 'var(--status-danger-ink)',
+                      }}
+                    >
+                      {product.stockQty > 0 ? `${product.stockQty} IN STOCK` : 'BACKORDER'}
+                    </span>
+                  </div>
+                )}
+
                 {/* Studio Hardware Image Frame + Subtle Hover/Tap Quick Add */}
                 <div className="relative">
                   <button
@@ -757,57 +937,83 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                     </span>
                   )}
 
-                  {/* Desktop Hover Reveal Quick-Add */}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onAddStandaloneItem(product);
-                    }}
-                    className="hidden h-9 items-center gap-1.5 whitespace-nowrap px-3.5 text-xs font-semibold shadow-sm transition-all duration-200 md:inline-flex md:absolute md:bottom-3 md:right-3 md:translate-y-1.5 md:opacity-0 md:group-hover:translate-y-0 md:group-hover:opacity-100 md:focus-visible:translate-y-0 md:focus-visible:opacity-100 active:scale-[0.97]"
-                    style={{
-                      backgroundColor: 'var(--brand-primary)',
-                      color: 'var(--on-primary)',
-                      borderRadius: 'var(--radius-button)',
-                    }}
-                    aria-label={`Quick add ${product.name} to bag`}
-                  >
-                    <Plus className="h-3.5 w-3.5 shrink-0" />
-                    <span>Add to Bag</span>
-                  </button>
+                  {!showPersistentFooterCta && (
+                    <>
+                      {/* Hover Reveal Quick-Add (Fine Pointer / Mouse Devices Only via index.css) */}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onAddStandaloneItem(product);
+                        }}
+                        className="sb-hover-reveal-cta absolute bottom-3 right-3 h-9 items-center gap-1.5 whitespace-nowrap px-3.5 text-xs font-semibold shadow-sm transition-all duration-200 translate-y-1.5 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100 active:scale-[0.97]"
+                        style={{
+                          backgroundColor: 'var(--brand-primary)',
+                          color: 'var(--on-primary)',
+                          borderRadius: 'var(--radius-button)',
+                        }}
+                        aria-label={`Quick add ${product.name} to bag`}
+                      >
+                        <Plus className="h-3.5 w-3.5 shrink-0" />
+                        <span>Add to Bag</span>
+                      </button>
 
-                  {/* Compact Mobile 1-Tap Quick-Add */}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onAddStandaloneItem(product);
-                    }}
-                    className="absolute bottom-2.5 right-2.5 inline-flex h-10 w-10 items-center justify-center shadow-sm transition-transform active:scale-95 md:hidden"
-                    style={{
-                      backgroundColor: 'var(--brand-primary)',
-                      color: 'var(--on-primary)',
-                      borderRadius: 'var(--radius-button)',
-                    }}
-                    aria-label={`Add ${product.name} to bag`}
-                  >
-                    <Plus className="h-4 w-4" />
-                  </button>
+                      {/* Touch-First 1-Tap Quick-Add (>=44px hit target, shown on coarse/no-hover devices) */}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onAddStandaloneItem(product);
+                        }}
+                        className="sb-touch-quick-add absolute bottom-2.5 right-2.5 h-11 w-11 items-center justify-center shadow-sm transition-transform active:scale-95"
+                        style={{
+                          backgroundColor: 'var(--brand-primary)',
+                          color: 'var(--on-primary)',
+                          borderRadius: 'var(--radius-button)',
+                        }}
+                        aria-label={`Add ${product.name} to bag`}
+                      >
+                        <Plus className="h-4 w-4" />
+                      </button>
+                    </>
+                  )}
                 </div>
 
-                {/* Minimal Below-Image Stack: Brand · Title · Tabular Price · Build Context */}
+                {/* Theme-Differentiated Below-Image Stack */}
                 <button
                   type="button"
                   onClick={() => onOpenProduct(product.slug)}
                   className="mt-3.5 flex flex-1 flex-col text-left"
                 >
-                  <p className="text-[11px] font-medium uppercase tracking-[0.1em] text-[var(--text-secondary)]">
-                    {product.brand}
-                  </p>
+                  {layoutVariant !== 'performance-lab' && (
+                    <p className="text-[11px] font-medium uppercase tracking-[0.1em] text-[var(--text-secondary)]">
+                      {product.brand}
+                    </p>
+                  )}
                   <h3 className="font-display mt-1 line-clamp-2 text-sm font-semibold leading-snug text-[var(--text-primary)] transition-colors group-hover:text-[var(--brand-primary-ink)] sm:text-[15px]">
                     {product.name}
                   </h3>
-                  <p className="mt-1.5 flex items-baseline gap-2">
+
+                  {layoutVariant === 'blueprint-grid' && product.keySpecs.length > 0 && (
+                    <dl className="mt-2 w-full divide-y divide-[var(--border-hairline)] border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]/40 px-2 text-[11px]">
+                      {product.keySpecs.slice(0, 2).map((spec, idx) => (
+                        <div key={spec} className="flex items-center justify-between gap-2 py-1">
+                          <dt className="font-mono-num text-[10px] text-[var(--text-secondary)]">
+                            SPEC.{idx + 1}
+                          </dt>
+                          <dd className="truncate font-medium text-[var(--text-primary)]">{spec}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+
+                  {layoutVariant === 'command-deck' && product.keySpecs[0] && (
+                    <p className="mt-1 truncate font-mono-num text-[11px] text-[var(--text-secondary)]">
+                      {product.keySpecs.slice(0, 2).join(' · ')}
+                    </p>
+                  )}
+
+                  <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                     <span className="font-mono-num text-sm font-bold text-[var(--text-primary)] sm:text-[15px]">
                       {formatMoney(prices.effective, currency)}
                     </span>
@@ -816,22 +1022,106 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                         {formatMoney(prices.base, currency)}
                       </span>
                     )}
-                  </p>
-                  {product.builds.length > 0 && (
+                  </div>
+
+                  {product.builds.length > 0 && layoutVariant !== 'editorial-gallery' && (
                     <p className="mt-1.5 flex items-center gap-1 text-[11px] font-medium text-[var(--text-secondary)]">
                       <Layers className="h-3 w-3 shrink-0 text-[var(--brand-primary-ink)]" />
                       <span className="truncate">
-                        {product.builds.length === 1
-                          ? `In ${product.builds[0]}`
-                          : `In ${product.builds.length} builds · ${product.builds[0]}`}
+                        {layoutVariant === 'creator-workspace'
+                          ? `Studio match: ${product.builds[0]}`
+                          : product.builds.length === 1
+                            ? `In ${product.builds[0]}`
+                            : `In ${product.builds.length} builds · ${product.builds[0]}`}
                       </span>
                     </p>
                   )}
                 </button>
+
+                {((storeConfig.features.enableProductComparison && onToggleCompare) || showPersistentFooterCta) && (
+                  <div className="mt-3 flex items-center gap-2">
+                    {showPersistentFooterCta && (
+                      <button
+                        type="button"
+                        onClick={() => onAddStandaloneItem(product)}
+                        className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 px-3 text-xs font-semibold transition-transform active:scale-[0.98]"
+                        style={{
+                          backgroundColor: 'var(--brand-primary)',
+                          color: 'var(--on-primary)',
+                          borderRadius: 'var(--radius-button)',
+                        }}
+                      >
+                        <Plus className="h-3.5 w-3.5 shrink-0" />
+                        <span>{layoutVariant === 'blueprint-grid' ? 'ADD MODULE TO BAG' : 'Add to Bag'}</span>
+                      </button>
+                    )}
+
+                    {storeConfig.features.enableProductComparison && onToggleCompare && (() => {
+                      const isCompared = comparedSkus.includes(product.sku);
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => onToggleCompare(product)}
+                          aria-pressed={isCompared}
+                          aria-label={isCompared ? `Remove ${product.name} from comparison` : `Compare ${product.name}`}
+                          className={`inline-flex h-11 items-center justify-center gap-1.5 border px-3 text-xs font-semibold transition-colors ${
+                            showPersistentFooterCta ? 'shrink-0' : 'w-full'
+                          } ${
+                            isCompared
+                              ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
+                              : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]'
+                          }`}
+                          style={{ borderRadius: 'var(--radius-button)' }}
+                        >
+                          {isCompared ? (
+                            <Check className="h-3.5 w-3.5 shrink-0" />
+                          ) : (
+                            <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" />
+                          )}
+                          <span>{isCompared ? 'Compared' : 'Compare'}</span>
+                        </button>
+                      );
+                    })()}
+                  </div>
+                )}
               </article>
             );
           })}
         </div>
+
+        {totalPages > 1 && (
+          <nav
+            aria-label="Catalog pagination"
+            className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-hairline)] pt-6"
+          >
+            <p className="font-mono-num text-xs text-[var(--text-secondary)]">
+              Page {page} of {totalPages} · Showing {sortedProducts.length} of {totalCount} items
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="inline-flex h-11 items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] disabled:cursor-not-allowed disabled:opacity-45"
+                style={{ borderRadius: 'var(--radius-button)' }}
+              >
+                <ChevronLeft className="h-4 w-4" />
+                <span>Previous</span>
+              </button>
+              <button
+                type="button"
+                disabled={page >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="inline-flex h-11 items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] disabled:cursor-not-allowed disabled:opacity-45"
+                style={{ borderRadius: 'var(--radius-button)' }}
+              >
+                <span>Next</span>
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          </nav>
+        )}
+        </>
       )}
     </section>
   );

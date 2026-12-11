@@ -12,20 +12,42 @@ import type {
 } from './types';
 import { apiRequest } from './lib/api';
 import { detectDefaultCurrency } from './lib/currency';
-import { AdminDashboardView } from './components/AdminDashboardView';
-import { BuildConfiguratorView } from './components/BuildConfiguratorView';
+import { getThemePreset } from './theme';
 import { CartDrawer } from './components/CartDrawer';
 import { CatalogView } from './components/CatalogView';
 import { ClientSeoAndAnalytics, trackEcommerceEvent } from './components/ClientSeoAndAnalytics';
-import { CommunityGalleryView } from './components/CommunityGalleryView';
+import { ComparisonTray } from './components/ComparisonTray';
 import { ConditionalFooter } from './components/ConditionalFooter';
-import { CustomerPortalView, type CustomerAuthMode } from './components/CustomerPortalView';
+import type { CustomerAuthMode } from './components/CustomerPortalView';
 import { HeroSection } from './components/HeroSection';
-import { OrderTrackView, PolicyView } from './components/PolicyAndTrackViews';
-import { ProductDetailView } from './components/ProductDetailView';
 import { SecondaryEcosystemSection } from './components/SecondaryEcosystemSection';
 import { StorefrontFaqSection } from './components/StorefrontFaqSection';
 import { StoreHeader } from './components/StoreHeader';
+
+const AdminDashboardView = React.lazy(() =>
+  import('./components/AdminDashboardView').then((m) => ({ default: m.AdminDashboardView }))
+);
+const BuildConfiguratorView = React.lazy(() =>
+  import('./components/BuildConfiguratorView').then((m) => ({ default: m.BuildConfiguratorView }))
+);
+const CommunityGalleryView = React.lazy(() =>
+  import('./components/CommunityGalleryView').then((m) => ({ default: m.CommunityGalleryView }))
+);
+const CustomerPortalView = React.lazy(() =>
+  import('./components/CustomerPortalView').then((m) => ({ default: m.CustomerPortalView }))
+);
+const OrderTrackView = React.lazy(() =>
+  import('./components/PolicyAndTrackViews').then((m) => ({ default: m.OrderTrackView }))
+);
+const PolicyView = React.lazy(() =>
+  import('./components/PolicyAndTrackViews').then((m) => ({ default: m.PolicyView }))
+);
+const ProductComparisonModal = React.lazy(() =>
+  import('./components/ProductComparisonModal').then((m) => ({ default: m.ProductComparisonModal }))
+);
+const ProductDetailView = React.lazy(() =>
+  import('./components/ProductDetailView').then((m) => ({ default: m.ProductDetailView }))
+);
 
 interface HomePayload {
   primaryHeroBuilds: CustomBuild[];
@@ -64,6 +86,33 @@ export const App: React.FC = () => {
   const [trackOrderParam, setTrackOrderParam] = React.useState<string>('SB-2026-1042');
   const [loadedProduct, setLoadedProduct] = React.useState<Product | null>(null);
   const [loadError, setLoadError] = React.useState<string>('');
+  const [comparedProducts, setComparedProducts] = React.useState<Product[]>([]);
+  const [compareLimitNotice, setCompareLimitNotice] = React.useState<string>('');
+  const [compareModalOpen, setCompareModalOpen] = React.useState<boolean>(false);
+
+  const handleToggleCompare = React.useCallback((product: Product) => {
+    setCompareLimitNotice('');
+    setComparedProducts((prev) => {
+      if (prev.some((p) => p.sku === product.sku)) {
+        return prev.filter((p) => p.sku !== product.sku);
+      }
+      if (prev.length >= 4) {
+        setCompareLimitNotice('Max 4 items in comparison. Remove one to add another.');
+        return prev;
+      }
+      return [...prev, product];
+    });
+  }, []);
+
+  const handleRemoveCompare = React.useCallback((sku: string) => {
+    setCompareLimitNotice('');
+    setComparedProducts((prev) => prev.filter((p) => p.sku !== sku));
+  }, []);
+
+  const handleClearCompare = React.useCallback(() => {
+    setCompareLimitNotice('');
+    setComparedProducts([]);
+  }, []);
 
   const upsertCustomerSavedBuild = React.useCallback((saved: SavedBuild) => {
     setCustomerSavedBuilds((prev) => {
@@ -228,6 +277,8 @@ export const App: React.FC = () => {
     );
   }
 
+  const activeLayoutVariant = getThemePreset(bootstrap.activeTheme?.themeKey).layoutVariant;
+
   const activeCurrency =
     bootstrap.currencies.find((c) => c.code === selectedCurrency) ||
     bootstrap.currencies[0] || {
@@ -245,11 +296,17 @@ export const App: React.FC = () => {
   const initialDealsOnly = searchParams.get('deals') === 'true';
   const initialBuildName = searchParams.get('build') || '';
   const initialPreselectedSku = searchParams.get('sku') || '';
+  const initialOrderQuery = searchParams.get('order') || '';
+  const initialPaymentHint = searchParams.get('payment') || '';
   const allBuilds = [...homeData.primaryHeroBuilds, ...homeData.secondaryBuilds];
   const buildMatch = currentPath.match(/^\/builds\/([^/]+)$/);
   const productMatch = currentPath.match(/^\/products\/([^/]+)$/);
   const categoryMatch = currentPath.match(/^\/categories\/([^/]+)$/);
   const policyMatch = currentPath.match(/^\/policies\/([^/]+)$/);
+  const isAdminRoute = currentPath === '/admin' || currentPath === '/admin/demo';
+  const isAdminDemo =
+    currentPath === '/admin/demo' ||
+    (currentPath === '/admin' && searchParams.get('demo') === '1');
   const isAccountOrAuthRoute =
     currentPath === '/account' ||
     currentPath === '/auth/login' ||
@@ -293,11 +350,13 @@ export const App: React.FC = () => {
     pageTitle = `Track Order & Delivery Milestones | ${bootstrap.storeProfile.storeName}`;
   } else if (isAccountOrAuthRoute) {
     pageTitle = `Member Portal | ${bootstrap.storeProfile.storeName}`;
-  } else if (currentPath === '/admin') {
-    pageTitle = `Admin Console | ${bootstrap.storeProfile.storeName}`;
+  } else if (isAdminRoute) {
+    pageTitle = isAdminDemo
+      ? `Admin Demo Preview | ${bootstrap.storeProfile.storeName}`
+      : `Admin Console | ${bootstrap.storeProfile.storeName}`;
   }
   const storefrontFaqs = bootstrap.storefrontFaqs || [];
-  const showStorefrontFaq = currentPath !== '/admin' && storefrontFaqs.length > 0;
+  const showStorefrontFaq = !isAdminRoute && storefrontFaqs.length > 0;
   const faqDefaultOpenFirst = !buildMatch && !productMatch;
 
   return (
@@ -316,11 +375,22 @@ export const App: React.FC = () => {
         currentPath={currentPath}
         bagCount={totalBagCount}
         categories={homeData.categories}
+        currencies={bootstrap.currencies}
+        selectedCurrency={selectedCurrency}
+        onSelectCurrency={setSelectedCurrency}
+        layoutVariant={activeLayoutVariant}
         onNavigate={navigate}
         onOpenCart={() => setCartOpen(true)}
       />
 
       <main key={locationKey} className="sb-view-enter flex-1">
+        <React.Suspense
+          fallback={
+            <div className="mx-auto max-w-7xl px-4 py-16 text-sm text-[var(--text-secondary)] sm:px-6 lg:px-8">
+              Loading storefront view...
+            </div>
+          }
+        >
         {buildMatch ? (
           <BuildConfiguratorView
             slug={buildMatch[1]}
@@ -354,6 +424,7 @@ export const App: React.FC = () => {
             slug={productMatch[1]}
             allBuilds={allBuilds}
             currency={activeCurrency}
+            layoutVariant={activeLayoutVariant}
             customerToken={customerToken}
             customerSavedBuilds={customerSavedBuilds}
             onSavedBuildUpdated={upsertCustomerSavedBuild}
@@ -371,6 +442,8 @@ export const App: React.FC = () => {
             }}
             onOpenPolicy={(policySlug) => navigate(`/policies/${policySlug}`)}
             onProductLoaded={setLoadedProduct}
+            comparedSkus={comparedProducts.map((p) => p.sku)}
+            onToggleCompare={handleToggleCompare}
           />
         ) : policyMatch ? (
           <PolicyView slug={policyMatch[1]} onBackHome={() => navigate('/')} />
@@ -389,7 +462,13 @@ export const App: React.FC = () => {
             }}
           />
         ) : currentPath === '/track' ? (
-          <OrderTrackView currencies={bootstrap.currencies} initialOrderNumber={trackOrderParam} />
+          <OrderTrackView
+            currencies={bootstrap.currencies}
+            initialOrderNumber={initialOrderQuery || trackOrderParam}
+            paymentCapabilities={bootstrap.paymentCapabilities}
+            paymentRedirectHint={initialPaymentHint}
+            customerToken={customerToken}
+          />
         ) : isAccountOrAuthRoute ? (
           <CustomerPortalView
             customerToken={customerToken}
@@ -418,9 +497,11 @@ export const App: React.FC = () => {
             onOpenCommunity={() => navigate('/community')}
             onSavedBuildsChanged={setCustomerSavedBuilds}
           />
-        ) : currentPath === '/admin' ? (
+        ) : isAdminRoute ? (
           <AdminDashboardView
             adminToken={adminToken}
+            isDemoRoute={isAdminDemo}
+            onNavigateAdminMode={(demo) => navigate(demo ? '/admin/demo' : '/admin')}
             onAdminAuthenticated={(token) => setAdminToken(token)}
             onAdminLogout={() => setAdminToken(null)}
             onRefreshStorefront={fetchBootstrapAndHome}
@@ -433,6 +514,9 @@ export const App: React.FC = () => {
             initialBuildName={initialBuildName}
             initialDealsOnly={initialDealsOnly}
             isStandalonePage
+            layoutVariant={activeLayoutVariant}
+            comparedSkus={comparedProducts.map((p) => p.sku)}
+            onToggleCompare={handleToggleCompare}
             onOpenProduct={(slug) => navigate(`/products/${slug}`)}
             onAddStandaloneItem={handleAddStandaloneItem}
             onLaunchBuildSlug={(buildSlug) => {
@@ -448,6 +532,7 @@ export const App: React.FC = () => {
               monthlyOrdersByBuild={homeData.monthlyOrdersByBuild || {}}
               currencies={bootstrap.currencies}
               selectedCurrency={selectedCurrency}
+              layoutVariant={activeLayoutVariant}
               onLaunchBuild={(slug) => {
                 setResumeBuild(null);
                 navigate(`/builds/${slug}`);
@@ -457,6 +542,7 @@ export const App: React.FC = () => {
 
             <SecondaryEcosystemSection
               builds={homeData.secondaryBuilds}
+              layoutVariant={activeLayoutVariant}
               onLaunchBuild={(slug) => {
                 setResumeBuild(null);
                 navigate(`/builds/${slug}`);
@@ -466,6 +552,9 @@ export const App: React.FC = () => {
             <CatalogView
               currency={activeCurrency}
               builds={allBuilds}
+              layoutVariant={activeLayoutVariant}
+              comparedSkus={comparedProducts.map((p) => p.sku)}
+              onToggleCompare={handleToggleCompare}
               onOpenProduct={(slug) => navigate(`/products/${slug}`)}
               onAddStandaloneItem={handleAddStandaloneItem}
               onLaunchBuildSlug={(buildSlug) => {
@@ -475,6 +564,7 @@ export const App: React.FC = () => {
             />
           </>
         )}
+        </React.Suspense>
       </main>
 
       {showStorefrontFaq && (
@@ -501,6 +591,7 @@ export const App: React.FC = () => {
         isOpen={cartOpen}
         onClose={() => setCartOpen(false)}
         currency={activeCurrency}
+        paymentCapabilities={bootstrap.paymentCapabilities}
         standaloneItems={standaloneItems}
         buildGroups={buildGroups}
         customerToken={customerToken}
@@ -516,10 +607,36 @@ export const App: React.FC = () => {
         }}
         onViewOrderTracking={(num) => {
           setTrackOrderParam(num);
-          navigate('/track');
+          navigate(`/track?order=${encodeURIComponent(num)}`);
         }}
         onOpenPolicy={(policySlug) => navigate(`/policies/${policySlug}`)}
       />
+
+      {!cartOpen && !compareModalOpen && !currentPath.startsWith('/admin') && !buildMatch && (
+        <ComparisonTray
+          products={comparedProducts}
+          limitNotice={compareLimitNotice}
+          currency={activeCurrency}
+          onRemoveProduct={handleRemoveCompare}
+          onClearAll={handleClearCompare}
+          onOpenCompare={() => setCompareModalOpen(true)}
+        />
+      )}
+
+      {compareModalOpen && (
+        <React.Suspense fallback={null}>
+          <ProductComparisonModal
+            isOpen={compareModalOpen}
+            products={comparedProducts}
+            currency={activeCurrency}
+            onClose={() => setCompareModalOpen(false)}
+            onRemoveProduct={handleRemoveCompare}
+            onClearAll={handleClearCompare}
+            onOpenProduct={(slug) => navigate(`/products/${slug}`)}
+            onAddStandaloneItem={handleAddStandaloneItem}
+          />
+        </React.Suspense>
+      )}
     </div>
   );
 };

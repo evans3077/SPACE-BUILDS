@@ -1,5 +1,6 @@
 import React from 'react';
 import { ArrowRight, ChevronDown } from 'lucide-react';
+import { storeConfig } from '../config/store.config';
 import type { StorefrontFaqItem } from '../types';
 import {
   filterStorefrontFaqs,
@@ -30,6 +31,7 @@ export const StorefrontFaqSection: React.FC<StorefrontFaqSectionProps> = ({
   const [openId, setOpenId] = React.useState<string | null>(
     defaultOpenFirst ? activeFaqs[0]?.id ?? null : null
   );
+  const tabButtonRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
 
   React.useEffect(() => {
     if (
@@ -89,7 +91,7 @@ export const StorefrontFaqSection: React.FC<StorefrontFaqSectionProps> = ({
           {/* Editorial Intro & Policy Bridges */}
           <div className="lg:col-span-4">
             <p className="text-xs font-semibold text-[var(--brand-primary-ink)]">
-              Builds, Shipping &amp; Warranty Guide
+              {storeConfig.trust.faqEyebrow}
             </p>
             <h2
               id="storefront-faq-heading"
@@ -99,15 +101,19 @@ export const StorefrontFaqSection: React.FC<StorefrontFaqSectionProps> = ({
               Frequently Asked Questions
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">
-              Clear answers on custom workstation compatibility, tiered bundle discounts, bench-tested dispatch, and store warranty coverage.
+              {storeConfig.trust.faqDescription}
             </p>
 
-            <div className="mt-6 space-y-2 border-t border-[var(--border-hairline)] pt-5 text-xs text-[var(--text-secondary)]">
-              <p className="font-medium text-[var(--text-primary)]">
-                Ships bench-tested in 2–4 business days
-              </p>
-              <p>3-Year Hardware &amp; Assembly Warranty · 30-Day Returns</p>
-            </div>
+            {storeConfig.trust.enabled && (
+              <div className="mt-6 space-y-2 border-t border-[var(--border-hairline)] pt-5 text-xs text-[var(--text-secondary)]">
+                <p className="font-medium text-[var(--text-primary)]">
+                  {storeConfig.trust.shipWindow}
+                </p>
+                <p>
+                  {storeConfig.trust.warrantyLabel} · {storeConfig.trust.shortReturnLabel}
+                </p>
+              </div>
+            )}
 
             <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-xs font-semibold">
               <button
@@ -137,16 +143,45 @@ export const StorefrontFaqSection: React.FC<StorefrontFaqSectionProps> = ({
                 aria-label="Filter storefront FAQ by topic"
                 className="flex flex-wrap items-center gap-2"
               >
-                {availableTopics.map((topic) => {
+                {availableTopics.map((topic, idx) => {
                   const isSelected = activeTopic === topic.id;
+                  const tabId = `storefront-faq-tab-${topic.id}`;
                   return (
                     <button
                       key={topic.id}
+                      id={tabId}
+                      ref={(el) => {
+                        tabButtonRefs.current[idx] = el;
+                      }}
                       type="button"
                       role="tab"
                       aria-selected={isSelected}
+                      aria-controls="storefront-faq-tabpanel"
+                      tabIndex={isSelected ? 0 : -1}
                       onClick={() => handleSelectTopic(topic.id)}
-                      className={`inline-flex h-10 shrink-0 items-center whitespace-nowrap border px-4 text-xs font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)] ${
+                      onKeyDown={(e) => {
+                        const count = availableTopics.length;
+                        if (count === 0) return;
+                        let targetIdx: number | null = null;
+                        if (e.key === 'ArrowRight') {
+                          targetIdx = (idx + 1) % count;
+                        } else if (e.key === 'ArrowLeft') {
+                          targetIdx = (idx - 1 + count) % count;
+                        } else if (e.key === 'Home') {
+                          targetIdx = 0;
+                        } else if (e.key === 'End') {
+                          targetIdx = count - 1;
+                        }
+                        if (targetIdx !== null) {
+                          e.preventDefault();
+                          const nextTopic = availableTopics[targetIdx];
+                          if (nextTopic) {
+                            handleSelectTopic(nextTopic.id);
+                            tabButtonRefs.current[targetIdx]?.focus();
+                          }
+                        }
+                      }}
+                      className={`inline-flex h-11 shrink-0 items-center whitespace-nowrap border px-4 text-xs font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)] ${
                         isSelected
                           ? 'border-transparent'
                           : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)]/60 hover:text-[var(--text-primary)]'
@@ -169,6 +204,11 @@ export const StorefrontFaqSection: React.FC<StorefrontFaqSectionProps> = ({
             )}
 
             <div
+              id="storefront-faq-tabpanel"
+              role="tabpanel"
+              aria-labelledby={
+                availableTopics.length > 0 ? `storefront-faq-tab-${activeTopic}` : undefined
+              }
               className={`sb-faq-list ${
                 availableTopics.length > 0 ? 'mt-6' : ''
               } divide-y divide-[var(--border-hairline)] border-y border-[var(--border-hairline)]`}

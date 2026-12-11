@@ -20,6 +20,8 @@ import {
   Video,
   X,
 } from 'lucide-react';
+import { storeConfig } from '../config/store.config';
+import type { StorefrontLayoutVariant } from '../theme';
 import type {
   CurrencyCode,
   CurrencyConfig,
@@ -62,6 +64,7 @@ interface HeroSectionProps {
   monthlyOrdersByBuild?: Record<string, number>;
   currencies: CurrencyConfig[];
   selectedCurrency: CurrencyCode;
+  layoutVariant?: StorefrontLayoutVariant;
   onLaunchBuild: (slug: string) => void;
   onOpenPolicy?: (slug: string) => void;
 }
@@ -128,6 +131,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   monthlyOrdersByBuild = {},
   currencies,
   selectedCurrency,
+  layoutVariant = 'command-deck',
   onLaunchBuild,
   onOpenPolicy,
 }) => {
@@ -545,47 +549,121 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                   aria-hidden="true"
                 />
 
-                {/* Edge-to-Edge Hardware Photography (Full-Width Flush Top on Mobile, Flush Top/Bottom/Right on Laptop & Desktop) */}
-                <div className="relative z-[1] aspect-[16/10] w-full overflow-hidden bg-[var(--bg-hero-card)] sm:aspect-[16/9] lg:absolute lg:inset-y-0 lg:right-0 lg:aspect-auto lg:w-[58%] xl:w-[57%]">
-                  {failedImgs[build.slug] || !imgSrc ? (
-                    <div
-                      className="flex h-full w-full items-center justify-center bg-[var(--bg-hero-card)]"
-                      aria-hidden="true"
-                    >
-                      <Cpu className="h-14 w-14 text-[var(--brand-accent)]/40" strokeWidth={1.4} />
+                {/* Hardware Photography Container — Structurally Adapted to Theme Layout Variant */}
+                <div
+                  className={
+                    layoutVariant === 'editorial-gallery'
+                      ? 'relative z-[1] mx-4 mt-4 aspect-[16/10] overflow-hidden border border-[var(--border-hero)] bg-[var(--bg-hero-card)] sm:mx-6 sm:aspect-[16/9] lg:absolute lg:inset-y-8 lg:right-8 lg:mx-0 lg:mt-0 lg:aspect-auto lg:w-[48%]'
+                      : layoutVariant === 'blueprint-grid'
+                        ? 'relative z-[1] mx-4 mt-4 flex aspect-[16/10] flex-col overflow-hidden border border-[var(--border-hero)] bg-[var(--bg-hero-card)] sm:mx-6 sm:aspect-[16/9] lg:absolute lg:inset-y-6 lg:right-8 lg:mx-0 lg:mt-0 lg:aspect-auto lg:w-[49%]'
+                        : layoutVariant === 'creator-workspace'
+                          ? 'relative z-[1] mx-4 mt-4 aspect-[16/10] overflow-hidden border border-[var(--border-hero)] bg-[var(--bg-hero-card)] shadow-xl sm:mx-6 sm:aspect-[16/9] lg:absolute lg:inset-y-6 lg:right-8 lg:mx-0 lg:mt-0 lg:aspect-auto lg:w-[50%]'
+                          : layoutVariant === 'express-mobile'
+                            ? 'relative z-[1] aspect-[16/9] w-full overflow-hidden bg-[var(--bg-hero-card)] lg:absolute lg:inset-y-0 lg:right-0 lg:aspect-auto lg:w-[53%]'
+                            : 'relative z-[1] aspect-[16/10] w-full overflow-hidden bg-[var(--bg-hero-card)] sm:aspect-[16/9] lg:absolute lg:inset-y-0 lg:right-0 lg:aspect-auto lg:w-[58%] xl:w-[57%]'
+                  }
+                  style={
+                    layoutVariant === 'editorial-gallery' || layoutVariant === 'creator-workspace' || layoutVariant === 'blueprint-grid'
+                      ? { borderRadius: 'var(--radius-card)' }
+                      : undefined
+                  }
+                >
+                  {layoutVariant === 'blueprint-grid' && (
+                    <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-hero)] bg-[var(--bg-hero)]/95 px-3 py-1.5 font-mono-num text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--text-hero-muted)]">
+                      <span>VIEWPORT // {build.slug.toUpperCase()}</span>
+                      <span className="text-[var(--hero-badge-ink)]">
+                        {build.slots.length} MODULES
+                      </span>
                     </div>
-                  ) : (
-                    <img
-                      src={imgSrc}
-                      alt={isClone ? '' : `${build.name} custom workstation hardware`}
-                      referrerPolicy="no-referrer"
-                      loading="eager"
-                      decoding="sync"
-                      onError={() => setFailedImgs((prev) => ({ ...prev, [build.slug]: true }))}
-                      className="h-full w-full object-cover object-center"
-                    />
                   )}
-                  {/* Seamless Left-Edge Blend Into Copy Column (Desktop/Laptop) */}
-                  <div
-                    className="pointer-events-none absolute inset-y-0 left-0 hidden w-32 bg-gradient-to-r from-[var(--bg-hero)] via-[var(--bg-hero)]/65 to-transparent lg:block"
-                    aria-hidden="true"
-                  />
-                  {/* Bottom Edge Blend on Mobile Stacked View */}
-                  <div
-                    className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[var(--bg-hero)] via-[var(--bg-hero)]/50 to-transparent lg:hidden"
-                    aria-hidden="true"
-                  />
-                  <span
-                    className="font-mono-num pointer-events-none absolute bottom-3 right-4 border border-[var(--border-hero)] bg-[var(--bg-hero)]/90 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-hero)] backdrop-blur-xs"
-                    style={{ borderRadius: 'var(--radius-button)' }}
-                  >
-                    {build.slots.length} Slots · Category-Locked
-                  </span>
+
+                  {layoutVariant === 'performance-lab' && (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-3 top-3 z-10 h-5 w-5 border-l-2 border-t-2"
+                        style={{ borderColor: surface.accentColor }}
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute right-3 top-3 z-10 h-5 w-5 border-r-2 border-t-2"
+                        style={{ borderColor: surface.accentColor }}
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute bottom-3 left-3 z-10 h-5 w-5 border-b-2 border-l-2"
+                        style={{ borderColor: surface.accentColor }}
+                      />
+                    </>
+                  )}
+
+                  <div className="relative h-full w-full flex-1 overflow-hidden">
+                    {failedImgs[build.slug] || !imgSrc ? (
+                      <div
+                        className="flex h-full w-full items-center justify-center bg-[var(--bg-hero-card)]"
+                        aria-hidden="true"
+                      >
+                        <Cpu className="h-14 w-14 text-[var(--brand-accent)]/40" strokeWidth={1.4} />
+                      </div>
+                    ) : (
+                      <img
+                        src={imgSrc}
+                        alt={isClone ? '' : `${build.name} custom workstation hardware`}
+                        width={1600}
+                        height={1000}
+                        referrerPolicy="no-referrer"
+                        loading={isCardVisible ? 'eager' : 'lazy'}
+                        fetchPriority={isCardVisible ? 'high' : 'low'}
+                        decoding={isCardVisible ? 'sync' : 'async'}
+                        onError={() => setFailedImgs((prev) => ({ ...prev, [build.slug]: true }))}
+                        className="h-full w-full object-cover object-center"
+                      />
+                    )}
+                    {/* Edge Blend Masks Only on Full-Bleed Variants */}
+                    {(layoutVariant === 'command-deck' ||
+                      layoutVariant === 'performance-lab' ||
+                      layoutVariant === 'express-mobile') && (
+                      <>
+                        <div
+                          className="pointer-events-none absolute inset-y-0 left-0 hidden w-32 bg-gradient-to-r from-[var(--bg-hero)] via-[var(--bg-hero)]/65 to-transparent lg:block"
+                          aria-hidden="true"
+                        />
+                        <div
+                          className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[var(--bg-hero)] via-[var(--bg-hero)]/50 to-transparent lg:hidden"
+                          aria-hidden="true"
+                        />
+                      </>
+                    )}
+                    <span
+                      className="font-mono-num pointer-events-none absolute bottom-3 right-4 border border-[var(--border-hero)] bg-[var(--bg-hero)]/90 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-hero)] backdrop-blur-xs"
+                      style={{ borderRadius: 'var(--radius-button)' }}
+                    >
+                      {layoutVariant === 'performance-lab'
+                        ? `ACTIVE RIG · ${build.slots.length} SLOTS`
+                        : `${build.slots.length} ${storeConfig.terminology.slotPlural} · Category-Locked`}
+                    </span>
+                  </div>
                 </div>
 
-                {/* Clean, Scannable Copy & Conversion Action Column */}
-                <div className="relative z-10 mx-auto flex w-full max-w-7xl items-center px-4 pb-5 pt-3 sm:px-6 sm:pb-6 sm:pt-4 lg:min-h-[455px] lg:px-8 lg:py-8 xl:min-h-[490px]">
-                  <div className="w-full min-w-0 lg:w-[44%] lg:pr-8 xl:w-[42%]">
+                {/* Copy & Conversion Action Column */}
+                <div
+                  className={`relative z-10 mx-auto flex w-full max-w-7xl items-center px-4 sm:px-6 lg:px-8 ${
+                    layoutVariant === 'editorial-gallery'
+                      ? 'pb-6 pt-5 sm:pb-8 lg:min-h-[480px] lg:py-12'
+                      : layoutVariant === 'express-mobile'
+                        ? 'pb-4 pt-3 sm:pb-5 lg:min-h-[380px] lg:py-6'
+                        : 'pb-5 pt-3 sm:pb-6 sm:pt-4 lg:min-h-[455px] lg:py-8 xl:min-h-[490px]'
+                  }`}
+                >
+                  <div
+                    className={`w-full min-w-0 lg:pr-8 ${
+                      layoutVariant === 'editorial-gallery' ||
+                      layoutVariant === 'blueprint-grid' ||
+                      layoutVariant === 'creator-workspace'
+                        ? 'lg:w-[46%] xl:w-[45%]'
+                        : 'lg:w-[44%] xl:w-[42%]'
+                    }`}
+                  >
                     <div className="flex flex-wrap items-center gap-2">
                       <span
                         className="inline-flex items-center gap-1.5 border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em]"
@@ -605,11 +683,31 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                     </div>
 
                     {isCardVisible ? (
-                      <h1 className="font-display mt-2.5 text-2xl font-bold leading-[1.12] tracking-tight text-[var(--text-hero)] sm:text-3xl lg:text-[2.15rem]">
+                      <h1
+                        className={`font-display mt-2.5 font-bold leading-[1.12] tracking-tight text-[var(--text-hero)] ${
+                          layoutVariant === 'performance-lab'
+                            ? 'text-2xl uppercase sm:text-3xl lg:text-[2.1rem]'
+                            : layoutVariant === 'editorial-gallery'
+                              ? 'text-2xl sm:text-3xl lg:text-[2.3rem]'
+                              : layoutVariant === 'express-mobile'
+                                ? 'text-xl sm:text-2xl lg:text-[1.9rem]'
+                                : 'text-2xl sm:text-3xl lg:text-[2.15rem]'
+                        }`}
+                      >
                         {build.heroHeadline}
                       </h1>
                     ) : (
-                      <p className="font-display mt-2.5 text-2xl font-bold leading-[1.12] tracking-tight text-[var(--text-hero)] sm:text-3xl lg:text-[2.15rem]">
+                      <p
+                        className={`font-display mt-2.5 font-bold leading-[1.12] tracking-tight text-[var(--text-hero)] ${
+                          layoutVariant === 'performance-lab'
+                            ? 'text-2xl uppercase sm:text-3xl lg:text-[2.1rem]'
+                            : layoutVariant === 'editorial-gallery'
+                              ? 'text-2xl sm:text-3xl lg:text-[2.3rem]'
+                              : layoutVariant === 'express-mobile'
+                                ? 'text-xl sm:text-2xl lg:text-[1.9rem]'
+                                : 'text-2xl sm:text-3xl lg:text-[2.15rem]'
+                        }`}
+                      >
                         {build.heroHeadline}
                       </p>
                     )}
@@ -617,6 +715,44 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                     <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-[var(--text-hero)]/85 sm:text-[13px]">
                       {persona.whoItIsFor}
                     </p>
+
+                    {layoutVariant === 'performance-lab' && build.highlightSpecs.length > 0 && (
+                      <ul className="mt-3 grid grid-cols-2 gap-2 text-[11px] font-semibold text-[var(--text-hero)] sm:grid-cols-3">
+                        {build.highlightSpecs.slice(0, 3).map((spec) => (
+                          <li
+                            key={spec}
+                            className="font-mono-num truncate border-l-2 bg-[var(--hero-spec-bg)] px-2.5 py-1.5"
+                            style={{ borderLeftColor: surface.accentColor }}
+                          >
+                            {spec}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    {layoutVariant === 'blueprint-grid' && (
+                      <div className="mt-3 grid grid-cols-3 gap-1.5 border border-[var(--border-hero)] bg-[var(--bg-hero-card)] p-2 font-mono-num text-[10px]">
+                        {snap.slotRows.slice(0, 3).map(({ slot }, slotIdx) => (
+                          <div key={slot.id} className="min-w-0 border-r border-[var(--border-hero)] pr-1.5 last:border-r-0 last:pr-0">
+                            <span className="block text-[var(--hero-badge-ink)]">
+                              [{String(slotIdx + 1).padStart(2, '0')}]
+                            </span>
+                            <span className="block truncate font-semibold text-[var(--text-hero)]">
+                              {slot.roleLabel}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {layoutVariant === 'creator-workspace' && persona.outcomeBullets[0] && (
+                      <div
+                        className="mt-3 border border-[var(--border-hero)] bg-[var(--bg-hero-card)] px-3 py-2 text-xs text-[var(--text-hero)]/90"
+                        style={{ borderRadius: 'var(--radius-button)' }}
+                      >
+                        {persona.outcomeBullets[0]}
+                      </div>
+                    )}
 
                     <div className="mt-3.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
                       <span className="font-mono-num text-2xl font-bold tracking-tight text-[var(--text-hero)] sm:text-[1.75rem]">
@@ -651,7 +787,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                           borderRadius: 'var(--radius-button)',
                         }}
                       >
-                        <span>Configure Build</span>
+                        <span>{storeConfig.terminology.bundleActionLabel}</span>
                         <ArrowRight className="h-4 w-4 shrink-0" />
                       </button>
 
@@ -676,37 +812,39 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                     </div>
 
                     {/* Single Compact Trust Strip */}
-                    <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--text-hero-muted)]">
-                      <span className="inline-flex items-center gap-1">
-                        <Truck className="h-3 w-3 shrink-0" />
-                        <span>Ships in 2–4 days</span>
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span className="inline-flex items-center gap-1">
-                        <ShieldCheck
-                          className="h-3 w-3 shrink-0"
-                          style={{ color: 'var(--hero-status-success-ink, #34D399)' }}
-                        />
-                        <span>3-Yr Warranty</span>
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      {onOpenPolicy ? (
-                        <button
-                          type="button"
-                          tabIndex={isCardVisible ? 0 : -1}
-                          onClick={() => onOpenPolicy('return-policy')}
-                          className="inline-flex items-center gap-1 text-[var(--text-hero)]/85 underline decoration-[var(--border-hero)] underline-offset-4 transition-colors hover:text-[var(--text-hero)]"
-                        >
-                          <RotateCcw className="h-3 w-3" />
-                          <span>30-Day Returns</span>
-                        </button>
-                      ) : (
+                    {storeConfig.trust.enabled && (
+                      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--text-hero-muted)]">
                         <span className="inline-flex items-center gap-1">
-                          <RotateCcw className="h-3 w-3" />
-                          <span>30-Day Returns</span>
+                          <Truck className="h-3 w-3 shrink-0" />
+                          <span>{storeConfig.trust.shortShipLabel}</span>
                         </span>
-                      )}
-                    </div>
+                        <span aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1">
+                          <ShieldCheck
+                            className="h-3 w-3 shrink-0"
+                            style={{ color: 'var(--hero-status-success-ink, #34D399)' }}
+                          />
+                          <span>{storeConfig.trust.shortWarrantyLabel}</span>
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        {onOpenPolicy ? (
+                          <button
+                            type="button"
+                            tabIndex={isCardVisible ? 0 : -1}
+                            onClick={() => onOpenPolicy('return-policy')}
+                            className="inline-flex items-center gap-1 text-[var(--text-hero)]/85 underline decoration-[var(--border-hero)] underline-offset-4 transition-colors hover:text-[var(--text-hero)]"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                            <span>{storeConfig.trust.shortReturnLabel}</span>
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center gap-1">
+                            <RotateCcw className="h-3 w-3" />
+                            <span>{storeConfig.trust.shortReturnLabel}</span>
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               </article>
@@ -725,28 +863,28 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
         }}
       >
         <div className="mx-auto flex max-w-7xl flex-col sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between border-b border-[var(--border-hero)] px-4 py-1 text-[11px] text-[var(--text-hero-muted)] sm:hidden">
+          <div className="flex items-center justify-between border-b border-[var(--border-hero)] px-4 py-1.5 text-[11px] text-[var(--text-hero-muted)] sm:hidden">
             <span className="font-medium uppercase tracking-wider">Swipe or Pick Build</span>
             <div className="flex items-center gap-2">
               <span className="font-mono-num">
                 {String(activeBuildIndex + 1).padStart(2, '0')} / {String(builds.length).padStart(2, '0')}
               </span>
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => selectBuildByIndex(activeBuildIndex - 1, 'arrow')}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded border border-[var(--border-hero)] text-[var(--text-hero)]/85 active:scale-95"
+                  className="inline-flex h-11 w-11 items-center justify-center rounded border border-[var(--border-hero)] text-[var(--text-hero)]/85 active:scale-95"
                   aria-label="Previous build"
                 >
-                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <ChevronLeft className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
                   onClick={() => selectBuildByIndex(activeBuildIndex + 1, 'arrow')}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded border border-[var(--border-hero)] text-[var(--text-hero)]/85 active:scale-95"
+                  className="inline-flex h-11 w-11 items-center justify-center rounded border border-[var(--border-hero)] text-[var(--text-hero)]/85 active:scale-95"
                   aria-label="Next build"
                 >
-                  <ChevronRight className="h-3.5 w-3.5" />
+                  <ChevronRight className="h-4 w-4" />
                 </button>
               </div>
             </div>
@@ -830,7 +968,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             <button
               type="button"
               onClick={() => setUserPaused((p) => !p)}
-              className="inline-flex h-8 w-8 items-center justify-center text-[var(--text-hero-muted)] transition-colors hover:text-[var(--text-hero)] active:scale-95"
+              className="inline-flex h-10 w-10 items-center justify-center text-[var(--text-hero-muted)] transition-colors hover:text-[var(--text-hero)] active:scale-95"
               aria-label={userPaused ? 'Resume auto-sliding builds' : 'Pause auto-sliding builds'}
               aria-pressed={userPaused}
             >
@@ -839,7 +977,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             <button
               type="button"
               onClick={() => selectBuildByIndex(activeBuildIndex - 1, 'arrow')}
-              className="inline-flex h-8 w-8 items-center justify-center text-[var(--text-hero-muted)] transition-colors hover:text-[var(--text-hero)] active:scale-95"
+              className="inline-flex h-10 w-10 items-center justify-center text-[var(--text-hero-muted)] transition-colors hover:text-[var(--text-hero)] active:scale-95"
               aria-label="Previous workstation build"
             >
               <ChevronLeft className="h-4 w-4" />
@@ -847,7 +985,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             <button
               type="button"
               onClick={() => selectBuildByIndex(activeBuildIndex + 1, 'arrow')}
-              className="inline-flex h-8 w-8 items-center justify-center text-[var(--text-hero-muted)] transition-colors hover:text-[var(--text-hero)] active:scale-95"
+              className="inline-flex h-10 w-10 items-center justify-center text-[var(--text-hero-muted)] transition-colors hover:text-[var(--text-hero)] active:scale-95"
               aria-label="Next workstation build"
             >
               <ChevronRight className="h-4 w-4" />

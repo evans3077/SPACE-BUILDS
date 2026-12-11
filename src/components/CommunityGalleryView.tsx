@@ -21,6 +21,7 @@ import type {
   SavedBuild,
 } from '../types';
 import { apiRequest } from '../lib/api';
+import { copyToClipboard } from '../lib/clipboard';
 import { formatMoney } from '../lib/currency';
 import {
   getPersonaProfile,
@@ -73,6 +74,7 @@ export const CommunityGalleryView: React.FC<CommunityGalleryViewProps> = ({
   const [error, setError] = React.useState('');
   const [cloningId, setCloningId] = React.useState<string | null>(null);
   const [copiedId, setCopiedId] = React.useState<string | null>(null);
+  const [copyFallback, setCopyFallback] = React.useState<{ id: string; url: string } | null>(null);
 
   React.useEffect(() => {
     setSelectedPersona(initialBuildSlug);
@@ -132,13 +134,19 @@ export const CommunityGalleryView: React.FC<CommunityGalleryViewProps> = ({
     }
   };
 
-  const handleCopyShare = (item: CommunityBuildSummary) => {
+  const handleCopyShare = async (item: CommunityBuildSummary) => {
     const shareUrl = `${window.location.origin}/builds/${encodeURIComponent(
       item.buildSlug
     )}?saved=${encodeURIComponent(item.shareToken)}`;
-    navigator.clipboard?.writeText(shareUrl).catch(() => {});
-    setCopiedId(item.id);
-    window.setTimeout(() => setCopiedId(null), 2000);
+    const ok = await copyToClipboard(shareUrl);
+    if (ok) {
+      setCopyFallback(null);
+      setCopiedId(item.id);
+      window.setTimeout(() => setCopiedId(null), 2000);
+    } else {
+      setCopiedId(null);
+      setCopyFallback({ id: item.id, url: shareUrl });
+    }
   };
 
   const totalMonthlyOrders = Object.values(monthlyOrdersByBuild).reduce((sum, n) => sum + n, 0);
@@ -421,7 +429,7 @@ export const CommunityGalleryView: React.FC<CommunityGalleryViewProps> = ({
                       type="button"
                       onClick={() => handleCopyShare(item)}
                       aria-label={`Copy share link for ${item.customName}`}
-                      className="inline-flex h-10 items-center justify-center gap-1 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)]"
+                      className="inline-flex h-11 items-center justify-center gap-1 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)]"
                       style={{ borderRadius: 'var(--radius-button)' }}
                     >
                       {copiedId === item.id ? (
@@ -435,6 +443,22 @@ export const CommunityGalleryView: React.FC<CommunityGalleryViewProps> = ({
                       <span>{copiedId === item.id ? 'Copied' : 'Share'}</span>
                     </button>
                   </div>
+                  {copyFallback?.id === item.id && (
+                    <div className="mt-2 space-y-1">
+                      <p className="text-[11px] font-medium text-[var(--text-secondary)]">
+                        Copy link manually:
+                      </p>
+                      <input
+                        type="text"
+                        readOnly
+                        value={copyFallback.url}
+                        aria-label={`Manual share URL for ${item.customName}`}
+                        onFocus={(e) => e.currentTarget.select()}
+                        className="font-mono-num h-9 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2.5 text-[11px] text-[var(--text-primary)]"
+                        style={{ borderRadius: 'var(--radius-button)' }}
+                      />
+                    </div>
+                  )}
                 </div>
               </article>
             );

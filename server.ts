@@ -3,13 +3,17 @@ import path from 'node:path';
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
 import { createApiApp } from './server/app';
+import { EnvironmentConfigError, validateEnvConfig } from './server/env';
 import { applySsrHeadToHtml } from './server/seo';
-import { getDb } from './server/store';
+import { getDb, initStoreRepository } from './server/store';
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = '0.0.0.0';
 
 async function startServer(): Promise<void> {
+  validateEnvConfig();
+  await initStoreRepository();
+
   const app = createApiApp();
   const isProd = process.env.NODE_ENV === 'production';
 
@@ -56,6 +60,10 @@ async function startServer(): Promise<void> {
 }
 
 startServer().catch((err) => {
-  console.error('Failed to start Space Builds server:', err);
+  if (err instanceof EnvironmentConfigError) {
+    console.error(err.message);
+  } else {
+    console.error('Failed to start Space Builds server:', err);
+  }
   process.exit(1);
 });

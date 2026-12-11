@@ -5,6 +5,7 @@ export const warmCreatorPreset: ThemePreset = {
   displayName: 'Warm Creator & Workspace',
   mode: 'light',
   heroMode: 'dark',
+  layoutVariant: 'creator-workspace',
   surfaceGrammar: 'Warm oat, sand & creamy parchment desk lookbook with friendly 12–16px radii and diffused soft elevation',
   densityProfile: 'warm',
   tokens: {

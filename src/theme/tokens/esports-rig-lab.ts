@@ -5,6 +5,7 @@ export const esportsRigLabPreset: ThemePreset = {
   displayName: 'Esports & Rig Lab',
   mode: 'dark',
   heroMode: 'dark',
+  layoutVariant: 'performance-lab',
   surfaceGrammar: 'Deep obsidian competitive arena with sharp 2–3px geometry, corner ticks, strong lift, and bold primary punch',
   densityProfile: 'high-energy',
   tokens: {

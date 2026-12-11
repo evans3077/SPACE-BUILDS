@@ -4,13 +4,15 @@
   "outputDirectory": "dist",
   "functions": {
     "api/index.mjs": {
-      "includeFiles": "data/**"
+      "includeFiles": "dist/index.html,api/ssr-template.html,data/**"
     }
   },
-  "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api/index" },
-    { "source": "/sitemap.xml", "destination": "/api/index" },
-    { "source": "/robots.txt", "destination": "/api/index" },
-    { "source": "/((?!api/|assets/).*)", "destination": "/index.html" }
+  "routes": [
+    { "src": "/api/(.*)", "dest": "/api/index" },
+    { "src": "/sitemap.xml", "dest": "/api/index" },
+    { "src": "/robots.txt", "dest": "/api/index" },
+    { "src": "/", "dest": "/api/index" },
+    { "handle": "filesystem" },
+    { "src": "/((?!assets/).*)", "dest": "/api/index" }
   ]
 }

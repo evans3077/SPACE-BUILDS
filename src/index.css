@@ -49,7 +49,7 @@
   --hero-spec-bg: rgba(255, 255, 255, 0.03);
   --hero-ambient-opacity: 0.95;
 
-  --brand-primary: #0284C7;
+  --brand-primary: #0369A1;
   --on-primary: #FFFFFF;
   --brand-primary-ink: #38BDF8;
   --brand-accent: #38BDF8;
@@ -57,8 +57,8 @@
   --brand-accent-ink: #38BDF8;
   --surface-tint: #102030;
   --on-surface-tint: #F1F5F9;
-  --hero-badge-bg: rgba(2, 132, 199, 0.14);
-  --hero-badge-border: rgba(2, 132, 199, 0.42);
+  --hero-badge-bg: rgba(3, 105, 161, 0.16);
+  --hero-badge-border: rgba(3, 105, 161, 0.45);
   --hero-badge-ink: #7DD3FC;
 }
 
@@ -1000,3 +1000,27 @@ html[data-theme="mobile-express"] .sb-faq-list button[aria-expanded] {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Hover-capability media queries prevent 768px+ touch tablets from getting trapped in :hover-only CTAs */
+.sb-hover-reveal-cta {
+  display: none;
+}
+
+.sb-touch-quick-add {
+  display: inline-flex;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sb-hover-reveal-cta {
+    display: inline-flex;
+  }
+  .sb-touch-quick-add {
+    display: none;
+  }
+}
+
+/* Safe-area bottom padding helper for fixed mobile bars and drawer footers */
+.sb-safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+

@@ -10,6 +10,8 @@ const SEED_JSON_PATH = path.resolve(
 const SEED_TS_PATH = path.resolve(ROOT_DIR, 'server/seedCatalog.ts');
 const VERCEL_ENTRY_PATH = path.resolve(ROOT_DIR, 'server/vercel-entry.ts');
 const VERCEL_OUT_PATH = path.resolve(ROOT_DIR, 'api/index.mjs');
+const DIST_HTML_PATH = path.resolve(ROOT_DIR, 'dist/index.html');
+const API_TEMPLATE_PATH = path.resolve(ROOT_DIR, 'api/ssr-template.html');
 
 async function main() {
   if (fs.existsSync(SEED_JSON_PATH)) {
@@ -28,6 +30,10 @@ async function main() {
   }
 
   fs.mkdirSync(path.dirname(VERCEL_OUT_PATH), { recursive: true });
+
+  if (fs.existsSync(DIST_HTML_PATH)) {
+    fs.copyFileSync(DIST_HTML_PATH, API_TEMPLATE_PATH);
+  }
 
   await build({
     entryPoints: [VERCEL_ENTRY_PATH],

@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   ArrowLeft,
+  ArrowLeftRight,
   ArrowRight,
   Check,
   ChevronDown,
@@ -13,9 +14,12 @@ import {
   SlidersHorizontal,
   Truck,
 } from 'lucide-react';
+import { storeConfig } from '../config/store.config';
+import type { StorefrontLayoutVariant } from '../theme';
 import type { CurrencyConfig, CustomBuild, Product, SavedBuild } from '../types';
 import { apiRequest } from '../lib/api';
 import { resolveProductBuilds } from '../lib/buildBridge';
+import { copyToClipboard } from '../lib/clipboard';
 import { formatMoney, getDisplayProductPrices } from '../lib/currency';
 import { getPersonaProfile, getPersonaSurfaceStyle, STOREFRONT_TRUST_STANDARD } from '../lib/personaProfiles';
 import { buildTechnicalSpecBreakdown } from '../lib/productSpecs';
@@ -26,6 +30,7 @@ interface ProductDetailViewProps {
   slug: string;
   allBuilds?: CustomBuild[];
   currency: CurrencyConfig;
+  layoutVariant?: StorefrontLayoutVariant;
   customerToken?: string | null;
   customerSavedBuilds?: SavedBuild[];
   onSavedBuildUpdated?: (savedBuild: SavedBuild) => void;
@@ -37,12 +42,15 @@ interface ProductDetailViewProps {
   onLoadProductIntoBuild?: (buildSlug: string, productSku: string) => void;
   onOpenPolicy?: (slug: string) => void;
   onProductLoaded?: (product: Product) => void;
+  comparedSkus?: string[];
+  onToggleCompare?: (product: Product) => void;
 }
 
 export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   slug,
   allBuilds = [],
   currency,
+  layoutVariant = 'command-deck',
   customerToken = null,
   customerSavedBuilds = [],
   onSavedBuildUpdated,
@@ -54,11 +62,14 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   onLoadProductIntoBuild,
   onOpenPolicy,
   onProductLoaded,
+  comparedSkus = [],
+  onToggleCompare,
 }) => {
   const [product, setProduct] = React.useState<Product | null>(null);
   const [relatedProducts, setRelatedProducts] = React.useState<Product[]>([]);
   const [openSpecGroups, setOpenSpecGroups] = React.useState<Record<string, boolean>>({});
   const [copiedSpecs, setCopiedSpecs] = React.useState(false);
+  const [specCopyFallback, setSpecCopyFallback] = React.useState('');
   const [selectedBuildSlug, setSelectedBuildSlug] = React.useState('');
   const [selectedSavedIdByBuild, setSelectedSavedIdByBuild] = React.useState<Record<string, string>>({});
   const [savedUpdateStatus, setSavedUpdateStatus] = React.useState<
@@ -163,7 +174,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
     specsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const handleCopySpecSheet = () => {
+  const handleCopySpecSheet = async () => {
     const lines: string[] = [
       `${product.name} (${product.sku})`,
       `Brand: ${product.brand} | Category: ${product.category} — ${product.subcategory}`,
@@ -176,31 +187,82 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
       }
       lines.push('');
     }
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(lines.join('\n')).then(
-        () => {
-          setCopiedSpecs(true);
-          window.setTimeout(() => setCopiedSpecs(false), 2000);
-        },
-        () => {}
-      );
+    const text = lines.join('\n');
+    const ok = await copyToClipboard(text);
+    if (ok) {
+      setSpecCopyFallback('');
+      setCopiedSpecs(true);
+      window.setTimeout(() => setCopiedSpecs(false), 2000);
+    } else {
+      setCopiedSpecs(false);
+      setSpecCopyFallback(text);
     }
   };
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+    <div
+      className={`mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 ${
+        layoutVariant === 'express-mobile' ? 'py-6 sm:py-8' : 'py-10'
+      }`}
+    >
       <button
         type="button"
         onClick={onBackToShop}
-        className="mb-8 inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+        className="mb-6 inline-flex min-h-[44px] items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] sm:mb-8"
       >
         <ArrowLeft className="h-3.5 w-3.5" />
         Back to Catalog
       </button>
 
-      {/* Contiguous Two-Column Gallery Purchase Module */}
-      <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:gap-14">
-        <div className="lg:sticky lg:top-24 lg:col-span-6 lg:self-start">
+      {layoutVariant === 'performance-lab' && (
+        <div
+          className="mb-6 grid grid-cols-2 gap-3 border border-[var(--border-hairline)] border-t-2 border-t-[var(--brand-primary)] bg-[var(--bg-surface)] px-4 py-3 font-mono-num text-[11px] sm:grid-cols-4"
+          style={{ borderRadius: 'var(--radius-card)' }}
+        >
+          <div>
+            <span className="block text-[10px] uppercase text-[var(--text-secondary)]">SKU</span>
+            <span className="font-bold text-[var(--text-primary)]">{product.sku}</span>
+          </div>
+          <div>
+            <span className="block text-[10px] uppercase text-[var(--text-secondary)]">Category</span>
+            <span className="truncate font-bold text-[var(--text-primary)]">{product.subcategory}</span>
+          </div>
+          <div>
+            <span className="block text-[10px] uppercase text-[var(--text-secondary)]">Swap Pool</span>
+            <span className="font-bold text-[var(--brand-primary-ink)]">{product.swapGroup}</span>
+          </div>
+          <div>
+            <span className="block text-[10px] uppercase text-[var(--text-secondary)]">Availability</span>
+            <span
+              className="font-bold"
+              style={{
+                color: product.stockQty > 0 ? 'var(--status-success-ink)' : 'var(--status-danger-ink)',
+              }}
+            >
+              {product.stockQty > 0 ? `${product.stockQty} IN STOCK` : 'BACKORDER'}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {layoutVariant === 'blueprint-grid' && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2 font-mono-num text-[11px] uppercase tracking-[0.12em]">
+          <span className="text-[var(--brand-primary-ink)]">DOC // PART SHEET · {product.sku}</span>
+          <span className="text-[var(--text-secondary)]">SLOT: {product.swapGroup}</span>
+        </div>
+      )}
+
+      {/* Theme-Differentiated Two-Column Gallery Purchase Module */}
+      <div
+        className={`grid grid-cols-1 gap-8 lg:grid-cols-12 ${
+          layoutVariant === 'editorial-gallery' ? 'lg:gap-16' : 'lg:gap-12'
+        }`}
+      >
+        <div
+          className={`lg:sticky lg:top-24 lg:self-start ${
+            layoutVariant === 'editorial-gallery' ? 'lg:col-span-7' : 'lg:col-span-6'
+          }`}
+        >
           <HardwareVisual
             swapGroup={product.swapGroup}
             category={product.category}
@@ -220,34 +282,45 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
           </div>
         </div>
 
-        <div className="lg:col-span-6">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-primary-ink)]">
-            {product.brand} · {product.subcategory}
-          </p>
+        <div className={layoutVariant === 'editorial-gallery' ? 'lg:col-span-5' : 'lg:col-span-6'}>
+          <div className="flex flex-col">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-primary-ink)]">
+              {product.brand} · {product.subcategory}
+            </p>
 
-          <h1 className="font-display mt-2 text-2xl font-bold leading-tight tracking-tight text-[var(--text-primary)] sm:text-3xl">
-            {product.name}
-          </h1>
+            <h1 className="font-display mt-2 text-2xl font-bold leading-tight tracking-tight text-[var(--text-primary)] sm:text-3xl">
+              {product.name}
+            </h1>
 
-          <div className="mt-4 flex flex-wrap items-baseline gap-3 border-b border-[var(--border-hairline)] pb-5">
-            <span className="font-mono-num text-2xl font-bold text-[var(--text-primary)] sm:text-3xl">
-              {formatMoney(prices.effective, currency)}
-            </span>
-            {prices.onSale && (
-              <>
-                <span className="font-mono-num text-base text-[var(--text-secondary)] line-through">
-                  {formatMoney(prices.base, currency)}
-                </span>
-                <span className="text-xs font-semibold text-[var(--status-sale-ink)]">
-                  {product.saleBadgeText || 'Storefront Sale'}
-                </span>
-              </>
+            <div className="mt-4 flex flex-wrap items-baseline gap-3 border-b border-[var(--border-hairline)] pb-5">
+              <span className="font-mono-num text-2xl font-bold text-[var(--text-primary)] sm:text-3xl">
+                {formatMoney(prices.effective, currency)}
+              </span>
+              {prices.onSale && (
+                <>
+                  <span className="font-mono-num text-base text-[var(--text-secondary)] line-through">
+                    {formatMoney(prices.base, currency)}
+                  </span>
+                  <span className="text-xs font-semibold text-[var(--status-sale-ink)]">
+                    {product.saleBadgeText || 'Storefront Sale'}
+                  </span>
+                </>
+              )}
+            </div>
+
+            {layoutVariant === 'creator-workspace' ? (
+              <div
+                className="mt-5 border border-[var(--border-hairline)] bg-[var(--surface-tint)] p-4 text-sm leading-relaxed text-[var(--on-surface-tint)]"
+                style={{ borderRadius: 'var(--radius-card)' }}
+              >
+                {product.geoSummary}
+              </div>
+            ) : (
+              <p className="mt-5 text-sm leading-relaxed text-[var(--text-secondary)]">
+                {product.geoSummary}
+              </p>
             )}
           </div>
-
-          <p className="mt-5 text-sm leading-relaxed text-[var(--text-secondary)]">
-            {product.geoSummary}
-          </p>
 
           {/* Concise At-a-Glance Hardware Highlights */}
           <div className="mt-6 border-t border-[var(--border-hairline)] pt-5">
@@ -334,6 +407,25 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   </button>
                 )
               )}
+              {storeConfig.features.enableProductComparison && onToggleCompare && (() => {
+                const isCompared = comparedSkus.includes(product.sku);
+                return (
+                  <button
+                    type="button"
+                    onClick={() => onToggleCompare(product)}
+                    aria-pressed={isCompared}
+                    className={`inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap border px-4 text-sm font-semibold transition-colors ${
+                      isCompared
+                        ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
+                    }`}
+                    style={{ borderRadius: 'var(--radius-button)' }}
+                  >
+                    {isCompared ? <Check className="h-4 w-4 shrink-0" /> : <ArrowLeftRight className="h-4 w-4 shrink-0" />}
+                    <span>{isCompared ? 'In Comparison' : 'Compare'}</span>
+                  </button>
+                );
+              })()}
             </div>
 
             {buildMatches.length > 1 && onLoadProductIntoBuild && (
@@ -624,7 +716,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             <button
               type="button"
               onClick={handleCopySpecSheet}
-              className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary-ink)]"
+              className="inline-flex h-11 items-center gap-1.5 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary-ink)]"
               style={{ borderRadius: 'var(--radius-button)' }}
             >
               {copiedSpecs ? (
@@ -644,7 +736,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               type="button"
               onClick={() => setAllSpecGroups(!allSpecGroupsExpanded)}
               aria-expanded={allSpecGroupsExpanded}
-              className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary-ink)]"
+              className="inline-flex h-11 items-center gap-1.5 whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary-ink)]"
               style={{ borderRadius: 'var(--radius-button)' }}
             >
               <Layers className="h-3.5 w-3.5 text-[var(--brand-primary-ink)]" />
@@ -652,6 +744,23 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             </button>
           </div>
         </div>
+
+        {specCopyFallback && (
+          <div className="mt-4 space-y-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] p-3" style={{ borderRadius: 'var(--radius-button)' }}>
+            <p className="text-xs font-medium text-[var(--text-secondary)]">
+              Clipboard access unavailable — copy specification sheet manually:
+            </p>
+            <textarea
+              readOnly
+              rows={4}
+              value={specCopyFallback}
+              aria-label="Manual specification sheet copy fallback"
+              onFocus={(e) => e.currentTarget.select()}
+              className="font-mono-num w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2 text-xs text-[var(--text-primary)]"
+              style={{ borderRadius: 'var(--radius-button)' }}
+            />
+          </div>
+        )}
 
         <div className="mt-6 border-y border-[var(--border-hairline)] divide-y divide-[var(--border-hairline)]">
           {breakdown.groups.map((group, index) => {
@@ -771,7 +880,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onAddStandaloneItem(addon)}
-                    className="absolute bottom-2.5 right-2.5 inline-flex h-9 items-center gap-1 px-3 text-xs font-semibold shadow-sm transition-all duration-200 md:translate-y-1 md:opacity-0 md:group-hover:translate-y-0 md:group-hover:opacity-100 md:focus-visible:translate-y-0 md:focus-visible:opacity-100"
+                    className="sb-hover-reveal-cta absolute bottom-2.5 right-2.5 h-9 items-center gap-1 px-3 text-xs font-semibold shadow-sm transition-all duration-200 translate-y-1 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100"
                     style={{
                       backgroundColor: 'var(--brand-primary)',
                       color: 'var(--on-primary)',
@@ -781,6 +890,19 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   >
                     <Plus className="h-3.5 w-3.5" />
                     <span>Add</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onAddStandaloneItem(addon)}
+                    className="sb-touch-quick-add absolute bottom-2 right-2 h-11 w-11 items-center justify-center shadow-sm transition-transform active:scale-95"
+                    style={{
+                      backgroundColor: 'var(--brand-primary)',
+                      color: 'var(--on-primary)',
+                      borderRadius: 'var(--radius-button)',
+                    }}
+                    aria-label={`Add ${addon.name} to bag`}
+                  >
+                    <Plus className="h-4 w-4" />
                   </button>
                 </div>
 
