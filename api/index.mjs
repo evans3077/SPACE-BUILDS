@@ -809,6 +809,63 @@ import fs2 from "node:fs";
 import path2 from "node:path";
 import { Pool } from "pg";
 var SNAPSHOT_DOC_KEY = "primary_store";
+var EMBEDDED_INIT_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS sb_store_documents (
+  doc_key TEXT PRIMARY KEY,
+  payload JSONB NOT NULL,
+  version BIGINT NOT NULL DEFAULT 1,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS sb_orders (
+  order_number TEXT PRIMARY KEY,
+  customer_id TEXT,
+  customer_email TEXT NOT NULL,
+  status TEXT NOT NULL,
+  payment_status TEXT NOT NULL DEFAULT 'pending_payment',
+  payment_provider TEXT NOT NULL DEFAULT 'manual_demo',
+  payment_session_id TEXT,
+  grand_total_display NUMERIC(14, 2) NOT NULL,
+  currency_code TEXT NOT NULL,
+  payload JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sb_orders_customer_email ON sb_orders (LOWER(customer_email));
+CREATE INDEX IF NOT EXISTS idx_sb_orders_payment_session ON sb_orders (payment_session_id);
+
+CREATE TABLE IF NOT EXISTS sb_customers (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  referral_code TEXT NOT NULL UNIQUE,
+  payload JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS sb_password_reset_tokens (
+  id TEXT PRIMARY KEY,
+  customer_id TEXT NOT NULL REFERENCES sb_customers(id) ON DELETE CASCADE,
+  email TEXT NOT NULL,
+  token_hash TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  consumed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sb_reset_email ON sb_password_reset_tokens (LOWER(email));
+
+CREATE TABLE IF NOT EXISTS sb_webhook_events (
+  event_id TEXT PRIMARY KEY,
+  provider TEXT NOT NULL,
+  event_type TEXT NOT NULL,
+  order_number TEXT,
+  processed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE SEQUENCE IF NOT EXISTS sb_order_seq START WITH 2000 INCREMENT BY 1;
+`;
 var PostgresStoreAdapter = class {
   adapterName = "postgres";
   isPersistent = true;
@@ -818,8 +875,10 @@ var PostgresStoreAdapter = class {
   cache = null;
   initialized = false;
   constructor(options) {
+    const useInsecureSsl = process.env.PGSSL_REJECT_UNAUTHORIZED === "false";
     this.pool = new Pool({
       connectionString: options.connectionString,
+      ...useInsecureSsl ? { ssl: { rejectUnauthorized: false } } : {},
       max: 10,
       idleTimeoutMillis: 3e4,
       connectionTimeoutMillis: 1e4
@@ -830,10 +889,8 @@ var PostgresStoreAdapter = class {
   async init() {
     if (this.initialized) return;
     const migrationPath = path2.resolve(process.cwd(), "server/db/migrations/001_init.sql");
-    if (fs2.existsSync(migrationPath)) {
-      const sql = fs2.readFileSync(migrationPath, "utf-8");
-      await this.pool.query(sql);
-    }
+    const sql = fs2.existsSync(migrationPath) ? fs2.readFileSync(migrationPath, "utf-8") : EMBEDDED_INIT_SCHEMA_SQL;
+    await this.pool.query(sql);
     const res = await this.pool.query(
       "SELECT payload FROM sb_store_documents WHERE doc_key = $1",
       [SNAPSHOT_DOC_KEY]
@@ -6214,6 +6271,40 @@ async function getInitializedApp() {
   }
   return initPromise;
 }
+function sanitizeRuntimeError(err) {
+  const msg = err instanceof Error ? err.message : "Unexpected server initialization error.";
+  return msg.replace(/postgres(?:ql)?:\/\/[^\s'"]+/gi, "postgresql://***");
+}
+function wantsHtmlResponse(req) {
+  const url = req.url || "/";
+  if (url.startsWith("/api/") || url === "/sitemap.xml" || url === "/robots.txt") {
+    return false;
+  }
+  const accept = String(req.headers.accept || "");
+  return accept.includes("text/html") || !accept.includes("application/json");
+}
+function renderConfigErrorHtml(missingVars, title, subtitle) {
+  const items = missingVars.map((item) => `<li style="margin:8px 0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;">${escapeHtml(item)}</li>`).join("");
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${escapeHtml(title)}</title>
+</head>
+<body style="margin:0;background:#090d16;color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:24px;">
+  <main style="max-width:640px;width:100%;background:#111827;border:1px solid #263248;border-radius:12px;padding:28px;box-sizing:border-box;">
+    <p style="margin:0 0 8px;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#38bdf8;font-weight:700;">Deployment Setup Required</p>
+    <h1 style="margin:0 0 12px;font-size:22px;line-height:1.3;">${escapeHtml(title)}</h1>
+    <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#cbd5e1;">${escapeHtml(subtitle)}</p>
+    ${items ? `<ul style="margin:0 0 20px;padding:16px 20px 16px 34px;background:#0b1120;border:1px solid #1e293b;border-radius:8px;color:#fda4af;">${items}</ul>` : ""}
+    <div style="font-size:13px;line-height:1.6;color:#94a3b8;border-top:1px solid #1e293b;padding-top:16px;">
+      <p style="margin:0 0 8px;"><strong style="color:#f8fafc;">How to fix in Vercel:</strong> Open Project Settings &rarr; Environment Variables, add the variables above (or set <code style="color:#e2e8f0;">ALLOW_EPHEMERAL_DEMO_DB=true</code> for a non-persistent preview demo), then redeploy.</p>
+    </div>
+  </main>
+</body>
+</html>`;
+}
 async function handler(req, res) {
   try {
     const app = await getInitializedApp();
@@ -6221,11 +6312,46 @@ async function handler(req, res) {
   } catch (err) {
     console.error("Vercel API handler error:", err);
     if (!res.headersSent) {
-      res.statusCode = 500;
+      res.statusCode = 503;
+      if (err instanceof EnvironmentConfigError) {
+        if (wantsHtmlResponse(req)) {
+          res.setHeader("Content-Type", "text/html; charset=utf-8");
+          res.end(
+            renderConfigErrorHtml(
+              err.missingVars,
+              "Production environment variables required",
+              "This deployment intentionally failed closed because required production security and persistence environment variables are missing or invalid:"
+            )
+          );
+          return;
+        }
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.end(
+          JSON.stringify({
+            error: "Production environment configuration is incomplete.",
+            missingOrInvalid: err.missingVars,
+            guide: "Configure these environment variables in your Vercel Project Settings (or set ALLOW_EPHEMERAL_DEMO_DB=true with a 32+ char SESSION_SECRET for preview demos) and redeploy."
+          })
+        );
+        return;
+      }
+      const safeReason = sanitizeRuntimeError(err);
+      if (wantsHtmlResponse(req)) {
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.end(
+          renderConfigErrorHtml(
+            [safeReason],
+            "Storefront initialization error",
+            "The storefront server could not finish initializing its configured storage or runtime services:"
+          )
+        );
+        return;
+      }
       res.setHeader("Content-Type", "application/json; charset=utf-8");
       res.end(
         JSON.stringify({
-          error: "Storefront API initialization failed."
+          error: "Storefront API initialization failed.",
+          reason: safeReason
         })
       );
     }

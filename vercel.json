@@ -4,7 +4,7 @@
   "outputDirectory": "dist",
   "functions": {
     "api/index.mjs": {
-      "includeFiles": "dist/index.html,api/ssr-template.html,data/**"
+      "includeFiles": "dist/index.html,api/ssr-template.html,data/**,server/db/migrations/**"
     }
   },
   "routes": [
