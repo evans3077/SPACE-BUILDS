@@ -211,9 +211,11 @@
   --motion-carousel: 200ms;
   --motion-ease: cubic-bezier(0.2, 0.9, 0.3, 1);
   --display-tracking: -0.015em;
-  --hero-grid-opacity: 0.35;
+  --hero-grid-opacity: 0;
   --status-success-ink: #047857;
-  --status-sale-ink: #B45309;
+  --status-sale-ink: #9A450A;
+  --status-danger-ink: #B91C1C;
+  --hero-ambient-opacity: 0.6;
 }
 
 html {
@@ -434,6 +436,58 @@ html[data-theme="warm-creator"] .sb-faq-list {
   background-color: var(--bg-surface);
   padding-inline: 1.5rem;
   box-shadow: var(--card-shadow);
+}
+
+/* Compact Mobile-First Express: nimble quick-scan utility cards, clean white canvas, tight vertical rhythm */
+html[data-theme="mobile-express"] body {
+  background-image: none;
+}
+
+html[data-theme="mobile-express"] .sb-command-panel {
+  border-top-width: 1px;
+  border-top-color: var(--border-hairline);
+  box-shadow: var(--card-shadow);
+}
+
+html[data-theme="mobile-express"] .sb-gallery-card {
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-card);
+  background-color: var(--bg-surface);
+  padding: 0.625rem;
+  box-shadow: var(--card-shadow);
+  transition:
+    transform var(--motion-card, 150ms) var(--motion-ease, cubic-bezier(0.2, 0.9, 0.3, 1)),
+    border-color var(--motion-fast, 110ms) ease,
+    box-shadow var(--motion-card, 150ms) ease;
+}
+
+html[data-theme="mobile-express"] .sb-gallery-card:hover {
+  transform: translate3d(0, -1px, 0);
+  border-color: color-mix(in srgb, var(--brand-primary) 55%, var(--border-hairline));
+  box-shadow: var(--card-shadow-hover);
+}
+
+html[data-theme="mobile-express"] .sb-gallery-card .sb-visual-frame {
+  border-radius: var(--radius-button);
+  border-color: color-mix(in srgb, var(--border-hairline) 70%, transparent);
+}
+
+html[data-theme="mobile-express"] .sb-community-card {
+  border-top-width: 2px;
+}
+
+html[data-theme="mobile-express"] .sb-faq-list {
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-card);
+  background-color: var(--bg-surface);
+  padding-inline: 1rem;
+  box-shadow: var(--card-shadow);
+}
+
+html[data-theme="mobile-express"] .sb-faq-list button[aria-expanded] {
+  min-height: 48px;
+  padding-top: 0.75rem;
+  padding-bottom: 0.75rem;
 }
 
 /* Subtle coordinate grid strictly in hero dark command plane */

@@ -225,6 +225,54 @@ test('Warm Creator & Workspace defines warm oat/parchment surfaces, generous rad
   }
 });
 
+test('Compact Mobile-First Express defines tight vertical cadence, fastest responsive motion, and WCAG AA contrast', () => {
+  const orbital = THEME_PRESETS['orbital-command'];
+  const studio = THEME_PRESETS['studio-minimalist'];
+  const express = THEME_PRESETS['mobile-express'];
+
+  assert.equal(express.mode, 'light');
+  assert.equal(express.heroMode, 'dark');
+  assert.equal(express.densityProfile, 'compact');
+  assert.equal(express.tokens.radiusCard, '0.625rem');
+  assert.equal(express.tokens.radiusButton, '0.5rem');
+  assert.equal(express.tokens.heroGridOpacity, '0');
+
+  // Tightest vertical cadence and fastest micro-interaction timing of all presets
+  assert.ok(parseFloat(express.tokens.sectionPy) < parseFloat(orbital.tokens.sectionPy));
+  assert.ok(parseFloat(express.tokens.sectionPy) < parseFloat(studio.tokens.sectionPy));
+  assert.ok(parseFloat(express.tokens.gridGap) < parseFloat(orbital.tokens.gridGap));
+  assert.ok(parseInt(express.tokens.motionFastMs, 10) < parseInt(orbital.tokens.motionFastMs, 10));
+  assert.ok(parseInt(express.tokens.motionCardMs, 10) < parseInt(orbital.tokens.motionCardMs, 10));
+  assert.ok(parseInt(express.tokens.motionCarouselMs, 10) < parseInt(orbital.tokens.motionCarouselMs, 10));
+
+  // Crisp high-scan contrast checks across white canvas, muted utility surface, and dark hero
+  assert.ok(getContrastRatio(express.tokens.textPrimary, express.tokens.bgCanvas) >= 15);
+  assert.ok(getContrastRatio(express.tokens.textSecondary, express.tokens.bgSurfaceMuted) >= 5.5);
+  assert.ok(getContrastRatio(express.tokens.textHero, express.tokens.bgHero) >= 15);
+  assert.ok(getContrastRatio(express.tokens.textHeroMuted, express.tokens.bgHero) >= 10);
+  assert.ok(getContrastRatio(express.tokens.statusSuccessInk, express.tokens.bgSurfaceMuted) >= 4.5);
+  assert.ok(getContrastRatio(express.tokens.statusSaleInk, express.tokens.bgSurfaceMuted) >= 4.5);
+  assert.ok(getContrastRatio(express.tokens.statusDangerInk, express.tokens.bgSurfaceMuted) >= 4.5);
+
+  const personaSlugs = [
+    'ai-workforce',
+    'developers-dream',
+    'home-office-setup',
+    'gamer-setup',
+    'graphic-designer',
+    'content-creator',
+    'mobile-ecosystem',
+  ];
+  for (const slug of personaSlugs) {
+    const persona = getPersonaProfile(slug);
+    const heroMixed = mixHexColors(persona.accentColor, express.tokens.textHero, 0.42);
+    assert.ok(
+      getContrastRatio(heroMixed, express.tokens.bgHero) >= 4.5,
+      `${slug} persona mix failed on Compact Express dark hero (${heroMixed})`
+    );
+  }
+});
+
 test('admin hex overrides remain WCAG AA legible across Studio Minimalist, Orbital Command, and dark Esports theme', () => {
   const palettes = [
     {
@@ -394,4 +442,28 @@ test('resolveBrandColorTokens produces complete CSS var payload for SSR and runt
   assert.equal(warm.cssVars['--status-sale-ink'], '#9A450A');
   assert.equal(warm.cssVars['--status-danger-ink'], '#B91C1C');
   assert.ok(getContrastRatio(warm.primaryInkOnCanvas, warm.cssVars['--bg-canvas']) >= 4.5);
+
+  const express = resolveBrandColorTokens('mobile-express', {
+    primaryHex: '#EAB308',
+    accentHex: '#38BDF8',
+    surfaceTintHex: '#FEF9C3',
+    onPrimaryHex: '#0F172A',
+    onAccentHex: '#0F172A',
+  });
+
+  assert.equal(express.mode, 'light');
+  assert.equal(express.heroMode, 'dark');
+  assert.equal(express.cssVars['--bg-canvas'], '#FFFFFF');
+  assert.equal(express.cssVars['--bg-surface-muted'], '#F2F4F8');
+  assert.equal(express.cssVars['--bg-hero'], '#0B111E');
+  assert.equal(express.cssVars['--radius-card'], '0.625rem');
+  assert.equal(express.cssVars['--radius-button'], '0.5rem');
+  assert.equal(express.cssVars['--section-py'], '2.125rem');
+  assert.equal(express.cssVars['--grid-gap'], '1.125rem');
+  assert.equal(express.cssVars['--hero-grid-opacity'], '0');
+  assert.equal(express.cssVars['--hero-ambient-opacity'], '0.6');
+  assert.equal(express.cssVars['--status-sale-ink'], '#9A450A');
+  assert.equal(express.cssVars['--status-danger-ink'], '#B91C1C');
+  assert.equal(express.onPrimaryHex, '#0B1220');
+  assert.ok(getContrastRatio(express.primaryInkOnCanvas, express.cssVars['--bg-canvas']) >= 4.5);
 });

@@ -343,6 +343,38 @@ test('6-Theme switching, admin hex overrides, and SSR HTML token injection prese
     assert.ok(warmCurrencies.includes('GBP'));
     assert.ok(warmCurrencies.includes('KES'));
     assert.ok(Array.isArray(warmBoot.storefrontFaqs) && warmBoot.storefrontFaqs.length > 0);
+
+    // 7. Switch to Compact Mobile-First Express and verify compact SSR tokens, bright hex contrast, FAQs, and USD/GBP/KES
+    const switchExpress = await fetch(`${baseUrl}/api/admin/themes/activate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ themeKey: 'mobile-express' }),
+    });
+    assert.equal(switchExpress.status, 200);
+
+    const expressHtml = applySsrHeadToHtml(templateHtml, fakeReq, getDb());
+    assert.ok(expressHtml.includes('data-theme="mobile-express"'));
+    assert.ok(expressHtml.includes('data-theme-mode="light"'));
+    assert.ok(expressHtml.includes('data-hero-mode="dark"'));
+    assert.ok(expressHtml.includes('--bg-canvas:#FFFFFF'));
+    assert.ok(expressHtml.includes('--bg-hero:#0B111E'));
+    assert.ok(expressHtml.includes('--section-py:2.125rem'));
+    assert.ok(expressHtml.includes('--grid-gap:1.125rem'));
+    assert.ok(expressHtml.includes('--hero-grid-opacity:0'));
+    assert.ok(expressHtml.includes('--hero-ambient-opacity:0.6'));
+    assert.ok(expressHtml.includes('--brand-primary:#EAB308'));
+    assert.ok(expressHtml.includes('--on-primary:#0B1220'));
+    assert.ok(expressHtml.includes('"@type":"FAQPage"'));
+
+    const expressBoot = await fetch(`${baseUrl}/api/storefront/bootstrap`).then((r) => r.json());
+    assert.equal(expressBoot.activeTheme.themeKey, 'mobile-express');
+    const expressCurrencies = (expressBoot.currencies as Array<{ code: string; isActive: boolean }>)
+      .filter((c) => c.isActive)
+      .map((c) => c.code);
+    assert.ok(expressCurrencies.includes('USD'));
+    assert.ok(expressCurrencies.includes('GBP'));
+    assert.ok(expressCurrencies.includes('KES'));
+    assert.ok(Array.isArray(expressBoot.storefrontFaqs) && expressBoot.storefrontFaqs.length > 0);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     try {

@@ -260,10 +260,10 @@ export const THEME_PRESETS: Record<ThemeKey, ThemePreset> = {
       motionCarouselMs: '200ms',
       motionEase: 'cubic-bezier(0.2, 0.9, 0.3, 1)',
       displayTracking: '-0.015em',
-      heroGridOpacity: '0.35',
+      heroGridOpacity: '0',
       statusSuccessInk: '#047857',
-      statusSaleInk: '#B45309',
-      statusDangerInk: '#DC2626',
+      statusSaleInk: '#9A450A',
+      statusDangerInk: '#B91C1C',
     },
   },
 };
@@ -440,9 +440,11 @@ export function resolveBrandColorTokens(
         ? '0.85'
         : preset.themeKey === 'warm-creator'
           ? '0.72'
-          : isLightHero
-            ? '0.42'
-            : '1';
+          : preset.themeKey === 'mobile-express'
+            ? '0.6'
+            : isLightHero
+              ? '0.42'
+              : '1';
 
   const cssVars: Record<string, string> = {
     '--bg-canvas': preset.tokens.bgCanvas,
