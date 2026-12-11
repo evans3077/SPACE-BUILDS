@@ -247,7 +247,7 @@ export function getPersonaSurfaceStyle(slug: string, fallbackName?: string): Per
   const [r, g, b] = hexToRgbTuple(meta.accentColor);
   return {
     accentColor: meta.accentColor,
-    inkColor: `color-mix(in srgb, ${meta.accentColor} 62%, var(--text-primary))`,
+    inkColor: `color-mix(in srgb, ${meta.accentColor} 44%, var(--text-primary))`,
     tintBg: `rgba(${r}, ${g}, ${b}, 0.11)`,
     borderTint: `rgba(${r}, ${g}, ${b}, 0.36)`,
     glowBg: `rgba(${r}, ${g}, ${b}, 0.16)`,

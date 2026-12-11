@@ -203,9 +203,10 @@ test('6-Theme switching, admin hex overrides, and SSR HTML token injection prese
 
     const orbitalHtml = applySsrHeadToHtml(templateHtml, fakeReq, getDb());
     assert.ok(orbitalHtml.includes('data-theme="orbital-command"'));
-    assert.ok(orbitalHtml.includes('data-theme-mode="light"'));
+    assert.ok(orbitalHtml.includes('data-theme-mode="dark"'));
     assert.ok(orbitalHtml.includes('data-hero-mode="dark"'));
     assert.ok(orbitalHtml.includes('id="sb-ssr-theme-vars"'));
+    assert.ok(orbitalHtml.includes('--bg-canvas:#0B0F14'));
     assert.ok(orbitalHtml.includes('--hero-grid-opacity:1'));
 
     // 2. Apply bright custom hexes and verify invalid hex is cleanly rejected
@@ -239,10 +240,10 @@ test('6-Theme switching, admin hex overrides, and SSR HTML token injection prese
     assert.ok(esportsHtml.includes('data-theme="esports-rig-lab"'));
     assert.ok(esportsHtml.includes('data-theme-mode="dark"'));
     assert.ok(esportsHtml.includes('data-hero-mode="dark"'));
-    assert.ok(esportsHtml.includes('--bg-canvas:#070A12'));
+    assert.ok(esportsHtml.includes('--bg-canvas:#050608'));
     assert.ok(esportsHtml.includes('--status-danger-ink:#F87171'));
     assert.ok(esportsHtml.includes('--on-status-sale:#0B1220'));
-    assert.ok(esportsHtml.includes('--hero-ambient-opacity:1.15'));
+    assert.ok(esportsHtml.includes('--hero-ambient-opacity:1.18'));
     assert.ok(esportsHtml.includes('--brand-primary:#EAB308'));
     assert.ok(esportsHtml.includes('--on-primary:#0B1220'));
     assert.ok(esportsHtml.includes('"@type":"FAQPage"'));
@@ -268,7 +269,9 @@ test('6-Theme switching, admin hex overrides, and SSR HTML token injection prese
     assert.ok(studioHtml.includes('data-theme="studio-minimalist"'));
     assert.ok(studioHtml.includes('data-theme-mode="light"'));
     assert.ok(studioHtml.includes('data-hero-mode="light"'));
-    assert.ok(studioHtml.includes('--bg-hero:#F1EFE9'));
+    assert.ok(studioHtml.includes('--bg-canvas:#F7F5F1'));
+    assert.ok(studioHtml.includes('--bg-hero:#EFECE6'));
+    assert.ok(studioHtml.includes('--radius-card:0.75rem'));
     assert.ok(studioHtml.includes('--hero-status-success-ink:'));
     assert.ok(studioHtml.includes('--hero-grid-opacity:0'));
     assert.ok(studioHtml.includes('"@type":"FAQPage"'));
@@ -296,9 +299,9 @@ test('6-Theme switching, admin hex overrides, and SSR HTML token injection prese
     assert.ok(blueprintHtml.includes('data-theme="modular-blueprint"'));
     assert.ok(blueprintHtml.includes('data-theme-mode="light"'));
     assert.ok(blueprintHtml.includes('data-hero-mode="dark"'));
-    assert.ok(blueprintHtml.includes('--bg-canvas:#F2F6FC'));
+    assert.ok(blueprintHtml.includes('--bg-canvas:#E8ECF0'));
     assert.ok(blueprintHtml.includes('--bg-hero:#071426'));
-    assert.ok(blueprintHtml.includes('--border-hairline:#C3D4EA'));
+    assert.ok(blueprintHtml.includes('--border-hairline:#B6C5D8'));
     assert.ok(blueprintHtml.includes('--status-danger-ink:#B91C1C'));
     assert.ok(blueprintHtml.includes('--hero-grid-opacity:1'));
     assert.ok(blueprintHtml.includes('--brand-primary:#EAB308'));
@@ -326,8 +329,8 @@ test('6-Theme switching, admin hex overrides, and SSR HTML token injection prese
     assert.ok(warmHtml.includes('data-theme="warm-creator"'));
     assert.ok(warmHtml.includes('data-theme-mode="light"'));
     assert.ok(warmHtml.includes('data-hero-mode="dark"'));
-    assert.ok(warmHtml.includes('--bg-canvas:#F9F5EE'));
-    assert.ok(warmHtml.includes('--bg-hero:#1B1612'));
+    assert.ok(warmHtml.includes('--bg-canvas:#F4EFE6'));
+    assert.ok(warmHtml.includes('--bg-hero:#1C1612'));
     assert.ok(warmHtml.includes('--radius-card:1rem'));
     assert.ok(warmHtml.includes('--hero-grid-opacity:0'));
     assert.ok(warmHtml.includes('--brand-primary:#EAB308'));
@@ -358,10 +361,10 @@ test('6-Theme switching, admin hex overrides, and SSR HTML token injection prese
     assert.ok(expressHtml.includes('data-hero-mode="dark"'));
     assert.ok(expressHtml.includes('--bg-canvas:#FFFFFF'));
     assert.ok(expressHtml.includes('--bg-hero:#0B111E'));
-    assert.ok(expressHtml.includes('--section-py:2.125rem'));
-    assert.ok(expressHtml.includes('--grid-gap:1.125rem'));
+    assert.ok(expressHtml.includes('--section-py:2rem'));
+    assert.ok(expressHtml.includes('--grid-gap:1rem'));
     assert.ok(expressHtml.includes('--hero-grid-opacity:0'));
-    assert.ok(expressHtml.includes('--hero-ambient-opacity:0.6'));
+    assert.ok(expressHtml.includes('--hero-ambient-opacity:0.58'));
     assert.ok(expressHtml.includes('--brand-primary:#EAB308'));
     assert.ok(expressHtml.includes('--on-primary:#0B1220'));
     assert.ok(expressHtml.includes('"@type":"FAQPage"'));

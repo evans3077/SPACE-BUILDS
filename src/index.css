@@ -6,82 +6,100 @@
   --font-body: 'Manrope', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-  /* Theme 1: Orbital Command (Default) — Precision Aerospace Command Deck & Gallery */
-  --bg-canvas: #F5F7FA;
-  --bg-surface: #FFFFFF;
-  --bg-surface-muted: #EBF0F6;
-  --bg-studio-pad: #E6ECF3;
-  --bg-hero: #070B13;
-  --bg-hero-card: #0E1523;
-  --text-primary: #0B1220;
-  --text-secondary: #4E5D73;
+  /* Theme 1: Orbital Command (Default Reference Dark) — Precision Aerospace Telemetry Deck */
+  --bg-canvas: #0B0F14;
+  --bg-surface: #121821;
+  --bg-surface-raised: #151B23;
+  --bg-surface-muted: #1A222D;
+  --bg-studio-pad: #1E2734;
+  --bg-hero: #070A0F;
+  --bg-hero-card: #0E141D;
+  --text-primary: #F1F5F9;
+  --text-secondary: #94A3B8;
   --text-hero: #F8FAFC;
   --text-hero-muted: #94A3B8;
-  --border-hairline: #D3DCE6;
-  --border-hero: #1F2C42;
-  --radius-card: 0.25rem;
-  --radius-button: 0.1875rem;
-  --card-shadow: 0 1px 2px rgba(7, 11, 19, 0.04);
-  --card-shadow-hover: 0 10px 24px -14px rgba(7, 11, 19, 0.16);
-  --section-py: 3rem;
-  --grid-gap: 1.75rem;
-  --motion-fast: 140ms;
-  --motion-card: 180ms;
-  --motion-carousel: 260ms;
-  --motion-ease: cubic-bezier(0.2, 0.9, 0.3, 1);
+  --border-hairline: #243040;
+  --border-hero: #1F2A3A;
+  --radius-card: 0.375rem;
+  --radius-button: 0.25rem;
+  --radius-badge: 0.25rem;
+  --card-shadow: inset 0 1px 0 rgba(226, 232, 240, 0.08), 0 1px 2px rgba(0, 0, 0, 0.32);
+  --card-shadow-hover: inset 0 1px 0 rgba(226, 232, 240, 0.14), 0 12px 26px -14px rgba(0, 0, 0, 0.65);
+  --section-py: 2.75rem;
+  --grid-gap: 1.5rem;
+  --card-pad: 0.875rem;
+  --motion-fast: 130ms;
+  --motion-base: 220ms;
+  --motion-slow: 400ms;
+  --motion-card: 170ms;
+  --motion-carousel: 240ms;
+  --motion-ease: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  --ease-soft: cubic-bezier(0.33, 1, 0.68, 1);
   --display-tracking: -0.02em;
   --hero-grid-opacity: 1;
-  --status-success-ink: #047857;
-  --status-sale-ink: #B45309;
-  --on-status-sale: #FFFFFF;
-  --status-danger-ink: #DC2626;
+  --status-success-ink: #34D399;
+  --status-sale-ink: #FBBF24;
+  --on-status-sale: #0B1220;
+  --status-danger-ink: #F87171;
   --hero-status-success-ink: #34D399;
   --hero-status-sale-ink: #FBBF24;
-  --hero-surface-hover: rgba(255, 255, 255, 0.025);
-  --hero-spec-bg: rgba(255, 255, 255, 0.025);
-  --hero-ambient-opacity: 1;
+  --hero-surface-hover: rgba(255, 255, 255, 0.03);
+  --hero-spec-bg: rgba(255, 255, 255, 0.03);
+  --hero-ambient-opacity: 0.95;
 
   --brand-primary: #0284C7;
   --on-primary: #FFFFFF;
-  --brand-primary-ink: #0284C7;
+  --brand-primary-ink: #38BDF8;
   --brand-accent: #38BDF8;
   --on-accent: #0B1220;
-  --brand-accent-ink: #0369A1;
-  --surface-tint: #F0F9FF;
-  --on-surface-tint: #0B1220;
+  --brand-accent-ink: #38BDF8;
+  --surface-tint: #102030;
+  --on-surface-tint: #F1F5F9;
   --hero-badge-bg: rgba(2, 132, 199, 0.14);
   --hero-badge-border: rgba(2, 132, 199, 0.42);
   --hero-badge-ink: #7DD3FC;
 }
 
-/* Theme 2: Studio Minimalist — Sunlit architectural gallery & whisper hairlines */
+/* Theme 2: Studio Minimalist (Reference Light) — Sunlit alabaster architectural gallery */
 :root[data-theme="studio-minimalist"] {
-  --bg-canvas: #FAF9F6;
+  --bg-canvas: #F7F5F1;
   --bg-surface: #FFFFFF;
-  --bg-surface-muted: #F3F1EC;
-  --bg-studio-pad: #EDEAE2;
-  --bg-hero: #F1EFE9;
-  --bg-hero-card: #FAF9F5;
-  --text-primary: #161513;
-  --text-secondary: #5F5D57;
-  --text-hero: #161513;
-  --text-hero-muted: #5C5953;
-  --border-hairline: #E3E0D7;
-  --border-hero: #DBD7CC;
-  --radius-card: 0.125rem;
-  --radius-button: 0.125rem;
+  --bg-surface-raised: #FCFAF6;
+  --bg-surface-muted: #EFECE6;
+  --bg-studio-pad: #E8E3DA;
+  --bg-hero: #EFECE6;
+  --bg-hero-card: #F7F5F1;
+  --text-primary: #171614;
+  --text-secondary: #5E5B55;
+  --text-hero: #171614;
+  --text-hero-muted: #5C5852;
+  --border-hairline: #E4E0D8;
+  --border-hero: #DCD7CC;
+  --radius-card: 0.75rem;
+  --radius-button: 0.625rem;
+  --radius-badge: 0.5rem;
   --card-shadow: none;
-  --card-shadow-hover: 0 12px 28px -20px rgba(22, 21, 19, 0.14);
-  --section-py: 4.25rem;
+  --card-shadow-hover: 0 14px 32px -22px rgba(23, 22, 20, 0.12);
+  --section-py: 4.5rem;
   --grid-gap: 2.25rem;
-  --motion-fast: 220ms;
-  --motion-card: 300ms;
-  --motion-carousel: 360ms;
-  --motion-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --card-pad: 0rem;
+  --motion-fast: 180ms;
+  --motion-base: 300ms;
+  --motion-slow: 480ms;
+  --motion-card: 320ms;
+  --motion-carousel: 380ms;
+  --motion-ease: cubic-bezier(0.33, 1, 0.68, 1);
+  --ease-out: cubic-bezier(0.33, 1, 0.68, 1);
+  --ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-soft: cubic-bezier(0.33, 1, 0.68, 1);
   --display-tracking: -0.025em;
   --hero-grid-opacity: 0;
   --status-success-ink: #047857;
   --status-sale-ink: #9A450A;
+  --on-status-sale: #FFFFFF;
+  --status-danger-ink: #B91C1C;
   --hero-status-success-ink: #047857;
   --hero-status-sale-ink: #9A450A;
   --hero-surface-hover: rgba(22, 21, 19, 0.04);
@@ -89,107 +107,146 @@
   --hero-ambient-opacity: 0.42;
 }
 
-/* Theme 3: Esports & Rig Lab — Deep obsidian performance arena */
+/* Theme 3: Esports & Rig Lab — High-voltage carbon obsidian performance arena */
 :root[data-theme="esports-rig-lab"] {
-  --bg-canvas: #070A12;
-  --bg-surface: #0E1422;
-  --bg-surface-muted: #151E30;
-  --bg-studio-pad: #1A2438;
-  --bg-hero: #04060B;
-  --bg-hero-card: #0A101D;
+  --bg-canvas: #050608;
+  --bg-surface: #0B0D11;
+  --bg-surface-raised: #0F1115;
+  --bg-surface-muted: #14171F;
+  --bg-studio-pad: #181C26;
+  --bg-hero: #040507;
+  --bg-hero-card: #0A0C11;
   --text-primary: #F8FAFC;
-  --text-secondary: #A3B1C6;
+  --text-secondary: #A3AEC2;
   --text-hero: #F8FAFC;
-  --text-hero-muted: #A3B1C6;
-  --border-hairline: #23314B;
-  --border-hero: #1E2B42;
-  --radius-card: 0.25rem;
-  --radius-button: 0.1875rem;
-  --card-shadow: 0 4px 18px -8px rgba(0, 0, 0, 0.62);
-  --card-shadow-hover: 0 16px 32px -12px rgba(0, 0, 0, 0.8);
-  --section-py: 2.75rem;
-  --grid-gap: 1.5rem;
+  --text-hero-muted: #A3AEC2;
+  --border-hairline: #282E3B;
+  --border-hero: #232936;
+  --radius-card: 0.1875rem;
+  --radius-button: 0.125rem;
+  --radius-badge: 0.125rem;
+  --card-shadow: 0 4px 16px -6px rgba(0, 0, 0, 0.72);
+  --card-shadow-hover: 0 18px 34px -10px rgba(0, 0, 0, 0.88);
+  --section-py: 2.5rem;
+  --grid-gap: 1.375rem;
+  --card-pad: 0.875rem;
   --motion-fast: 120ms;
-  --motion-card: 160ms;
-  --motion-carousel: 220ms;
-  --motion-ease: cubic-bezier(0.25, 1, 0.35, 1);
+  --motion-base: 210ms;
+  --motion-slow: 390ms;
+  --motion-card: 145ms;
+  --motion-carousel: 210ms;
+  --motion-ease: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  --ease-soft: cubic-bezier(0.16, 1, 0.3, 1);
   --display-tracking: -0.015em;
-  --hero-grid-opacity: 0.9;
+  --hero-grid-opacity: 0.85;
   --status-success-ink: #34D399;
   --status-sale-ink: #FBBF24;
   --on-status-sale: #0B1220;
   --status-danger-ink: #F87171;
-  --hero-ambient-opacity: 1.15;
+  --hero-status-success-ink: #34D399;
+  --hero-status-sale-ink: #FBBF24;
+  --hero-surface-hover: rgba(255, 255, 255, 0.03);
+  --hero-spec-bg: rgba(255, 255, 255, 0.03);
+  --hero-ambient-opacity: 1.18;
 }
 
-/* Theme 4: Modular Grid / Blueprint — Tactile CAD drafting plane & schematic cells */
+/* Theme 4: Modular Grid / Blueprint — Tactile CAD drafting plane & 1px schematic cells */
 :root[data-theme="modular-blueprint"] {
-  --bg-canvas: #F2F6FC;
-  --bg-surface: #FFFFFF;
-  --bg-surface-muted: #E7EFF9;
-  --bg-studio-pad: #DFEAF7;
+  --bg-canvas: #E8ECF0;
+  --bg-surface: #F8FAFC;
+  --bg-surface-raised: #FFFFFF;
+  --bg-surface-muted: #DCE3EC;
+  --bg-studio-pad: #D5DEE9;
   --bg-hero: #071426;
   --bg-hero-card: #0D203B;
   --text-primary: #0B192C;
-  --text-secondary: #465D78;
+  --text-secondary: #435872;
   --text-hero: #F8FAFC;
   --text-hero-muted: #99B4D4;
-  --border-hairline: #C3D4EA;
+  --border-hairline: #B6C5D8;
   --border-hero: #1D3C66;
   --radius-card: 0.125rem;
   --radius-button: 0.125rem;
-  --card-shadow: 0 1px 0 rgba(11, 25, 44, 0.06);
-  --card-shadow-hover: 0 8px 20px -12px rgba(7, 20, 38, 0.18);
-  --section-py: 3rem;
-  --grid-gap: 1.5rem;
+  --radius-badge: 0px;
+  --card-shadow: 0 1px 0 rgba(11, 25, 44, 0.08);
+  --card-shadow-hover: 0 8px 18px -12px rgba(7, 20, 38, 0.18);
+  --section-py: 2.875rem;
+  --grid-gap: 1.25rem;
+  --card-pad: 0.875rem;
   --motion-fast: 140ms;
-  --motion-card: 180ms;
-  --motion-carousel: 240ms;
-  --motion-ease: cubic-bezier(0.2, 0.9, 0.3, 1);
+  --motion-base: 220ms;
+  --motion-slow: 400ms;
+  --motion-card: 175ms;
+  --motion-carousel: 230ms;
+  --motion-ease: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  --ease-soft: cubic-bezier(0.16, 1, 0.3, 1);
   --display-tracking: -0.01em;
   --hero-grid-opacity: 1;
-  --status-success-ink: #047857;
+  --status-success-ink: #065F46;
   --status-sale-ink: #9A450A;
+  --on-status-sale: #FFFFFF;
   --status-danger-ink: #B91C1C;
-  --hero-ambient-opacity: 0.85;
+  --hero-status-success-ink: #34D399;
+  --hero-status-sale-ink: #FBBF24;
+  --hero-surface-hover: rgba(255, 255, 255, 0.03);
+  --hero-spec-bg: rgba(255, 255, 255, 0.03);
+  --hero-ambient-opacity: 0.82;
 }
 
-/* Theme 5: Warm Creator & Workspace — Warm oat, sand & soft diffused elevation */
+/* Theme 5: Warm Creator & Workspace — Warm oat, sand, parchment & friendly diffused elevation */
 :root[data-theme="warm-creator"] {
-  --bg-canvas: #F9F5EE;
-  --bg-surface: #FFFDF9;
-  --bg-surface-muted: #F1EADF;
-  --bg-studio-pad: #EBE2D4;
-  --bg-hero: #1B1612;
-  --bg-hero-card: #27201B;
-  --text-primary: #1F1A17;
-  --text-secondary: #655B52;
-  --text-hero: #FAF8F5;
-  --text-hero-muted: #BEB3A7;
-  --border-hairline: #E3D9CA;
-  --border-hero: #3B322A;
+  --bg-canvas: #F4EFE6;
+  --bg-surface: #FCF9F3;
+  --bg-surface-raised: #FFFDF9;
+  --bg-surface-muted: #E8DFD0;
+  --bg-studio-pad: #E2D6C3;
+  --bg-hero: #1C1612;
+  --bg-hero-card: #28201A;
+  --text-primary: #1E1814;
+  --text-secondary: #5B4F45;
+  --text-hero: #FAF7F2;
+  --text-hero-muted: #C2B7AB;
+  --border-hairline: #DDD1C0;
+  --border-hero: #3D3229;
   --radius-card: 1rem;
-  --radius-button: 0.625rem;
-  --card-shadow: 0 4px 16px -10px rgba(42, 30, 18, 0.08);
-  --card-shadow-hover: 0 14px 28px -14px rgba(42, 30, 18, 0.16);
+  --radius-button: 0.75rem;
+  --radius-badge: 0.5rem;
+  --card-shadow: 0 6px 20px -12px rgba(42, 30, 18, 0.10);
+  --card-shadow-hover: 0 16px 32px -14px rgba(42, 30, 18, 0.18);
   --section-py: 3.5rem;
   --grid-gap: 1.875rem;
-  --motion-fast: 200ms;
-  --motion-card: 260ms;
-  --motion-carousel: 300ms;
-  --motion-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --card-pad: 0.875rem;
+  --motion-fast: 170ms;
+  --motion-base: 290ms;
+  --motion-slow: 440ms;
+  --motion-card: 280ms;
+  --motion-carousel: 320ms;
+  --motion-ease: cubic-bezier(0.33, 1, 0.68, 1);
+  --ease-out: cubic-bezier(0.33, 1, 0.68, 1);
+  --ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-soft: cubic-bezier(0.33, 1, 0.68, 1);
   --display-tracking: -0.02em;
   --hero-grid-opacity: 0;
-  --status-success-ink: #047857;
-  --status-sale-ink: #9A450A;
+  --status-success-ink: #065F46;
+  --status-sale-ink: #92400E;
+  --on-status-sale: #FFFFFF;
   --status-danger-ink: #B91C1C;
-  --hero-ambient-opacity: 0.72;
+  --hero-status-success-ink: #34D399;
+  --hero-status-sale-ink: #FBBF24;
+  --hero-surface-hover: rgba(255, 255, 255, 0.03);
+  --hero-spec-bg: rgba(255, 255, 255, 0.03);
+  --hero-ambient-opacity: 0.78;
 }
 
-/* Theme 6: Compact Mobile-First Express — Fast high-scan utility cadence */
+/* Theme 6: Compact Mobile-First Express — Fast thumb-first high-scan utility cadence */
 :root[data-theme="mobile-express"] {
   --bg-canvas: #FFFFFF;
   --bg-surface: #FFFFFF;
+  --bg-surface-raised: #FFFFFF;
   --bg-surface-muted: #F2F4F8;
   --bg-studio-pad: #EAEEF4;
   --bg-hero: #0B111E;
@@ -200,22 +257,34 @@
   --text-hero-muted: #CBD5E1;
   --border-hairline: #CBD5E1;
   --border-hero: #273449;
-  --radius-card: 0.625rem;
+  --radius-card: 0.5625rem;
   --radius-button: 0.5rem;
-  --card-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
-  --card-shadow-hover: 0 8px 18px -12px rgba(15, 23, 42, 0.14);
-  --section-py: 2.125rem;
-  --grid-gap: 1.125rem;
-  --motion-fast: 110ms;
-  --motion-card: 150ms;
-  --motion-carousel: 200ms;
-  --motion-ease: cubic-bezier(0.2, 0.9, 0.3, 1);
+  --radius-badge: 0.375rem;
+  --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --card-shadow-hover: 0 6px 14px -10px rgba(15, 23, 42, 0.14);
+  --section-py: 2rem;
+  --grid-gap: 1rem;
+  --card-pad: 0.5rem;
+  --motion-fast: 120ms;
+  --motion-base: 190ms;
+  --motion-slow: 380ms;
+  --motion-card: 140ms;
+  --motion-carousel: 190ms;
+  --motion-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  --ease-soft: cubic-bezier(0.33, 1, 0.68, 1);
   --display-tracking: -0.015em;
   --hero-grid-opacity: 0;
   --status-success-ink: #047857;
   --status-sale-ink: #9A450A;
+  --on-status-sale: #FFFFFF;
   --status-danger-ink: #B91C1C;
-  --hero-ambient-opacity: 0.6;
+  --hero-status-success-ink: #34D399;
+  --hero-status-sale-ink: #FBBF24;
+  --hero-surface-hover: rgba(255, 255, 255, 0.03);
+  --hero-spec-bg: rgba(255, 255, 255, 0.03);
+  --hero-ambient-opacity: 0.58;
 }
 
 html {
@@ -225,43 +294,39 @@ html {
   scroll-behavior: smooth;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  transition:
-    background-color 180ms ease,
-    color 180ms ease;
+  color-scheme: dark;
 }
 
-/* Orbital Command & Blueprint technical backdrop calibration */
-html[data-theme="orbital-command"] body,
-html:not([data-theme]) body {
-  background-image:
-    linear-gradient(to right, rgba(15, 23, 42, 0.025) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(15, 23, 42, 0.025) 1px, transparent 1px);
-  background-size: 48px 48px;
+html[data-theme="studio-minimalist"],
+html[data-theme="modular-blueprint"],
+html[data-theme="warm-creator"],
+html[data-theme="mobile-express"] {
+  color-scheme: light;
 }
 
-html[data-theme="modular-blueprint"] body {
-  background-image:
-    linear-gradient(to right, rgba(29, 78, 216, 0.055) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(29, 78, 216, 0.055) 1px, transparent 1px),
-    linear-gradient(to right, rgba(11, 25, 44, 0.035) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(11, 25, 44, 0.035) 1px, transparent 1px);
-  background-size: 112px 112px, 112px 112px, 28px 28px, 28px 28px;
-}
-
+html[data-theme="orbital-command"],
+html:not([data-theme]),
 html[data-theme="esports-rig-lab"] {
   color-scheme: dark;
 }
 
-html[data-theme="esports-rig-lab"] body {
-  background-image:
-    radial-gradient(960px circle at 82% -6%, color-mix(in srgb, var(--brand-primary) 11%, transparent), transparent 60%),
-    repeating-linear-gradient(
-      135deg,
-      rgba(148, 163, 184, 0.018) 0px,
-      rgba(148, 163, 184, 0.018) 1px,
-      transparent 1px,
-      transparent 16px
-    );
+/* Intentional 380-480ms cross-fade & surface remapping on interactive theme switch */
+html[data-theme-switching="true"],
+html[data-theme-switching="true"] body,
+html[data-theme-switching="true"] header,
+html[data-theme-switching="true"] main,
+html[data-theme-switching="true"] footer,
+html[data-theme-switching="true"] section,
+html[data-theme-switching="true"] .sb-command-panel,
+html[data-theme-switching="true"] .sb-gallery-card,
+html[data-theme-switching="true"] .sb-visual-frame,
+html[data-theme-switching="true"] .sb-faq-list {
+  transition:
+    background-color var(--motion-slow, 420ms) var(--ease-soft, cubic-bezier(0.33, 1, 0.68, 1)),
+    color var(--motion-base, 240ms) var(--ease-soft, cubic-bezier(0.33, 1, 0.68, 1)),
+    border-color var(--motion-base, 240ms) var(--ease-soft, cubic-bezier(0.33, 1, 0.68, 1)),
+    box-shadow var(--motion-slow, 420ms) var(--ease-soft, cubic-bezier(0.33, 1, 0.68, 1)),
+    border-radius var(--motion-base, 240ms) var(--ease-soft, cubic-bezier(0.33, 1, 0.68, 1));
 }
 
 h1, h2, h3, h4, .font-display {
@@ -286,87 +351,86 @@ h1, h2, h3, h4, .font-display {
 
 /* Theme-driven section rhythm */
 .sb-section-rhythm {
-  padding-top: var(--section-py, 3rem);
-  padding-bottom: var(--section-py, 3rem);
+  padding-top: var(--section-py, 2.75rem);
+  padding-bottom: var(--section-py, 2.75rem);
 }
 
-/* Theme-adaptive architectural card elevation */
+/* Shared architectural surface & hover elevation */
 .sb-command-panel {
   box-shadow: var(--card-shadow);
   transition:
-    transform var(--motion-card, 180ms) var(--motion-ease, cubic-bezier(0.2, 0.9, 0.3, 1)),
-    border-color var(--motion-fast, 140ms) ease,
-    box-shadow var(--motion-card, 180ms) ease;
+    transform var(--motion-card, 170ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1)),
+    border-color var(--motion-fast, 130ms) ease,
+    box-shadow var(--motion-card, 170ms) ease;
+}
+
+/* ============================================================================
+   Theme 1: Orbital Command — Deep slate telemetry deck, coordinate hairlines
+   ============================================================================ */
+html[data-theme="orbital-command"] body,
+html:not([data-theme]) body {
+  background-image:
+    radial-gradient(920px circle at 50% -10%, rgba(56, 189, 248, 0.05), transparent 62%),
+    linear-gradient(to right, rgba(148, 163, 184, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.04) 1px, transparent 1px);
+  background-size: auto, 48px 48px, 48px 48px;
 }
 
 html[data-theme="orbital-command"] .sb-command-panel,
 html:not([data-theme]) .sb-command-panel {
+  border-color: rgba(148, 163, 184, 0.22);
   border-top-width: 2px;
-  border-top-color: color-mix(in srgb, var(--brand-primary) 55%, var(--border-hairline));
+  border-top-color: color-mix(in srgb, var(--brand-primary) 58%, var(--border-hairline));
+  box-shadow: var(--card-shadow);
 }
 
-html[data-theme="esports-rig-lab"] .sb-command-panel {
+html[data-theme="orbital-command"] .sb-gallery-card,
+html:not([data-theme]) .sb-gallery-card {
+  border: 1px solid rgba(148, 163, 184, 0.2);
   border-top-width: 2px;
-  border-top-color: var(--brand-primary);
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--brand-accent) 18%, transparent),
-    var(--card-shadow);
-}
-
-html[data-theme="esports-rig-lab"] .sb-card-hover:hover {
-  border-color: color-mix(in srgb, var(--brand-primary) 58%, var(--border-hairline));
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--brand-primary) 24%, transparent),
-    var(--card-shadow-hover);
-}
-
-html[data-theme="modular-blueprint"] .sb-command-panel {
-  border-top-width: 2px;
-  border-top-color: var(--brand-primary);
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--brand-primary) 10%, transparent),
-    var(--card-shadow);
-}
-
-html[data-theme="modular-blueprint"] .sb-gallery-card {
-  border: 1px solid var(--border-hairline);
-  border-top-width: 2px;
-  border-top-color: color-mix(in srgb, var(--brand-primary) 52%, var(--border-hairline));
+  border-top-color: color-mix(in srgb, var(--brand-primary) 42%, var(--border-hairline));
   border-radius: var(--radius-card);
   background-color: var(--bg-surface);
-  padding: 0.875rem;
+  padding: var(--card-pad, 0.875rem);
   box-shadow: var(--card-shadow);
   transition:
-    transform var(--motion-card, 180ms) var(--motion-ease, cubic-bezier(0.2, 0.9, 0.3, 1)),
-    border-color var(--motion-fast, 140ms) ease,
-    box-shadow var(--motion-card, 180ms) ease;
+    transform var(--motion-card, 170ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1)),
+    border-color var(--motion-fast, 130ms) ease,
+    box-shadow var(--motion-card, 170ms) ease;
 }
 
-html[data-theme="modular-blueprint"] .sb-gallery-card:hover {
+html[data-theme="orbital-command"] .sb-gallery-card:hover,
+html:not([data-theme]) .sb-gallery-card:hover {
   transform: translate3d(0, -2px, 0);
-  border-color: color-mix(in srgb, var(--brand-primary) 62%, var(--border-hairline));
+  border-color: color-mix(in srgb, var(--brand-accent) 44%, var(--border-hairline));
   box-shadow: var(--card-shadow-hover);
 }
 
-html[data-theme="modular-blueprint"] .sb-community-card {
-  border-top-width: 3px;
+html[data-theme="orbital-command"] .sb-visual-frame,
+html:not([data-theme]) .sb-visual-frame {
+  border-color: rgba(148, 163, 184, 0.26);
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.08);
 }
 
-html[data-theme="modular-blueprint"] .sb-faq-list {
-  border-left: 1px solid var(--border-hairline);
-  border-right: 1px solid var(--border-hairline);
+html[data-theme="orbital-command"] .sb-gallery-card:hover .sb-visual-frame,
+html:not([data-theme]) .sb-gallery-card:hover .sb-visual-frame {
+  border-color: color-mix(in srgb, var(--brand-accent) 55%, var(--border-hairline));
+}
+
+html[data-theme="orbital-command"] .sb-faq-list,
+html:not([data-theme]) .sb-faq-list {
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-top-width: 2px;
+  border-top-color: color-mix(in srgb, var(--brand-primary) 48%, var(--border-hairline));
+  border-radius: var(--radius-card);
   background-color: var(--bg-surface);
   padding-inline: 1.25rem;
+  box-shadow: var(--card-shadow);
 }
 
-html[data-theme="modular-blueprint"] .sb-hero-command-grid {
-  background-image:
-    linear-gradient(to right, rgba(147, 197, 253, 0.085) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(147, 197, 253, 0.085) 1px, transparent 1px);
-  background-size: 28px 28px;
-}
-
-/* Studio Minimalist: quiet sunlit gallery canvas, whisper 1px hairlines, no heavy command bars */
+/* ============================================================================
+   Theme 2: Studio Minimalist — Warm alabaster gallery, whisper hairlines, zero shadow at rest
+   ============================================================================ */
 html[data-theme="studio-minimalist"] body {
   background-image: none;
 }
@@ -381,20 +445,169 @@ html[data-theme="studio-minimalist"] .sb-community-card {
   border-top-width: 2px;
 }
 
+html[data-theme="studio-minimalist"] .sb-gallery-card {
+  border-radius: var(--radius-card);
+  transition: transform var(--motion-card, 320ms) var(--ease-soft, cubic-bezier(0.33, 1, 0.68, 1));
+}
+
 html[data-theme="studio-minimalist"] .sb-gallery-card:hover .sb-visual-frame {
-  border-color: color-mix(in srgb, var(--text-primary) 26%, var(--border-hairline));
+  border-color: color-mix(in srgb, var(--text-primary) 22%, var(--border-hairline));
+  box-shadow: var(--card-shadow-hover);
 }
 
 html[data-theme="studio-minimalist"] .sb-gallery-card:hover .sb-gallery-img,
 html[data-theme="studio-minimalist"] .sb-gallery-card:focus-within .sb-gallery-img {
-  transform: scale3d(1.02, 1.02, 1);
+  transform: scale3d(1.015, 1.015, 1);
 }
 
-/* Warm Creator & Workspace: sunlit oat desk lookbook, generous radii, soft diffused elevation */
+/* ============================================================================
+   Theme 3: Esports & Rig Lab — Obsidian carbon, high-voltage edge + corner reticles + -4px lift
+   ============================================================================ */
+html[data-theme="esports-rig-lab"] body {
+  background-image:
+    radial-gradient(960px circle at 82% -6%, color-mix(in srgb, var(--brand-primary) 13%, transparent), transparent 60%),
+    repeating-linear-gradient(
+      135deg,
+      rgba(148, 163, 184, 0.022) 0px,
+      rgba(148, 163, 184, 0.022) 1px,
+      transparent 1px,
+      transparent 16px
+    );
+}
+
+html[data-theme="esports-rig-lab"] .sb-command-panel {
+  border-color: var(--border-hairline);
+  border-top-width: 2px;
+  border-top-color: var(--brand-primary);
+  background-image:
+    linear-gradient(to right, var(--brand-accent) 12px, transparent 12px),
+    linear-gradient(to bottom, var(--brand-accent) 12px, transparent 12px);
+  background-position: 0 0, 0 0;
+  background-size: 100% 2px, 2px 100%;
+  background-repeat: no-repeat;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--brand-accent) 22%, transparent),
+    var(--card-shadow);
+}
+
+html[data-theme="esports-rig-lab"] .sb-gallery-card {
+  border: 1px solid var(--border-hairline);
+  border-top-width: 2px;
+  border-top-color: var(--brand-primary);
+  border-radius: var(--radius-card);
+  background-color: var(--bg-surface);
+  padding: var(--card-pad, 0.875rem);
+  box-shadow: var(--card-shadow);
+  transition:
+    transform var(--motion-card, 145ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1)),
+    border-color var(--motion-fast, 120ms) ease,
+    box-shadow var(--motion-card, 145ms) ease;
+}
+
+html[data-theme="esports-rig-lab"] .sb-gallery-card:hover {
+  transform: translate3d(0, -4px, 0);
+  border-color: color-mix(in srgb, var(--brand-primary) 68%, var(--border-hairline));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--brand-primary) 28%, transparent),
+    var(--card-shadow-hover);
+}
+
+html[data-theme="esports-rig-lab"] .sb-card-hover:hover {
+  transform: translate3d(0, -4px, 0);
+  border-color: color-mix(in srgb, var(--brand-primary) 62%, var(--border-hairline));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--brand-primary) 26%, transparent),
+    var(--card-shadow-hover);
+}
+
+html[data-theme="esports-rig-lab"] .sb-visual-frame {
+  border-color: var(--border-hairline);
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.1);
+}
+
+html[data-theme="esports-rig-lab"] .sb-gallery-card:hover .sb-visual-frame {
+  border-color: color-mix(in srgb, var(--brand-accent) 68%, var(--border-hairline));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--brand-primary) 32%, transparent),
+    0 14px 26px -14px rgba(0, 0, 0, 0.8);
+}
+
+html[data-theme="esports-rig-lab"] .sb-faq-list {
+  border: 1px solid var(--border-hairline);
+  border-top-width: 2px;
+  border-top-color: var(--brand-primary);
+  border-radius: var(--radius-card);
+  background-color: var(--bg-surface);
+  padding-inline: 1.25rem;
+  box-shadow: var(--card-shadow);
+}
+
+/* ============================================================================
+   Theme 4: Modular Grid / Blueprint — Slate-mist CAD drafting plane & 0-2px cells
+   ============================================================================ */
+html[data-theme="modular-blueprint"] body {
+  background-image:
+    linear-gradient(to right, rgba(29, 78, 216, 0.065) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(29, 78, 216, 0.065) 1px, transparent 1px),
+    linear-gradient(to right, rgba(11, 25, 44, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(11, 25, 44, 0.04) 1px, transparent 1px);
+  background-size: 112px 112px, 112px 112px, 28px 28px, 28px 28px;
+}
+
+html[data-theme="modular-blueprint"] .sb-command-panel {
+  border-top-width: 2px;
+  border-top-color: var(--brand-primary);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--brand-primary) 12%, transparent),
+    var(--card-shadow);
+}
+
+html[data-theme="modular-blueprint"] .sb-gallery-card {
+  border: 1px solid var(--border-hairline);
+  border-top-width: 2px;
+  border-top-color: color-mix(in srgb, var(--brand-primary) 54%, var(--border-hairline));
+  border-radius: var(--radius-card);
+  background-color: var(--bg-surface);
+  padding: var(--card-pad, 0.875rem);
+  box-shadow: var(--card-shadow);
+  transition:
+    transform var(--motion-card, 175ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1)),
+    border-color var(--motion-fast, 140ms) ease,
+    box-shadow var(--motion-card, 175ms) ease;
+}
+
+html[data-theme="modular-blueprint"] .sb-gallery-card:hover {
+  transform: translate3d(0, -2px, 0);
+  border-color: color-mix(in srgb, var(--brand-primary) 64%, var(--border-hairline));
+  box-shadow: var(--card-shadow-hover);
+}
+
+html[data-theme="modular-blueprint"] .sb-community-card {
+  border-top-width: 3px;
+}
+
+html[data-theme="modular-blueprint"] .sb-faq-list {
+  border: 1px solid var(--border-hairline);
+  border-top-width: 2px;
+  border-top-color: color-mix(in srgb, var(--brand-primary) 50%, var(--border-hairline));
+  background-color: var(--bg-surface);
+  padding-inline: 1.25rem;
+}
+
+html[data-theme="modular-blueprint"] .sb-hero-command-grid {
+  background-image:
+    linear-gradient(to right, rgba(147, 197, 253, 0.085) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(147, 197, 253, 0.085) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+/* ============================================================================
+   Theme 5: Warm Creator & Workspace — Warm oat desk lookbook, 16px radii, soft diffused shadow
+   ============================================================================ */
 html[data-theme="warm-creator"] body {
   background-image:
-    radial-gradient(900px circle at 14% 0%, rgba(217, 119, 6, 0.045), transparent 60%),
-    radial-gradient(760px circle at 86% 24%, rgba(180, 83, 9, 0.035), transparent 62%);
+    radial-gradient(900px circle at 14% 0%, rgba(217, 119, 6, 0.055), transparent 60%),
+    radial-gradient(760px circle at 86% 24%, rgba(180, 83, 9, 0.04), transparent 62%);
 }
 
 html[data-theme="warm-creator"] .sb-command-panel {
@@ -407,12 +620,12 @@ html[data-theme="warm-creator"] .sb-gallery-card {
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-card);
   background-color: var(--bg-surface);
-  padding: 0.75rem;
+  padding: var(--card-pad, 0.875rem);
   box-shadow: var(--card-shadow);
   transition:
-    transform var(--motion-card, 260ms) var(--motion-ease, cubic-bezier(0.16, 1, 0.3, 1)),
-    border-color var(--motion-fast, 200ms) ease,
-    box-shadow var(--motion-card, 260ms) ease;
+    transform var(--motion-card, 280ms) var(--ease-soft, cubic-bezier(0.33, 1, 0.68, 1)),
+    border-color var(--motion-fast, 170ms) ease,
+    box-shadow var(--motion-card, 280ms) ease;
 }
 
 html[data-theme="warm-creator"] .sb-gallery-card:hover {
@@ -438,7 +651,9 @@ html[data-theme="warm-creator"] .sb-faq-list {
   box-shadow: var(--card-shadow);
 }
 
-/* Compact Mobile-First Express: nimble quick-scan utility cards, clean white canvas, tight vertical rhythm */
+/* ============================================================================
+   Theme 6: Compact Mobile-First Express — Fast nimble cards, tight rhythm, crisp mobile scale
+   ============================================================================ */
 html[data-theme="mobile-express"] body {
   background-image: none;
 }
@@ -453,12 +668,12 @@ html[data-theme="mobile-express"] .sb-gallery-card {
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-card);
   background-color: var(--bg-surface);
-  padding: 0.625rem;
+  padding: var(--card-pad, 0.5rem);
   box-shadow: var(--card-shadow);
   transition:
-    transform var(--motion-card, 150ms) var(--motion-ease, cubic-bezier(0.2, 0.9, 0.3, 1)),
-    border-color var(--motion-fast, 110ms) ease,
-    box-shadow var(--motion-card, 150ms) ease;
+    transform var(--motion-card, 140ms) var(--motion-ease, cubic-bezier(0.16, 1, 0.3, 1)),
+    border-color var(--motion-fast, 120ms) ease,
+    box-shadow var(--motion-card, 140ms) ease;
 }
 
 html[data-theme="mobile-express"] .sb-gallery-card:hover {
@@ -480,7 +695,7 @@ html[data-theme="mobile-express"] .sb-faq-list {
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-card);
   background-color: var(--bg-surface);
-  padding-inline: 1rem;
+  padding-inline: 0.875rem;
   box-shadow: var(--card-shadow);
 }
 
@@ -488,6 +703,16 @@ html[data-theme="mobile-express"] .sb-faq-list button[aria-expanded] {
   min-height: 48px;
   padding-top: 0.75rem;
   padding-bottom: 0.75rem;
+}
+
+@media (max-width: 639px) {
+  html[data-theme="mobile-express"] .sb-gallery-card h3 {
+    font-size: 0.9375rem;
+    line-height: 1.3;
+  }
+  html[data-theme="mobile-express"] .sb-faq-list button[aria-expanded] span {
+    font-size: 0.9375rem;
+  }
 }
 
 /* Subtle coordinate grid strictly in hero dark command plane */
@@ -505,9 +730,9 @@ html[data-theme="mobile-express"] .sb-faq-list button[aria-expanded] {
 .sb-card-hover {
   box-shadow: var(--card-shadow);
   transition:
-    transform var(--motion-card, 180ms) var(--motion-ease, cubic-bezier(0.16, 1, 0.3, 1)),
-    border-color var(--motion-fast, 140ms) ease,
-    box-shadow var(--motion-card, 180ms) ease;
+    transform var(--motion-card, 170ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1)),
+    border-color var(--motion-fast, 130ms) ease,
+    box-shadow var(--motion-card, 170ms) ease;
 }
 
 .sb-card-hover:hover {
@@ -517,26 +742,13 @@ html[data-theme="mobile-express"] .sb-faq-list button[aria-expanded] {
 
 /* Gallery product imagery hover zoom */
 .sb-gallery-card .sb-gallery-img {
-  transition: transform calc(var(--motion-card, 180ms) * 1.65) var(--motion-ease, cubic-bezier(0.16, 1, 0.3, 1));
+  transition: transform calc(var(--motion-card, 170ms) * 1.65) var(--ease-soft, cubic-bezier(0.33, 1, 0.68, 1));
   will-change: transform;
 }
 
 .sb-gallery-card:hover .sb-gallery-img,
 .sb-gallery-card:focus-within .sb-gallery-img {
   transform: scale3d(1.03, 1.03, 1);
-}
-
-/* Dark theme gallery image pad balance: crisp obsidian vitrine frame around neutral bg-white hardware photo */
-html[data-theme="esports-rig-lab"] .sb-visual-frame {
-  border-color: var(--border-hairline);
-  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.08);
-}
-
-html[data-theme="esports-rig-lab"] .sb-gallery-card:hover .sb-visual-frame {
-  border-color: color-mix(in srgb, var(--brand-accent) 62%, var(--border-hairline));
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--brand-primary) 28%, transparent),
-    0 12px 24px -14px rgba(0, 0, 0, 0.72);
 }
 
 /* Horizontal build carousel track */

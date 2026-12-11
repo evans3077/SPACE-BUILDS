@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import type { AnalyticsIntegration, BrandColorScheme, ThemeConfig } from '../types';
-import { resolveBrandColorTokens } from '../lib/themePresets';
+import { applyThemeToDocument } from '../theme';
 
 export type EcommerceEventName =
   | 'view_item'
@@ -107,14 +107,7 @@ export const ClientSeoAndAnalytics: React.FC<ClientSeoAndAnalyticsProps> = ({
 }) => {
   // Apply validated, contrast-balanced hex CSS variables and active theme preset cleanly
   useEffect(() => {
-    const root = document.documentElement;
-    const resolved = resolveBrandColorTokens(activeTheme?.themeKey, brandColors);
-    root.dataset.theme = resolved.themeKey;
-    root.dataset.themeMode = resolved.mode;
-    root.dataset.heroMode = resolved.heroMode;
-    for (const [cssVar, cssValue] of Object.entries(resolved.cssVars)) {
-      root.style.setProperty(cssVar, cssValue);
-    }
+    applyThemeToDocument(activeTheme?.themeKey, brandColors);
   }, [activeTheme, brandColors]);
 
   // Sync dynamic document title, OpenGraph, Twitter, and canonical link on SPA navigation

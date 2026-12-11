@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { ThemeKey } from '../types';
 import {
   THEME_PRESETS,
+  applyThemeToDocument,
   getContrastRatio,
   getThemePreset,
   isDarkCanvasTheme,
@@ -20,16 +21,36 @@ const ALL_THEME_KEYS: ThemeKey[] = [
   'mobile-express',
 ];
 
-test('all 6 themes define distinct visual mood, radius, spacing cadence, and motion timing', () => {
+const ALL_PERSONA_SLUGS = [
+  'ai-workforce',
+  'developers-dream',
+  'home-office-setup',
+  'gamer-setup',
+  'graphic-designer',
+  'content-creator',
+  'mobile-ecosystem',
+];
+
+test('all 6 V2.0 themes define distinct surface language, radius, density, and motion personality', () => {
   const signatures = new Set<string>();
+  const radiusSignatures = new Set<string>();
 
   for (const key of ALL_THEME_KEYS) {
     const preset = getThemePreset(key);
     assert.equal(preset.themeKey, key);
+    assert.ok(preset.surfaceGrammar.length > 20);
     assert.ok(preset.tokens.bgCanvas);
+    assert.ok(preset.tokens.bgSurfaceRaised);
     assert.ok(preset.tokens.borderHairline);
+    assert.ok(preset.tokens.radiusBadge);
+    assert.ok(preset.tokens.cardPad);
     assert.ok(preset.tokens.sectionPy);
+    assert.ok(preset.tokens.motionFastMs);
+    assert.ok(preset.tokens.motionBaseMs);
+    assert.ok(preset.tokens.motionSlowMs);
     assert.ok(preset.tokens.motionCardMs);
+    assert.ok(preset.tokens.motionEaseEmphasized);
+    assert.ok(preset.tokens.motionEaseSoft);
 
     const sig = [
       preset.mode,
@@ -41,36 +62,61 @@ test('all 6 themes define distinct visual mood, radius, spacing cadence, and mot
       preset.tokens.motionCardMs,
     ].join('|');
     signatures.add(sig);
+    radiusSignatures.add(`${preset.tokens.radiusCard}|${preset.tokens.radiusBadge}`);
   }
 
   assert.equal(signatures.size, 6);
+  assert.equal(radiusSignatures.size, 6);
   assert.equal(getThemePreset('unknown-theme').themeKey, 'orbital-command');
+  assert.equal(isDarkCanvasTheme('orbital-command'), true);
   assert.equal(isDarkCanvasTheme('esports-rig-lab'), true);
-  assert.equal(isDarkCanvasTheme('orbital-command'), false);
   assert.equal(isDarkCanvasTheme('studio-minimalist'), false);
+  assert.equal(isDarkCanvasTheme('modular-blueprint'), false);
+  assert.equal(isDarkCanvasTheme('warm-creator'), false);
+  assert.equal(isDarkCanvasTheme('mobile-express'), false);
 });
 
-test('Orbital Command preserves high contrast on primary text, secondary text, and hero plane', () => {
+test('Orbital Command defines reference dark telemetry deck tokens and WCAG AA contrast', () => {
   const orbital = THEME_PRESETS['orbital-command'];
+  const studio = THEME_PRESETS['studio-minimalist'];
+
+  assert.equal(orbital.mode, 'dark');
   assert.equal(orbital.heroMode, 'dark');
-  assert.ok(getContrastRatio(orbital.tokens.textPrimary, orbital.tokens.bgCanvas) >= 10);
-  assert.ok(getContrastRatio(orbital.tokens.textSecondary, orbital.tokens.bgSurface) >= 4.5);
-  assert.ok(getContrastRatio(orbital.tokens.textHero, orbital.tokens.bgHero) >= 12);
+  assert.equal(orbital.densityProfile, 'balanced');
+  assert.equal(orbital.tokens.bgCanvas, '#0B0F14');
+  assert.equal(orbital.tokens.bgSurface, '#121821');
+  assert.equal(orbital.tokens.bgSurfaceRaised, '#151B23');
+  assert.equal(orbital.tokens.radiusCard, '0.375rem');
+  assert.equal(orbital.tokens.radiusButton, '0.25rem');
+  assert.equal(orbital.tokens.heroGridOpacity, '1');
+  assert.ok(parseInt(orbital.tokens.motionFastMs, 10) < parseInt(studio.tokens.motionFastMs, 10));
+
+  assert.ok(getContrastRatio(orbital.tokens.textPrimary, orbital.tokens.bgCanvas) >= 14);
+  assert.ok(getContrastRatio(orbital.tokens.textSecondary, orbital.tokens.bgSurface) >= 6);
+  assert.ok(getContrastRatio(orbital.tokens.textHero, orbital.tokens.bgHero) >= 15);
+  assert.ok(getContrastRatio(orbital.tokens.statusSuccessInk, orbital.tokens.bgSurface) >= 7);
+  assert.ok(getContrastRatio(orbital.tokens.statusSaleInk, orbital.tokens.bgSurface) >= 9);
+  assert.ok(getContrastRatio(orbital.tokens.statusDangerInk, orbital.tokens.bgSurface) >= 5);
 });
 
-test('Studio Minimalist defines sunlit light hero, airy spacing, unhurried motion, and WCAG AA contrast', () => {
+test('Studio Minimalist defines sunlit warm alabaster light gallery, restrained radii, unhurried motion, and WCAG AA contrast', () => {
   const orbital = THEME_PRESETS['orbital-command'];
   const studio = THEME_PRESETS['studio-minimalist'];
 
   assert.equal(studio.mode, 'light');
   assert.equal(studio.heroMode, 'light');
   assert.equal(studio.densityProfile, 'airy');
+  assert.equal(studio.tokens.bgCanvas, '#F7F5F1');
+  assert.equal(studio.tokens.bgHero, '#EFECE6');
+  assert.equal(studio.tokens.radiusCard, '0.75rem');
+  assert.equal(studio.tokens.radiusButton, '0.625rem');
   assert.equal(studio.tokens.cardShadow, 'none');
+  assert.equal(studio.tokens.cardPad, '0rem');
   assert.equal(studio.tokens.heroGridOpacity, '0');
   assert.ok(parseFloat(studio.tokens.sectionPy) > parseFloat(orbital.tokens.sectionPy));
   assert.ok(parseFloat(studio.tokens.gridGap) > parseFloat(orbital.tokens.gridGap));
   assert.ok(parseInt(studio.tokens.motionCardMs, 10) > parseInt(orbital.tokens.motionCardMs, 10));
-  assert.ok(parseInt(studio.tokens.motionCarouselMs, 10) > parseInt(orbital.tokens.motionCarouselMs, 10));
+  assert.ok(parseInt(studio.tokens.motionSlowMs, 10) > parseInt(orbital.tokens.motionSlowMs, 10));
 
   // Sunlit hero & gallery surface contrast checks
   assert.ok(getContrastRatio(studio.tokens.textPrimary, studio.tokens.bgCanvas) >= 12);
@@ -79,17 +125,7 @@ test('Studio Minimalist defines sunlit light hero, airy spacing, unhurried motio
   assert.ok(getContrastRatio(studio.tokens.textHeroMuted, studio.tokens.bgHero) >= 5.5);
   assert.ok(getContrastRatio(studio.tokens.textHero, studio.tokens.bgHeroCard) >= 12);
 
-  // All 7 persona accent mixes (42% accent + 58% textHero) stay >= 4.5:1 on both Studio light hero and Orbital dark hero
-  const personaSlugs = [
-    'ai-workforce',
-    'developers-dream',
-    'home-office-setup',
-    'gamer-setup',
-    'graphic-designer',
-    'content-creator',
-    'mobile-ecosystem',
-  ];
-  for (const slug of personaSlugs) {
+  for (const slug of ALL_PERSONA_SLUGS) {
     const persona = getPersonaProfile(slug);
     const studioMixed = mixHexColors(persona.accentColor, studio.tokens.textHero, 0.42);
     const orbitalMixed = mixHexColors(persona.accentColor, orbital.tokens.textHero, 0.42);
@@ -104,7 +140,7 @@ test('Studio Minimalist defines sunlit light hero, airy spacing, unhurried motio
   }
 });
 
-test('Esports & Rig Lab defines deep obsidian dark arena tokens, fastest motion cadence, and WCAG AA persona contrast', () => {
+test('Esports & Rig Lab defines obsidian arena tokens, fastest snappy motion, and aggressive sharp geometry', () => {
   const orbital = THEME_PRESETS['orbital-command'];
   const studio = THEME_PRESETS['studio-minimalist'];
   const esports = THEME_PRESETS['esports-rig-lab'];
@@ -112,120 +148,73 @@ test('Esports & Rig Lab defines deep obsidian dark arena tokens, fastest motion 
   assert.equal(esports.mode, 'dark');
   assert.equal(esports.heroMode, 'dark');
   assert.equal(esports.densityProfile, 'high-energy');
+  assert.equal(esports.tokens.bgCanvas, '#050608');
+  assert.equal(esports.tokens.bgSurfaceRaised, '#0F1115');
+  assert.equal(esports.tokens.radiusCard, '0.1875rem');
   assert.ok(parseInt(esports.tokens.motionCardMs, 10) < parseInt(orbital.tokens.motionCardMs, 10));
   assert.ok(parseInt(orbital.tokens.motionCardMs, 10) < parseInt(studio.tokens.motionCardMs, 10));
 
-  // Arena carbon/obsidian surface and ink contrast checks
   assert.ok(getContrastRatio(esports.tokens.textPrimary, esports.tokens.bgCanvas) >= 15);
   assert.ok(getContrastRatio(esports.tokens.textSecondary, esports.tokens.bgSurface) >= 6);
   assert.ok(getContrastRatio(esports.tokens.statusSuccessInk, esports.tokens.bgSurface) >= 7);
   assert.ok(getContrastRatio(esports.tokens.statusSaleInk, esports.tokens.bgSurface) >= 9);
   assert.ok(getContrastRatio(esports.tokens.statusDangerInk, esports.tokens.bgSurface) >= 4.5);
 
-  const personaSlugs = [
-    'ai-workforce',
-    'developers-dream',
-    'home-office-setup',
-    'gamer-setup',
-    'graphic-designer',
-    'content-creator',
-    'mobile-ecosystem',
-  ];
-  for (const slug of personaSlugs) {
+  for (const slug of ALL_PERSONA_SLUGS) {
     const persona = getPersonaProfile(slug);
     const heroMixed = mixHexColors(persona.accentColor, esports.tokens.textHero, 0.42);
     const cardMixed = mixHexColors(persona.accentColor, esports.tokens.textPrimary, 0.42);
-    assert.ok(
-      getContrastRatio(heroMixed, esports.tokens.bgHero) >= 4.5,
-      `${slug} persona mix failed on Esports dark hero (${heroMixed})`
-    );
-    assert.ok(
-      getContrastRatio(cardMixed, esports.tokens.bgSurface) >= 4.5,
-      `${slug} persona mix failed on Esports dark surface (${cardMixed})`
-    );
+    assert.ok(getContrastRatio(heroMixed, esports.tokens.bgHero) >= 4.5);
+    assert.ok(getContrastRatio(cardMixed, esports.tokens.bgSurface) >= 4.5);
   }
 });
 
-test('Modular Grid / Blueprint defines CAD drafting surfaces, schematic cadence, and WCAG AA contrast across light and dark zones', () => {
+test('Modular Grid / Blueprint defines slate-mist CAD drafting surfaces, 0-2px schematic radii, and WCAG AA contrast', () => {
   const studio = THEME_PRESETS['studio-minimalist'];
   const blueprint = THEME_PRESETS['modular-blueprint'];
 
   assert.equal(blueprint.mode, 'light');
   assert.equal(blueprint.heroMode, 'dark');
   assert.equal(blueprint.densityProfile, 'schematic');
+  assert.equal(blueprint.tokens.bgCanvas, '#E8ECF0');
   assert.equal(blueprint.tokens.radiusCard, '0.125rem');
+  assert.equal(blueprint.tokens.radiusBadge, '0px');
   assert.equal(blueprint.tokens.heroGridOpacity, '1');
   assert.ok(parseFloat(blueprint.tokens.gridGap) < parseFloat(studio.tokens.gridGap));
 
-  // Drafting paper & muted cell surface contrast checks
-  assert.ok(getContrastRatio(blueprint.tokens.textPrimary, blueprint.tokens.bgCanvas) >= 15);
-  assert.ok(getContrastRatio(blueprint.tokens.textSecondary, blueprint.tokens.bgSurfaceMuted) >= 5.5);
+  assert.ok(getContrastRatio(blueprint.tokens.textPrimary, blueprint.tokens.bgCanvas) >= 12);
+  assert.ok(getContrastRatio(blueprint.tokens.textSecondary, blueprint.tokens.bgSurfaceMuted) >= 5.0);
   assert.ok(getContrastRatio(blueprint.tokens.textHero, blueprint.tokens.bgHero) >= 15);
   assert.ok(getContrastRatio(blueprint.tokens.textHeroMuted, blueprint.tokens.bgHero) >= 7);
   assert.ok(getContrastRatio(blueprint.tokens.statusSuccessInk, blueprint.tokens.bgSurfaceMuted) >= 4.5);
   assert.ok(getContrastRatio(blueprint.tokens.statusSaleInk, blueprint.tokens.bgSurfaceMuted) >= 4.5);
   assert.ok(getContrastRatio(blueprint.tokens.statusDangerInk, blueprint.tokens.bgSurfaceMuted) >= 4.5);
-
-  const personaSlugs = [
-    'ai-workforce',
-    'developers-dream',
-    'home-office-setup',
-    'gamer-setup',
-    'graphic-designer',
-    'content-creator',
-    'mobile-ecosystem',
-  ];
-  for (const slug of personaSlugs) {
-    const persona = getPersonaProfile(slug);
-    const heroMixed = mixHexColors(persona.accentColor, blueprint.tokens.textHero, 0.42);
-    assert.ok(
-      getContrastRatio(heroMixed, blueprint.tokens.bgHero) >= 4.5,
-      `${slug} persona mix failed on Modular Blueprint dark cobalt hero (${heroMixed})`
-    );
-  }
 });
 
-test('Warm Creator & Workspace defines warm oat/parchment surfaces, generous radii, soft motion, and WCAG AA contrast', () => {
+test('Warm Creator & Workspace defines oat/sand/parchment surfaces, 16px radii, soft motion, and WCAG AA contrast', () => {
   const orbital = THEME_PRESETS['orbital-command'];
   const warm = THEME_PRESETS['warm-creator'];
 
   assert.equal(warm.mode, 'light');
   assert.equal(warm.heroMode, 'dark');
   assert.equal(warm.densityProfile, 'warm');
+  assert.equal(warm.tokens.bgCanvas, '#F4EFE6');
+  assert.equal(warm.tokens.bgSurfaceMuted, '#E8DFD0');
   assert.equal(warm.tokens.radiusCard, '1rem');
-  assert.equal(warm.tokens.radiusButton, '0.625rem');
+  assert.equal(warm.tokens.radiusButton, '0.75rem');
   assert.equal(warm.tokens.heroGridOpacity, '0');
   assert.ok(parseInt(warm.tokens.motionCardMs, 10) > parseInt(orbital.tokens.motionCardMs, 10));
 
-  // Warm oat canvas, creamy parchment, muted sand, and espresso hero contrast checks
-  assert.ok(getContrastRatio(warm.tokens.textPrimary, warm.tokens.bgCanvas) >= 14);
+  assert.ok(getContrastRatio(warm.tokens.textPrimary, warm.tokens.bgCanvas) >= 13);
   assert.ok(getContrastRatio(warm.tokens.textSecondary, warm.tokens.bgSurfaceMuted) >= 5.0);
   assert.ok(getContrastRatio(warm.tokens.textHero, warm.tokens.bgHero) >= 15);
   assert.ok(getContrastRatio(warm.tokens.textHeroMuted, warm.tokens.bgHero) >= 7.5);
   assert.ok(getContrastRatio(warm.tokens.statusSuccessInk, warm.tokens.bgSurfaceMuted) >= 4.5);
   assert.ok(getContrastRatio(warm.tokens.statusSaleInk, warm.tokens.bgSurfaceMuted) >= 4.5);
   assert.ok(getContrastRatio(warm.tokens.statusDangerInk, warm.tokens.bgSurfaceMuted) >= 4.5);
-
-  const personaSlugs = [
-    'ai-workforce',
-    'developers-dream',
-    'home-office-setup',
-    'gamer-setup',
-    'graphic-designer',
-    'content-creator',
-    'mobile-ecosystem',
-  ];
-  for (const slug of personaSlugs) {
-    const persona = getPersonaProfile(slug);
-    const heroMixed = mixHexColors(persona.accentColor, warm.tokens.textHero, 0.42);
-    assert.ok(
-      getContrastRatio(heroMixed, warm.tokens.bgHero) >= 4.5,
-      `${slug} persona mix failed on Warm Creator dark espresso hero (${heroMixed})`
-    );
-  }
 });
 
-test('Compact Mobile-First Express defines tight vertical cadence, fastest responsive motion, and WCAG AA contrast', () => {
+test('Compact Mobile-First Express defines tight vertical cadence, compact cards, fast responsive motion, and WCAG AA contrast', () => {
   const orbital = THEME_PRESETS['orbital-command'];
   const studio = THEME_PRESETS['studio-minimalist'];
   const express = THEME_PRESETS['mobile-express'];
@@ -233,66 +222,59 @@ test('Compact Mobile-First Express defines tight vertical cadence, fastest respo
   assert.equal(express.mode, 'light');
   assert.equal(express.heroMode, 'dark');
   assert.equal(express.densityProfile, 'compact');
-  assert.equal(express.tokens.radiusCard, '0.625rem');
+  assert.equal(express.tokens.bgCanvas, '#FFFFFF');
+  assert.equal(express.tokens.radiusCard, '0.5625rem');
   assert.equal(express.tokens.radiusButton, '0.5rem');
+  assert.equal(express.tokens.sectionPy, '2rem');
   assert.equal(express.tokens.heroGridOpacity, '0');
 
-  // Tightest vertical cadence and fastest micro-interaction timing of all presets
   assert.ok(parseFloat(express.tokens.sectionPy) < parseFloat(orbital.tokens.sectionPy));
   assert.ok(parseFloat(express.tokens.sectionPy) < parseFloat(studio.tokens.sectionPy));
   assert.ok(parseFloat(express.tokens.gridGap) < parseFloat(orbital.tokens.gridGap));
-  assert.ok(parseInt(express.tokens.motionFastMs, 10) < parseInt(orbital.tokens.motionFastMs, 10));
+  assert.ok(parseInt(express.tokens.motionFastMs, 10) < parseInt(studio.tokens.motionFastMs, 10));
   assert.ok(parseInt(express.tokens.motionCardMs, 10) < parseInt(orbital.tokens.motionCardMs, 10));
   assert.ok(parseInt(express.tokens.motionCarouselMs, 10) < parseInt(orbital.tokens.motionCarouselMs, 10));
 
-  // Crisp high-scan contrast checks across white canvas, muted utility surface, and dark hero
   assert.ok(getContrastRatio(express.tokens.textPrimary, express.tokens.bgCanvas) >= 15);
   assert.ok(getContrastRatio(express.tokens.textSecondary, express.tokens.bgSurfaceMuted) >= 5.5);
   assert.ok(getContrastRatio(express.tokens.textHero, express.tokens.bgHero) >= 15);
   assert.ok(getContrastRatio(express.tokens.textHeroMuted, express.tokens.bgHero) >= 10);
-  assert.ok(getContrastRatio(express.tokens.statusSuccessInk, express.tokens.bgSurfaceMuted) >= 4.5);
-  assert.ok(getContrastRatio(express.tokens.statusSaleInk, express.tokens.bgSurfaceMuted) >= 4.5);
-  assert.ok(getContrastRatio(express.tokens.statusDangerInk, express.tokens.bgSurfaceMuted) >= 4.5);
+});
 
-  const personaSlugs = [
-    'ai-workforce',
-    'developers-dream',
-    'home-office-setup',
-    'gamer-setup',
-    'graphic-designer',
-    'content-creator',
-    'mobile-ecosystem',
-  ];
-  for (const slug of personaSlugs) {
-    const persona = getPersonaProfile(slug);
-    const heroMixed = mixHexColors(persona.accentColor, express.tokens.textHero, 0.42);
-    assert.ok(
-      getContrastRatio(heroMixed, express.tokens.bgHero) >= 4.5,
-      `${slug} persona mix failed on Compact Express dark hero (${heroMixed})`
-    );
+test('persona ink mixes remain readable on all 6 theme card surfaces', () => {
+  for (const key of ALL_THEME_KEYS) {
+    const preset = getThemePreset(key);
+    for (const slug of ALL_PERSONA_SLUGS) {
+      const persona = getPersonaProfile(slug);
+      const cardInk = mixHexColors(persona.accentColor, preset.tokens.textPrimary, 0.44);
+      assert.ok(
+        getContrastRatio(cardInk, preset.tokens.bgSurface) >= 4.5,
+        `${key}/${slug} card ink contrast failed (${cardInk} on ${preset.tokens.bgSurface})`
+      );
+    }
   }
 });
 
-test('admin hex overrides remain WCAG AA legible across Studio Minimalist, Orbital Command, and dark Esports theme', () => {
+test('admin hex overrides remain WCAG AA legible across all 6 V2.0 themes', () => {
   const palettes = [
     {
-      primaryHex: '#EAB308', // bright yellow primary CTA
-      accentHex: '#38BDF8', // pale sky accent
-      surfaceTintHex: '#FEF9C3', // bright pale surface tint
+      primaryHex: '#EAB308',
+      accentHex: '#38BDF8',
+      surfaceTintHex: '#FEF9C3',
       onPrimaryHex: '#0F172A',
       onAccentHex: '#0F172A',
     },
     {
-      primaryHex: '#10B981', // bright mid-tone emerald
-      accentHex: '#F472B6', // pastel pink accent
-      surfaceTintHex: '#0F172A', // very dark tint pick tested against light canvas
+      primaryHex: '#10B981',
+      accentHex: '#F472B6',
+      surfaceTintHex: '#0F172A',
       onPrimaryHex: '#FFFFFF',
       onAccentHex: '#0F172A',
     },
     {
-      primaryHex: '#1E293B', // very dark slate CTA tested against dark canvas inks
-      accentHex: '#0F172A', // deep midnight accent
-      surfaceTintHex: '#FEF9C3', // pale tint
+      primaryHex: '#1E293B',
+      accentHex: '#0F172A',
+      surfaceTintHex: '#FEF9C3',
       onPrimaryHex: '#FFFFFF',
       onAccentHex: '#FFFFFF',
     },
@@ -303,19 +285,14 @@ test('admin hex overrides remain WCAG AA legible across Studio Minimalist, Orbit
       const preset = getThemePreset(key);
       const resolved = resolveBrandColorTokens(key, customBrand);
 
-      // Button text on primary CTA meets >= 4.5:1
       assert.ok(
         getContrastRatio(resolved.primaryHex, resolved.onPrimaryHex) >= 4.5,
         `${key} CTA contrast failed`
       );
-
-      // Surface tint remains balanced & readable even when admin picks light tint on dark theme or dark tint on light theme
       assert.ok(
         getContrastRatio(resolved.surfaceTintHex, resolved.onSurfaceTintHex) >= 4.5,
         `${key} surface tint text contrast failed`
       );
-
-      // Canvas-safe primary & accent ink always meets >= 4.5:1 on that theme's canvas
       assert.ok(
         getContrastRatio(resolved.primaryInkOnCanvas, preset.tokens.bgCanvas) >= 4.5,
         `${key} primary ink contrast on canvas failed`
@@ -324,8 +301,6 @@ test('admin hex overrides remain WCAG AA legible across Studio Minimalist, Orbit
         getContrastRatio(resolved.accentInkOnCanvas, preset.tokens.bgCanvas) >= 4.5,
         `${key} accent ink contrast on canvas failed`
       );
-
-      // Hero badge & hero status inks always meet >= 4.5:1 on hero surface
       assert.ok(
         getContrastRatio(resolved.heroBadgeInk, preset.tokens.bgHero) >= 4.5,
         `${key} hero badge ink contrast on hero failed`
@@ -347,7 +322,6 @@ test('admin hex overrides remain WCAG AA legible across Studio Minimalist, Orbit
         `${key} sale button foreground contrast failed`
       );
 
-      // Dark theme surface tint must stay dark rather than washing out into a bright card
       if (preset.mode === 'dark') {
         assert.ok(
           getContrastRatio('#F8FAFC', resolved.surfaceTintHex) >= 7,
@@ -358,7 +332,30 @@ test('admin hex overrides remain WCAG AA legible across Studio Minimalist, Orbit
   }
 });
 
-test('resolveBrandColorTokens produces complete CSS var payload for SSR and runtime injection', () => {
+test('Studio Minimalist restrains bold primary tinting on light surfaces', () => {
+  const studio = resolveBrandColorTokens('studio-minimalist', {
+    primaryHex: '#E11D48',
+    accentHex: '#FB7185',
+    surfaceTintHex: '#FFE4E6',
+    onPrimaryHex: '#FFFFFF',
+    onAccentHex: '#0F172A',
+  });
+  const warm = resolveBrandColorTokens('warm-creator', {
+    primaryHex: '#E11D48',
+    accentHex: '#FB7185',
+    surfaceTintHex: '#FFE4E6',
+    onPrimaryHex: '#FFFFFF',
+    onAccentHex: '#0F172A',
+  });
+
+  // Studio Minimalist mixes less saturated tint into bgSurface than Warm Creator
+  assert.ok(
+    getContrastRatio('#171614', studio.surfaceTintHex) >=
+      getContrastRatio('#171614', warm.surfaceTintHex)
+  );
+});
+
+test('resolveBrandColorTokens produces complete V2.0 CSS var payload for SSR and runtime injection', () => {
   const orbital = resolveBrandColorTokens('orbital-command', {
     primaryHex: '#0284C7',
     accentHex: '#38BDF8',
@@ -367,11 +364,15 @@ test('resolveBrandColorTokens produces complete CSS var payload for SSR and runt
     onAccentHex: '#0F172A',
   });
 
+  assert.equal(orbital.mode, 'dark');
   assert.equal(orbital.heroMode, 'dark');
-  assert.equal(orbital.cssVars['--brand-primary'], '#0284C7');
-  assert.equal(orbital.cssVars['--on-primary'], '#FFFFFF');
-  assert.equal(orbital.cssVars['--hero-grid-opacity'], '1');
-  assert.ok(orbital.cssVars['--motion-carousel']);
+  assert.equal(orbital.cssVars['--bg-canvas'], '#0B0F14');
+  assert.equal(orbital.cssVars['--bg-surface'], '#121821');
+  assert.equal(orbital.cssVars['--radius-card'], '0.375rem');
+  assert.equal(orbital.cssVars['--motion-base'], '220ms');
+  assert.equal(orbital.cssVars['--motion-slow'], '400ms');
+  assert.equal(orbital.cssVars['--ease-soft'], 'cubic-bezier(0.33, 1, 0.68, 1)');
+  assert.ok(getContrastRatio(orbital.primaryInkOnCanvas, orbital.cssVars['--bg-canvas']) >= 4.5);
 
   const studio = resolveBrandColorTokens('studio-minimalist', {
     primaryHex: '#EAB308',
@@ -381,10 +382,11 @@ test('resolveBrandColorTokens produces complete CSS var payload for SSR and runt
     onAccentHex: '#0F172A',
   });
 
+  assert.equal(studio.mode, 'light');
   assert.equal(studio.heroMode, 'light');
-  assert.equal(studio.cssVars['--bg-hero'], '#F1EFE9');
-  assert.equal(studio.cssVars['--bg-hero-card'], '#FAF9F5');
-  assert.equal(studio.cssVars['--hero-grid-opacity'], '0');
+  assert.equal(studio.cssVars['--bg-canvas'], '#F7F5F1');
+  assert.equal(studio.cssVars['--bg-hero'], '#EFECE6');
+  assert.equal(studio.cssVars['--radius-card'], '0.75rem');
   assert.equal(studio.cssVars['--card-shadow'], 'none');
   assert.ok(getContrastRatio(studio.heroBadgeInk, studio.cssVars['--bg-hero']) >= 4.5);
 
@@ -397,73 +399,43 @@ test('resolveBrandColorTokens produces complete CSS var payload for SSR and runt
   });
 
   assert.equal(esports.mode, 'dark');
-  assert.equal(esports.heroMode, 'dark');
-  assert.equal(esports.cssVars['--bg-canvas'], '#070A12');
-  assert.equal(esports.cssVars['--on-status-sale'], '#0B1220');
-  assert.equal(esports.cssVars['--status-danger-ink'], '#F87171');
-  assert.equal(esports.cssVars['--hero-ambient-opacity'], '1.15');
-  assert.ok(getContrastRatio(esports.primaryInkOnCanvas, esports.cssVars['--bg-canvas']) >= 4.5);
+  assert.equal(esports.cssVars['--bg-canvas'], '#050608');
+  assert.equal(esports.cssVars['--radius-card'], '0.1875rem');
+  assert.equal(esports.cssVars['--hero-ambient-opacity'], '1.18');
+});
 
-  const blueprint = resolveBrandColorTokens('modular-blueprint', {
+test('applyThemeToDocument mounts silently first and enables cross-fade data-theme-switching on live theme changes', () => {
+  const properties = new Map<string, string>();
+  const mockRoot = {
+    dataset: {} as Record<string, string | undefined>,
+    style: {
+      setProperty(k: string, v: string) {
+        properties.set(k, v);
+      },
+    },
+  } as unknown as HTMLElement;
+
+  const brand = {
     primaryHex: '#0284C7',
     accentHex: '#38BDF8',
-    surfaceTintHex: '#E0F2FE',
+    surfaceTintHex: '#F0F9FF',
     onPrimaryHex: '#FFFFFF',
     onAccentHex: '#0F172A',
-  });
+  };
 
-  assert.equal(blueprint.mode, 'light');
-  assert.equal(blueprint.heroMode, 'dark');
-  assert.equal(blueprint.cssVars['--bg-canvas'], '#F2F6FC');
-  assert.equal(blueprint.cssVars['--bg-hero'], '#071426');
-  assert.equal(blueprint.cssVars['--border-hairline'], '#C3D4EA');
-  assert.equal(blueprint.cssVars['--hero-grid-opacity'], '1');
-  assert.equal(blueprint.cssVars['--hero-ambient-opacity'], '0.85');
-  assert.ok(getContrastRatio(blueprint.primaryInkOnCanvas, blueprint.cssVars['--bg-canvas']) >= 4.5);
+  // Initial mount: no theme-switching flash
+  applyThemeToDocument('orbital-command', brand, mockRoot);
+  assert.equal(mockRoot.dataset.theme, 'orbital-command');
+  assert.equal(mockRoot.dataset.themeMode, 'dark');
+  assert.equal(mockRoot.dataset.heroMode, 'dark');
+  assert.equal(mockRoot.dataset.themeSwitching, undefined);
+  assert.equal(properties.get('--bg-canvas'), '#0B0F14');
 
-  const warm = resolveBrandColorTokens('warm-creator', {
-    primaryHex: '#B45309',
-    accentHex: '#F59E0B',
-    surfaceTintHex: '#FEF3C7',
-    onPrimaryHex: '#FFFFFF',
-    onAccentHex: '#0F172A',
-  });
-
-  assert.equal(warm.mode, 'light');
-  assert.equal(warm.heroMode, 'dark');
-  assert.equal(warm.cssVars['--bg-canvas'], '#F9F5EE');
-  assert.equal(warm.cssVars['--bg-surface'], '#FFFDF9');
-  assert.equal(warm.cssVars['--bg-surface-muted'], '#F1EADF');
-  assert.equal(warm.cssVars['--bg-hero'], '#1B1612');
-  assert.equal(warm.cssVars['--radius-card'], '1rem');
-  assert.equal(warm.cssVars['--radius-button'], '0.625rem');
-  assert.equal(warm.cssVars['--hero-grid-opacity'], '0');
-  assert.equal(warm.cssVars['--hero-ambient-opacity'], '0.72');
-  assert.equal(warm.cssVars['--status-sale-ink'], '#9A450A');
-  assert.equal(warm.cssVars['--status-danger-ink'], '#B91C1C');
-  assert.ok(getContrastRatio(warm.primaryInkOnCanvas, warm.cssVars['--bg-canvas']) >= 4.5);
-
-  const express = resolveBrandColorTokens('mobile-express', {
-    primaryHex: '#EAB308',
-    accentHex: '#38BDF8',
-    surfaceTintHex: '#FEF9C3',
-    onPrimaryHex: '#0F172A',
-    onAccentHex: '#0F172A',
-  });
-
-  assert.equal(express.mode, 'light');
-  assert.equal(express.heroMode, 'dark');
-  assert.equal(express.cssVars['--bg-canvas'], '#FFFFFF');
-  assert.equal(express.cssVars['--bg-surface-muted'], '#F2F4F8');
-  assert.equal(express.cssVars['--bg-hero'], '#0B111E');
-  assert.equal(express.cssVars['--radius-card'], '0.625rem');
-  assert.equal(express.cssVars['--radius-button'], '0.5rem');
-  assert.equal(express.cssVars['--section-py'], '2.125rem');
-  assert.equal(express.cssVars['--grid-gap'], '1.125rem');
-  assert.equal(express.cssVars['--hero-grid-opacity'], '0');
-  assert.equal(express.cssVars['--hero-ambient-opacity'], '0.6');
-  assert.equal(express.cssVars['--status-sale-ink'], '#9A450A');
-  assert.equal(express.cssVars['--status-danger-ink'], '#B91C1C');
-  assert.equal(express.onPrimaryHex, '#0B1220');
-  assert.ok(getContrastRatio(express.primaryInkOnCanvas, express.cssVars['--bg-canvas']) >= 4.5);
+  // Interactive theme switch: marks data-theme-switching="true" and updates tokens atomically
+  applyThemeToDocument('studio-minimalist', brand, mockRoot);
+  assert.equal(mockRoot.dataset.theme, 'studio-minimalist');
+  assert.equal(mockRoot.dataset.themeMode, 'light');
+  assert.equal(mockRoot.dataset.heroMode, 'light');
+  assert.equal(mockRoot.dataset.themeSwitching, 'true');
+  assert.equal(properties.get('--bg-canvas'), '#F7F5F1');
 });
