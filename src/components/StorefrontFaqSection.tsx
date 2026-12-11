@@ -169,7 +169,7 @@ export const StorefrontFaqSection: React.FC<StorefrontFaqSectionProps> = ({
             )}
 
             <div
-              className={`${
+              className={`sb-faq-list ${
                 availableTopics.length > 0 ? 'mt-6' : ''
               } divide-y divide-[var(--border-hairline)] border-y border-[var(--border-hairline)]`}
             >

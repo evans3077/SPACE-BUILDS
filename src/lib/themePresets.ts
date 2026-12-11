@@ -160,25 +160,25 @@ export const THEME_PRESETS: Record<ThemeKey, ThemePreset> = {
     displayName: 'Modular Grid / Blueprint',
     mode: 'light',
     heroMode: 'dark',
-    surfaceGrammar: 'Tactile CAD drafting grid with crisp 1px module cells and structural borders',
+    surfaceGrammar: 'Tactile CAD drafting grid with crisp 1px module cells, cobalt blueprint hero, and structural borders',
     densityProfile: 'schematic',
     tokens: {
-      bgCanvas: '#F4F8FD',
+      bgCanvas: '#F2F6FC',
       bgSurface: '#FFFFFF',
-      bgSurfaceMuted: '#EAF1F9',
-      bgStudioPad: '#E2ECF7',
+      bgSurfaceMuted: '#E7EFF9',
+      bgStudioPad: '#DFEAF7',
       bgHero: '#071426',
-      bgHeroCard: '#0E213D',
+      bgHeroCard: '#0D203B',
       textPrimary: '#0B192C',
       textSecondary: '#465D78',
       textHero: '#F8FAFC',
       textHeroMuted: '#99B4D4',
-      borderHairline: '#C2D2E6',
-      borderHero: '#1D3A63',
+      borderHairline: '#C3D4EA',
+      borderHero: '#1D3C66',
       radiusCard: '0.125rem',
       radiusButton: '0.125rem',
       cardShadow: '0 1px 0 rgba(11, 25, 44, 0.06)',
-      cardShadowHover: '0 6px 16px -10px rgba(8, 21, 41, 0.2)',
+      cardShadowHover: '0 8px 20px -12px rgba(7, 20, 38, 0.18)',
       sectionPy: '3rem',
       gridGap: '1.5rem',
       motionFastMs: '140ms',
@@ -188,8 +188,8 @@ export const THEME_PRESETS: Record<ThemeKey, ThemePreset> = {
       displayTracking: '-0.01em',
       heroGridOpacity: '1',
       statusSuccessInk: '#047857',
-      statusSaleInk: '#B45309',
-      statusDangerInk: '#DC2626',
+      statusSaleInk: '#9A450A',
+      statusDangerInk: '#B91C1C',
     },
   },
   'warm-creator': {
@@ -433,7 +433,14 @@ export function resolveBrandColorTokens(
     : '#FBBF24';
   const statusDangerInk = ensureInkContrast(preset.tokens.statusDangerInk, preset.tokens.bgSurface, 4.5);
   const onStatusSaleHex = pickContrastForeground(preset.tokens.statusSaleInk);
-  const heroAmbientOpacity = preset.themeKey === 'esports-rig-lab' ? '1.15' : isLightHero ? '0.42' : '1';
+  const heroAmbientOpacity =
+    preset.themeKey === 'esports-rig-lab'
+      ? '1.15'
+      : preset.themeKey === 'modular-blueprint'
+        ? '0.85'
+        : isLightHero
+          ? '0.42'
+          : '1';
 
   const cssVars: Record<string, string> = {
     '--bg-canvas': preset.tokens.bgCanvas,

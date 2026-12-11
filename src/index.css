@@ -124,22 +124,22 @@
 
 /* Theme 4: Modular Grid / Blueprint — Tactile CAD drafting plane & schematic cells */
 :root[data-theme="modular-blueprint"] {
-  --bg-canvas: #F4F8FD;
+  --bg-canvas: #F2F6FC;
   --bg-surface: #FFFFFF;
-  --bg-surface-muted: #EAF1F9;
-  --bg-studio-pad: #E2ECF7;
+  --bg-surface-muted: #E7EFF9;
+  --bg-studio-pad: #DFEAF7;
   --bg-hero: #071426;
-  --bg-hero-card: #0E213D;
+  --bg-hero-card: #0D203B;
   --text-primary: #0B192C;
   --text-secondary: #465D78;
   --text-hero: #F8FAFC;
   --text-hero-muted: #99B4D4;
-  --border-hairline: #C2D2E6;
-  --border-hero: #1D3A63;
+  --border-hairline: #C3D4EA;
+  --border-hero: #1D3C66;
   --radius-card: 0.125rem;
   --radius-button: 0.125rem;
   --card-shadow: 0 1px 0 rgba(11, 25, 44, 0.06);
-  --card-shadow-hover: 0 6px 16px -10px rgba(8, 21, 41, 0.2);
+  --card-shadow-hover: 0 8px 20px -12px rgba(7, 20, 38, 0.18);
   --section-py: 3rem;
   --grid-gap: 1.5rem;
   --motion-fast: 140ms;
@@ -149,7 +149,9 @@
   --display-tracking: -0.01em;
   --hero-grid-opacity: 1;
   --status-success-ink: #047857;
-  --status-sale-ink: #B45309;
+  --status-sale-ink: #9A450A;
+  --status-danger-ink: #B91C1C;
+  --hero-ambient-opacity: 0.85;
 }
 
 /* Theme 5: Warm Creator & Workspace — Warm oat, sand & soft diffused elevation */
@@ -235,9 +237,11 @@ html:not([data-theme]) body {
 
 html[data-theme="modular-blueprint"] body {
   background-image:
-    linear-gradient(to right, rgba(30, 58, 138, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(30, 58, 138, 0.045) 1px, transparent 1px);
-  background-size: 28px 28px;
+    linear-gradient(to right, rgba(29, 78, 216, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(29, 78, 216, 0.055) 1px, transparent 1px),
+    linear-gradient(to right, rgba(11, 25, 44, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(11, 25, 44, 0.035) 1px, transparent 1px);
+  background-size: 112px 112px, 112px 112px, 28px 28px, 28px 28px;
 }
 
 html[data-theme="esports-rig-lab"] {
@@ -313,7 +317,49 @@ html[data-theme="esports-rig-lab"] .sb-card-hover:hover {
 }
 
 html[data-theme="modular-blueprint"] .sb-command-panel {
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--border-hairline) 75%, transparent), var(--card-shadow);
+  border-top-width: 2px;
+  border-top-color: var(--brand-primary);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--brand-primary) 10%, transparent),
+    var(--card-shadow);
+}
+
+html[data-theme="modular-blueprint"] .sb-gallery-card {
+  border: 1px solid var(--border-hairline);
+  border-top-width: 2px;
+  border-top-color: color-mix(in srgb, var(--brand-primary) 52%, var(--border-hairline));
+  border-radius: var(--radius-card);
+  background-color: var(--bg-surface);
+  padding: 0.875rem;
+  box-shadow: var(--card-shadow);
+  transition:
+    transform var(--motion-card, 180ms) var(--motion-ease, cubic-bezier(0.2, 0.9, 0.3, 1)),
+    border-color var(--motion-fast, 140ms) ease,
+    box-shadow var(--motion-card, 180ms) ease;
+}
+
+html[data-theme="modular-blueprint"] .sb-gallery-card:hover {
+  transform: translate3d(0, -2px, 0);
+  border-color: color-mix(in srgb, var(--brand-primary) 62%, var(--border-hairline));
+  box-shadow: var(--card-shadow-hover);
+}
+
+html[data-theme="modular-blueprint"] .sb-community-card {
+  border-top-width: 3px;
+}
+
+html[data-theme="modular-blueprint"] .sb-faq-list {
+  border-left: 1px solid var(--border-hairline);
+  border-right: 1px solid var(--border-hairline);
+  background-color: var(--bg-surface);
+  padding-inline: 1.25rem;
+}
+
+html[data-theme="modular-blueprint"] .sb-hero-command-grid {
+  background-image:
+    linear-gradient(to right, rgba(147, 197, 253, 0.085) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(147, 197, 253, 0.085) 1px, transparent 1px);
+  background-size: 28px 28px;
 }
 
 /* Studio Minimalist: quiet sunlit gallery canvas, whisper 1px hairlines, no heavy command bars */

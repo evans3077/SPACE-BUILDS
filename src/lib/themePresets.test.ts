@@ -146,6 +146,45 @@ test('Esports & Rig Lab defines deep obsidian dark arena tokens, fastest motion 
   }
 });
 
+test('Modular Grid / Blueprint defines CAD drafting surfaces, schematic cadence, and WCAG AA contrast across light and dark zones', () => {
+  const studio = THEME_PRESETS['studio-minimalist'];
+  const blueprint = THEME_PRESETS['modular-blueprint'];
+
+  assert.equal(blueprint.mode, 'light');
+  assert.equal(blueprint.heroMode, 'dark');
+  assert.equal(blueprint.densityProfile, 'schematic');
+  assert.equal(blueprint.tokens.radiusCard, '0.125rem');
+  assert.equal(blueprint.tokens.heroGridOpacity, '1');
+  assert.ok(parseFloat(blueprint.tokens.gridGap) < parseFloat(studio.tokens.gridGap));
+
+  // Drafting paper & muted cell surface contrast checks
+  assert.ok(getContrastRatio(blueprint.tokens.textPrimary, blueprint.tokens.bgCanvas) >= 15);
+  assert.ok(getContrastRatio(blueprint.tokens.textSecondary, blueprint.tokens.bgSurfaceMuted) >= 5.5);
+  assert.ok(getContrastRatio(blueprint.tokens.textHero, blueprint.tokens.bgHero) >= 15);
+  assert.ok(getContrastRatio(blueprint.tokens.textHeroMuted, blueprint.tokens.bgHero) >= 7);
+  assert.ok(getContrastRatio(blueprint.tokens.statusSuccessInk, blueprint.tokens.bgSurfaceMuted) >= 4.5);
+  assert.ok(getContrastRatio(blueprint.tokens.statusSaleInk, blueprint.tokens.bgSurfaceMuted) >= 4.5);
+  assert.ok(getContrastRatio(blueprint.tokens.statusDangerInk, blueprint.tokens.bgSurfaceMuted) >= 4.5);
+
+  const personaSlugs = [
+    'ai-workforce',
+    'developers-dream',
+    'home-office-setup',
+    'gamer-setup',
+    'graphic-designer',
+    'content-creator',
+    'mobile-ecosystem',
+  ];
+  for (const slug of personaSlugs) {
+    const persona = getPersonaProfile(slug);
+    const heroMixed = mixHexColors(persona.accentColor, blueprint.tokens.textHero, 0.42);
+    assert.ok(
+      getContrastRatio(heroMixed, blueprint.tokens.bgHero) >= 4.5,
+      `${slug} persona mix failed on Modular Blueprint dark cobalt hero (${heroMixed})`
+    );
+  }
+});
+
 test('admin hex overrides remain WCAG AA legible across Studio Minimalist, Orbital Command, and dark Esports theme', () => {
   const palettes = [
     {
@@ -276,4 +315,21 @@ test('resolveBrandColorTokens produces complete CSS var payload for SSR and runt
   assert.equal(esports.cssVars['--status-danger-ink'], '#F87171');
   assert.equal(esports.cssVars['--hero-ambient-opacity'], '1.15');
   assert.ok(getContrastRatio(esports.primaryInkOnCanvas, esports.cssVars['--bg-canvas']) >= 4.5);
+
+  const blueprint = resolveBrandColorTokens('modular-blueprint', {
+    primaryHex: '#0284C7',
+    accentHex: '#38BDF8',
+    surfaceTintHex: '#E0F2FE',
+    onPrimaryHex: '#FFFFFF',
+    onAccentHex: '#0F172A',
+  });
+
+  assert.equal(blueprint.mode, 'light');
+  assert.equal(blueprint.heroMode, 'dark');
+  assert.equal(blueprint.cssVars['--bg-canvas'], '#F2F6FC');
+  assert.equal(blueprint.cssVars['--bg-hero'], '#071426');
+  assert.equal(blueprint.cssVars['--border-hairline'], '#C3D4EA');
+  assert.equal(blueprint.cssVars['--hero-grid-opacity'], '1');
+  assert.equal(blueprint.cssVars['--hero-ambient-opacity'], '0.85');
+  assert.ok(getContrastRatio(blueprint.primaryInkOnCanvas, blueprint.cssVars['--bg-canvas']) >= 4.5);
 });

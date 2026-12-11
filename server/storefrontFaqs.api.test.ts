@@ -283,6 +283,36 @@ test('6-Theme switching, admin hex overrides, and SSR HTML token injection prese
     assert.ok(Array.isArray(boot.storefrontFaqs) && boot.storefrontFaqs.length > 0);
     assert.equal(boot.activeTheme.themeKey, 'studio-minimalist');
     assert.equal(boot.brandColors.primaryHex, '#EAB308');
+
+    // 5. Switch to Modular Grid / Blueprint and verify CAD drafting SSR tokens, bright hex contrast, FAQs, and USD/GBP/KES
+    const switchBlueprint = await fetch(`${baseUrl}/api/admin/themes/activate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ themeKey: 'modular-blueprint' }),
+    });
+    assert.equal(switchBlueprint.status, 200);
+
+    const blueprintHtml = applySsrHeadToHtml(templateHtml, fakeReq, getDb());
+    assert.ok(blueprintHtml.includes('data-theme="modular-blueprint"'));
+    assert.ok(blueprintHtml.includes('data-theme-mode="light"'));
+    assert.ok(blueprintHtml.includes('data-hero-mode="dark"'));
+    assert.ok(blueprintHtml.includes('--bg-canvas:#F2F6FC'));
+    assert.ok(blueprintHtml.includes('--bg-hero:#071426'));
+    assert.ok(blueprintHtml.includes('--border-hairline:#C3D4EA'));
+    assert.ok(blueprintHtml.includes('--status-danger-ink:#B91C1C'));
+    assert.ok(blueprintHtml.includes('--hero-grid-opacity:1'));
+    assert.ok(blueprintHtml.includes('--brand-primary:#EAB308'));
+    assert.ok(blueprintHtml.includes('--on-primary:#0B1220'));
+    assert.ok(blueprintHtml.includes('"@type":"FAQPage"'));
+
+    const blueprintBoot = await fetch(`${baseUrl}/api/storefront/bootstrap`).then((r) => r.json());
+    assert.equal(blueprintBoot.activeTheme.themeKey, 'modular-blueprint');
+    const blueprintCurrencies = (blueprintBoot.currencies as Array<{ code: string; isActive: boolean }>)
+      .filter((c) => c.isActive)
+      .map((c) => c.code);
+    assert.ok(blueprintCurrencies.includes('USD'));
+    assert.ok(blueprintCurrencies.includes('GBP'));
+    assert.ok(blueprintCurrencies.includes('KES'));
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     try {
