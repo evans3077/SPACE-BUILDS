@@ -160,19 +160,24 @@ function inferTokenLabel(
     return { label: 'Sensor, Tracking & Precision Input', domain: 'compute' };
   }
 
-  if (
-    /core\s*i\d|core\s*ultra|m4\s*pro|a18\s*pro|snapdragon|\bryzen\b|\bsilicon\b|\bnpu\b|cuda|tensor|ada lovelace/i.test(
-      lower
-    )
-  ) {
-    if (/rtx|geforce|cuda|tensor|ada lovelace|tgp/i.test(lower)) {
-      return { label: 'Graphics & Compute Engine', domain: 'compute' };
-    }
-    return { label: 'Processor / Silicon', domain: 'compute' };
+  if (/\bgddr\d\w*\b/i.test(lower) && !/rtx|geforce|radeon|core/i.test(lower)) {
+    return { label: 'Graphics Memory (VRAM)', domain: 'compute' };
   }
 
   if (/rtx\s*\d+|gtx\s*\d+|radeon|geforce|arc\s*gpu/i.test(lower)) {
     return { label: 'Discrete Graphics (GPU)', domain: 'compute' };
+  }
+
+  if (
+    /core\s*i\d|core\s*ultra|m4\s*pro|a18\s*pro|snapdragon|\bryzen\b|\bsilicon\b/i.test(
+      lower
+    )
+  ) {
+    return { label: 'Processor / Silicon', domain: 'compute' };
+  }
+
+  if (/\bnpu\b|cuda|tensor|ada lovelace/i.test(lower)) {
+    return { label: 'AI & Compute Cores', domain: 'compute' };
   }
 
   if (/driver|anc\b|noise cancellation|spatial audio|\bxlr\b|voice isolation|microphone|boom mic|\bdts\b|mute panel/i.test(lower)) {
@@ -201,7 +206,7 @@ function inferTokenLabel(
 
   // Display / Optics / Studio Illumination
   if (
-    /\b(oled|qd-oled|ips|ips black|xdr|uhd|qhd|qhd\+|wqhd|uwqhd|wquxga|wuxga|fhd|fhd\+|4k|1080p|2\.8k)\b|retina|anti-glare|pantone|dci-p3|srgb|displayhdr|curved|1800r|\bnit\b|infinityedge|gtg|\d+hz\s*refresh|\d+hz\b/i.test(
+    /\b(oled|qd-oled|ips|ips black|xdr|uhd|qhd|qhd\+|wqhd|uwqhd|wquxga|wuxga|fhd|fhd\+|4k|1080p|2\.8k)\b|retina|anti-glare|pantone|dci-p3|srgb|delta\s*e|displayhdr|curved|1800r|\bnit\b|3000:1|infinityedge|gtg|\d+hz\s*refresh|\d+hz\b/i.test(
       lower
     ) &&
     !/polling/i.test(lower)
@@ -209,8 +214,14 @@ function inferTokenLabel(
     if (/refresh|\d+hz\b|gtg|\d\.\d+ms/i.test(lower) && !/inch|"|oled|ips|uwqhd|qhd|4k/i.test(lower)) {
       return { label: 'Refresh & Response Rate', domain: 'display' };
     }
-    if (/pantone|dci-p3|srgb|delta\s*e|displayhdr|\bnit\b|3000:1/i.test(lower) && !/inch|"|oled|ips/i.test(lower)) {
-      return { label: 'Color & HDR Calibration', domain: 'display' };
+    if (/pantone|delta\s*e/i.test(lower) && !/inch|"|oled|ips/i.test(lower)) {
+      return { label: 'Factory Color Calibration', domain: 'display' };
+    }
+    if (/dci-p3|srgb/i.test(lower) && !/inch|"|oled|ips/i.test(lower)) {
+      return { label: 'Color Gamut', domain: 'display' };
+    }
+    if (/displayhdr|\bnit\b|3000:1/i.test(lower) && !/inch|"|oled|ips/i.test(lower)) {
+      return { label: 'Brightness & HDR', domain: 'display' };
     }
     return { label: 'Display Panel Architecture', domain: 'display' };
   }
