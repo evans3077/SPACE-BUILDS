@@ -21,6 +21,7 @@ export interface ActiveFilterChip {
     | 'inStock'
     | 'search';
   label: string;
+  value?: string;
 }
 
 export interface CatalogFilterChipInput {
@@ -28,6 +29,7 @@ export interface CatalogFilterChipInput {
   subcategory?: string;
   buildName?: string;
   brand?: string;
+  brands?: string[];
   spec?: string;
   minPriceUsd?: string;
   maxPriceUsd?: string;
@@ -35,6 +37,41 @@ export interface CatalogFilterChipInput {
   inStockOnly?: boolean;
   search?: string;
   currency: CurrencyConfig;
+}
+
+export function parseBrandFilterList(raw?: string | string[] | null): string[] {
+  if (!raw) return [];
+  const entries = Array.isArray(raw) ? raw : [raw];
+  const seen = new Set<string>();
+  const result: string[] = [];
+
+  for (const entry of entries) {
+    for (const part of String(entry).split(',')) {
+      const clean = part.trim();
+      if (!clean) continue;
+      const lower = clean.toLowerCase();
+      if (!seen.has(lower)) {
+        seen.add(lower);
+        result.push(clean);
+      }
+    }
+  }
+  return result;
+}
+
+export function toggleBrandSelection(selectedBrands: string[], brand: string): string[] {
+  const clean = brand.trim();
+  if (!clean) return selectedBrands;
+  const lower = clean.toLowerCase();
+  const exists = selectedBrands.some((b) => b.toLowerCase() === lower);
+  if (exists) {
+    return selectedBrands.filter((b) => b.toLowerCase() !== lower);
+  }
+  return [...selectedBrands, clean];
+}
+
+export function serializeBrandFilterParam(selectedBrands: string[]): string {
+  return parseBrandFilterList(selectedBrands).join(',');
 }
 
 const SIDEBAR_PREF_KEY = 'spacebuilds.catalogSidebarOpen';
@@ -125,8 +162,11 @@ export function buildActiveFilterChips(input: CatalogFilterChipInput): ActiveFil
   if (input.buildName) {
     chips.push({ id: 'build', field: 'build', label: input.buildName });
   }
-  if (input.brand) {
-    chips.push({ id: 'brand', field: 'brand', label: input.brand });
+  const brandList = parseBrandFilterList(
+    input.brands && input.brands.length > 0 ? input.brands : input.brand
+  );
+  for (const b of brandList) {
+    chips.push({ id: `brand:${b.toLowerCase()}`, field: 'brand', value: b, label: b });
   }
   if (input.spec) {
     chips.push({ id: 'spec', field: 'spec', label: input.spec });

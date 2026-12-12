@@ -803,50 +803,56 @@ html[data-theme="mobile-express"] .sb-faq-list button[aria-expanded] {
 @keyframes sb-drawer-slide-in-right {
   0% {
     opacity: 0;
-    transform: translate3d(100%, 0, 0) scale(0.985);
+    transform: translate3d(100%, 0, 0);
   }
-  65% {
+  45% {
     opacity: 1;
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes sb-drawer-slide-out-right {
-  from {
+  0% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
-  to {
+  75% {
+    opacity: 0.92;
+  }
+  100% {
     opacity: 0;
-    transform: translate3d(100%, 0, 0) scale(0.985);
+    transform: translate3d(100%, 0, 0);
   }
 }
 
 @keyframes sb-sheet-slide-in-up {
   0% {
     opacity: 0;
-    transform: translate3d(0, 100%, 0) scale(0.985);
+    transform: translate3d(0, 100%, 0);
   }
-  65% {
+  45% {
     opacity: 1;
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes sb-sheet-slide-out-down {
-  from {
+  0% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
-  to {
+  75% {
+    opacity: 0.92;
+  }
+  100% {
     opacity: 0;
-    transform: translate3d(0, 100%, 0) scale(0.985);
+    transform: translate3d(0, 100%, 0);
   }
 }
 
@@ -903,9 +909,9 @@ html[data-theme="mobile-express"] .sb-faq-list button[aria-expanded] {
 }
 
 :root {
-  --drawer-in-duration: 300ms;
-  --drawer-out-duration: 210ms;
-  --drawer-in-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --drawer-in-duration: 280ms;
+  --drawer-out-duration: 200ms;
+  --drawer-in-ease: cubic-bezier(0.32, 0.72, 0, 1);
   --drawer-out-ease: cubic-bezier(0.4, 0, 1, 1);
 }
 
@@ -1004,7 +1010,40 @@ html[data-theme="mobile-express"] {
   animation-delay: 70ms;
 }
 
-/* Collapsible Desktop Filter Sidebar Drawer (GPU-composited transform/opacity only, zero layout width/height animation) */
+/* Collapsible Desktop Filter Sidebar (two-phase GPU transform/opacity slide, zero frame-1 clipping) */
+@keyframes sb-sidebar-slide-in {
+  from {
+    opacity: 0;
+    transform: translate3d(-24px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sb-sidebar-slide-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(-24px, 0, 0);
+  }
+}
+
+@keyframes sb-rail-slide-in {
+  from {
+    opacity: 0;
+    transform: translate3d(-12px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
 .sb-sidebar-shell {
   width: 252px;
 }
@@ -1013,61 +1052,22 @@ html[data-theme="mobile-express"] {
   width: 44px;
 }
 
-.sb-sidebar-clip {
-  overflow: hidden;
-  width: 100%;
-  max-height: 1100px;
-}
-
-.sb-sidebar-shell[data-open="false"] .sb-sidebar-clip {
-  max-height: 44px;
-}
-
 .sb-sidebar-panel {
-  opacity: 1;
-  transform: translate3d(0, 0, 0) scale(1);
-  transform-origin: left top;
-  visibility: visible;
-  pointer-events: auto;
   will-change: transform, opacity;
-  transition:
-    transform var(--drawer-in-duration) var(--drawer-in-ease),
-    opacity 220ms ease;
 }
 
-.sb-sidebar-panel[data-open="false"] {
-  opacity: 0;
-  transform: translate3d(-22px, 0, 0) scale(0.975);
-  visibility: hidden;
-  pointer-events: none;
-  transition:
-    transform var(--drawer-out-duration) var(--drawer-out-ease),
-    opacity 160ms ease;
+.sb-sidebar-entering {
+  animation: sb-sidebar-slide-in var(--drawer-in-duration) var(--drawer-in-ease) both;
 }
 
-.sb-sidebar-expand-slot {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 2;
-  opacity: 0;
-  transform: translate3d(-10px, 0, 0) scale(0.88);
-  visibility: hidden;
+.sb-sidebar-leaving {
+  animation: sb-sidebar-slide-out var(--drawer-out-duration) var(--drawer-out-ease) both;
   pointer-events: none;
+}
+
+.sb-rail-in {
+  animation: sb-rail-slide-in 220ms var(--drawer-in-ease) both;
   will-change: transform, opacity;
-  transition:
-    transform 150ms ease,
-    opacity 120ms ease;
-}
-
-.sb-sidebar-expand-slot[data-open="true"] {
-  opacity: 1;
-  transform: translate3d(0, 0, 0) scale(1);
-  visibility: visible;
-  pointer-events: auto;
-  transition:
-    transform var(--drawer-in-duration) var(--drawer-in-ease) 75ms,
-    opacity 200ms ease 75ms;
 }
 
 .sb-qty-pop {
@@ -1252,9 +1252,10 @@ html[data-theme="warm-creator"] .sb-setup-pill {
   .sb-panel-reveal,
   .sb-drawer-stagger > *,
   .sb-sidebar-shell,
-  .sb-sidebar-clip,
   .sb-sidebar-panel,
-  .sb-sidebar-expand-slot,
+  .sb-sidebar-entering,
+  .sb-sidebar-leaving,
+  .sb-rail-in,
   .sb-qty-pop,
   .sb-accordion-grid,
   .sb-filter-arrow-btn,

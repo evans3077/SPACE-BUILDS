@@ -21,12 +21,16 @@ import {
   buildActiveFilterChips,
   getCurrencyPricePresets,
   localDisplayToUsdString,
+  parseBrandFilterList,
+  serializeBrandFilterParam,
   shouldAutoCollapseSidebarOnScroll,
+  toggleBrandSelection,
   usdStringToLocalDisplay,
   type ActiveFilterChip,
 } from '../lib/catalogFilters';
 import { formatMoney, getDisplayProductPrices } from '../lib/currency';
 import { getPersonaProfile } from '../lib/personaProfiles';
+import { useFocusTrap } from './AccessibleModal';
 import { HardwareVisual } from './HardwareVisual';
 import { Breadcrumbs } from './Breadcrumbs';
 import { StickySubnav } from './StickySubnav';
@@ -93,7 +97,9 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   const [selectedBuildName, setSelectedBuildName] = React.useState(
     () => initialBuildName || initialQuery.get('build') || ''
   );
-  const [selectedBrand, setSelectedBrand] = React.useState(() => initialQuery.get('brand') || '');
+  const [selectedBrands, setSelectedBrands] = React.useState<string[]>(() =>
+    parseBrandFilterList(initialQuery.getAll('brand'))
+  );
   const [selectedSpec, setSelectedSpec] = React.useState(() => initialQuery.get('spec') || '');
   const [minPriceUsd, setMinPriceUsd] = React.useState(() => initialQuery.get('minPriceUsd') || '');
   const [maxPriceUsd, setMaxPriceUsd] = React.useState(() => initialQuery.get('maxPriceUsd') || '');
@@ -112,16 +118,20 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     return s && ['featured', 'price-asc', 'price-desc', 'stock-desc'].includes(s) ? s : 'featured';
   });
 
-  // Always visible on first load; collapses automatically on downward scroll or manual click
+  // Always visible on first load; collapses smoothly on downward scroll or manual click
   const [desktopSidebarOpen, setDesktopSidebarOpen] = React.useState(true);
+  const [desktopSidebarClosing, setDesktopSidebarClosing] = React.useState(false);
+  const [desktopSidebarAnimatingIn, setDesktopSidebarAnimatingIn] = React.useState(false);
   const manualSidebarLockRef = React.useRef(false);
   const splitLayoutRef = React.useRef<HTMLDivElement | null>(null);
   const prevScrollYRef = React.useRef(0);
+  const desktopSidebarCloseTimerRef = React.useRef<number | null>(null);
 
   const [mobileDrawerOpen, setMobileDrawerOpen] = React.useState(false);
   const [mobileDrawerMounted, setMobileDrawerMounted] = React.useState(false);
   const [mobileDrawerClosing, setMobileDrawerClosing] = React.useState(false);
   const mobileDrawerCloseTimerRef = React.useRef<number | null>(null);
+  const mobileDrawerPanelRef = React.useRef<HTMLDivElement | null>(null);
 
   const [expandedGroups, setExpandedGroups] = React.useState<Record<FilterGroupId, boolean>>({
     category: true,
@@ -145,21 +155,31 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     setMobileDrawerOpen(true);
   }, []);
 
+  const finishCloseMobileDrawer = React.useCallback(() => {
+    if (mobileDrawerCloseTimerRef.current) {
+      window.clearTimeout(mobileDrawerCloseTimerRef.current);
+      mobileDrawerCloseTimerRef.current = null;
+    }
+    setMobileDrawerMounted(false);
+    setMobileDrawerClosing(false);
+  }, []);
+
   const closeMobileDrawer = React.useCallback(() => {
     if (!mobileDrawerMounted || mobileDrawerClosing) return;
     setMobileDrawerOpen(false);
     setMobileDrawerClosing(true);
     mobileDrawerCloseTimerRef.current = window.setTimeout(() => {
-      setMobileDrawerMounted(false);
-      setMobileDrawerClosing(false);
-      mobileDrawerCloseTimerRef.current = null;
-    }, 220);
-  }, [mobileDrawerClosing, mobileDrawerMounted]);
+      finishCloseMobileDrawer();
+    }, 380);
+  }, [finishCloseMobileDrawer, mobileDrawerClosing, mobileDrawerMounted]);
 
   React.useEffect(() => {
     return () => {
       if (mobileDrawerCloseTimerRef.current) {
         window.clearTimeout(mobileDrawerCloseTimerRef.current);
+      }
+      if (desktopSidebarCloseTimerRef.current) {
+        window.clearTimeout(desktopSidebarCloseTimerRef.current);
       }
     };
   }, []);
@@ -193,14 +213,48 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
+  const finishDesktopSidebarCollapse = React.useCallback(() => {
+    if (desktopSidebarCloseTimerRef.current) {
+      window.clearTimeout(desktopSidebarCloseTimerRef.current);
+      desktopSidebarCloseTimerRef.current = null;
+    }
+    setDesktopSidebarOpen(false);
+    setDesktopSidebarClosing(false);
+  }, []);
+
+  const beginDesktopSidebarCollapse = React.useCallback(() => {
+    if (!desktopSidebarOpen || desktopSidebarClosing) return;
+    setDesktopSidebarAnimatingIn(false);
+    setDesktopSidebarClosing(true);
+    if (desktopSidebarCloseTimerRef.current) {
+      window.clearTimeout(desktopSidebarCloseTimerRef.current);
+    }
+    desktopSidebarCloseTimerRef.current = window.setTimeout(() => {
+      finishDesktopSidebarCollapse();
+    }, 320);
+  }, [desktopSidebarClosing, desktopSidebarOpen, finishDesktopSidebarCollapse]);
+
+  const openDesktopSidebar = React.useCallback(() => {
+    if (desktopSidebarCloseTimerRef.current) {
+      window.clearTimeout(desktopSidebarCloseTimerRef.current);
+      desktopSidebarCloseTimerRef.current = null;
+    }
+    setDesktopSidebarClosing(false);
+    setDesktopSidebarOpen(true);
+    setDesktopSidebarAnimatingIn(true);
+  }, []);
+
   // Collapse desktop filter sidebar smoothly as users scroll downward into the catalog
   React.useEffect(() => {
     if (typeof window === 'undefined') return;
     prevScrollYRef.current = window.scrollY;
+    let rafId = 0;
 
-    const onScroll = () => {
+    const evaluateScroll = () => {
+      rafId = 0;
       const scrollY = window.scrollY;
       const prevScrollY = prevScrollYRef.current;
+      if (Math.abs(scrollY - prevScrollY) < 2) return;
       prevScrollYRef.current = scrollY;
 
       const splitEl = splitLayoutRef.current;
@@ -219,38 +273,39 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           stickyPinTopPx,
           isStandalonePage,
           isDesktopViewport: window.innerWidth >= 1024,
-          sidebarOpen: desktopSidebarOpen,
+          sidebarOpen: desktopSidebarOpen && !desktopSidebarClosing,
           manualLock: manualSidebarLockRef.current,
         })
       ) {
-        setDesktopSidebarOpen(false);
+        beginDesktopSidebarCollapse();
       }
+    };
+
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(evaluateScroll);
     };
 
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, [desktopSidebarOpen, isStandalonePage]);
-
-  // Lock body scroll & handle Escape on mobile filter drawer
-  React.useEffect(() => {
-    if (!mobileDrawerMounted || typeof window === 'undefined') return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        closeMobileDrawer();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('scroll', onScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [closeMobileDrawer, mobileDrawerMounted]);
+  }, [beginDesktopSidebarCollapse, desktopSidebarClosing, desktopSidebarOpen, isStandalonePage]);
+
+  useFocusTrap({
+    isOpen: mobileDrawerMounted,
+    containerRef: mobileDrawerPanelRef,
+    onClose: closeMobileDrawer,
+  });
 
   const toggleDesktopSidebar = () => {
     manualSidebarLockRef.current = true;
-    setDesktopSidebarOpen((prev) => !prev);
+    if (desktopSidebarOpen && !desktopSidebarClosing) {
+      beginDesktopSidebarCollapse();
+    } else {
+      openDesktopSidebar();
+    }
   };
 
   const toggleFilterGroup = (group: FilterGroupId) => {
@@ -266,7 +321,8 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     }
     if (selectedSubcategory) params.set('subcategory', selectedSubcategory);
     if (selectedBuildName) params.set('build', selectedBuildName);
-    if (selectedBrand) params.set('brand', selectedBrand);
+    const serializedBrands = serializeBrandFilterParam(selectedBrands);
+    if (serializedBrands) params.set('brand', serializedBrands);
     if (selectedSpec) params.set('spec', selectedSpec);
     if (minPriceUsd.trim()) params.set('minPriceUsd', minPriceUsd.trim());
     if (maxPriceUsd.trim()) params.set('maxPriceUsd', maxPriceUsd.trim());
@@ -287,7 +343,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     selectedCategory,
     selectedSubcategory,
     selectedBuildName,
-    selectedBrand,
+    selectedBrands,
     selectedSpec,
     minPriceUsd,
     maxPriceUsd,
@@ -307,7 +363,8 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     if (selectedCategory) params.set('category', selectedCategory);
     if (selectedSubcategory) params.set('subcategory', selectedSubcategory);
     if (selectedBuildName) params.set('build', selectedBuildName);
-    if (selectedBrand) params.set('brand', selectedBrand);
+    const serializedBrands = serializeBrandFilterParam(selectedBrands);
+    if (serializedBrands) params.set('brand', serializedBrands);
     if (selectedSpec) params.set('spec', selectedSpec);
     if (minPriceUsd.trim()) params.set('minPriceUsd', minPriceUsd.trim());
     if (maxPriceUsd.trim()) params.set('maxPriceUsd', maxPriceUsd.trim());
@@ -354,7 +411,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     selectedCategory,
     selectedSubcategory,
     selectedBuildName,
-    selectedBrand,
+    selectedBrands,
     selectedSpec,
     minPriceUsd,
     maxPriceUsd,
@@ -379,7 +436,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
         categoryName: activeCategoryObj?.name,
         subcategory: selectedSubcategory || undefined,
         buildName: activeBuildObj?.name || selectedBuildName || undefined,
-        brand: selectedBrand || undefined,
+        brands: selectedBrands,
         spec: selectedSpec || undefined,
         minPriceUsd,
         maxPriceUsd,
@@ -393,7 +450,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
       selectedSubcategory,
       activeBuildObj,
       selectedBuildName,
-      selectedBrand,
+      selectedBrands,
       selectedSpec,
       minPriceUsd,
       maxPriceUsd,
@@ -408,7 +465,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     (selectedCategory ? 1 : 0) +
     (selectedSubcategory ? 1 : 0) +
     (selectedBuildName ? 1 : 0) +
-    (selectedBrand ? 1 : 0) +
+    selectedBrands.length +
     (selectedSpec ? 1 : 0) +
     (minPriceUsd.trim() || maxPriceUsd.trim() ? 1 : 0) +
     (dealsOnly ? 1 : 0) +
@@ -418,7 +475,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     setSelectedCategory('');
     setSelectedSubcategory('');
     setSelectedBuildName('');
-    setSelectedBrand('');
+    setSelectedBrands([]);
     setSelectedSpec('');
     setMinPriceUsd('');
     setMaxPriceUsd('');
@@ -429,7 +486,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     setPage(1);
   };
 
-  const handleRemoveChip = (field: ActiveFilterChip['field']) => {
+  const handleRemoveChip = (field: ActiveFilterChip['field'], value?: string) => {
     switch (field) {
       case 'category':
         setSelectedCategory('');
@@ -442,7 +499,12 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
         setSelectedBuildName('');
         break;
       case 'brand':
-        setSelectedBrand('');
+        if (value) {
+          const target = value.toLowerCase();
+          setSelectedBrands((prev) => prev.filter((b) => b.toLowerCase() !== target));
+        } else {
+          setSelectedBrands([]);
+        }
         break;
       case 'spec':
         setSelectedSpec('');
@@ -480,7 +542,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
 
   const showCatalogBreadcrumbs = isStandalonePage || activeFilterCount > 0 || Boolean(debouncedSearch.trim());
   const hasFacetCrumbs = Boolean(
-    activeCategoryObj || activeBuildObj || dealsOnly || selectedSubcategory || selectedBrand
+    activeCategoryObj || activeBuildObj || dealsOnly || selectedSubcategory || selectedBrands.length > 0
   );
 
   const subnavItems = React.useMemo(
@@ -639,7 +701,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
         </div>
       </div>
 
-      {/* 2. Brand */}
+      {/* 2. Brand (Multi-Select) */}
       <div className="py-3.5">
         <button
           type="button"
@@ -648,7 +710,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           className="flex w-full items-center justify-between gap-2 py-1 text-left text-xs font-bold uppercase tracking-[0.08em] text-[var(--text-primary)]"
         >
           <span>
-            Brand{selectedBrand ? ` · ${selectedBrand}` : ''}
+            Brand{selectedBrands.length > 0 ? ` (${selectedBrands.length})` : ''}
           </span>
           <ChevronDown
             className={`h-4 w-4 shrink-0 text-[var(--text-secondary)] transition-transform duration-200 ${
@@ -664,22 +726,44 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           inert={!expandedGroups.brand}
         >
           <div className="sb-accordion-inner">
-            <div className="mt-2.5 max-h-56 space-y-1 overflow-y-auto pr-1">
+            {selectedBrands.length > 0 && (
+              <div className="mt-2 flex items-center justify-between px-1 text-[11px]">
+                <span className="font-medium text-[var(--text-secondary)]">
+                  {selectedBrands.length} selected
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedBrands([]);
+                    setPage(1);
+                  }}
+                  className="font-semibold text-[var(--brand-primary-ink)] hover:underline"
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+            <div
+              role="group"
+              aria-label="Filter by manufacturer brand"
+              className="mt-2 max-h-56 space-y-1 overflow-y-auto pr-1"
+            >
               {availableBrands.map((brand) => {
-                const active = selectedBrand.toLowerCase() === brand.toLowerCase();
+                const active = selectedBrands.some(
+                  (b) => b.toLowerCase() === brand.toLowerCase()
+                );
                 const count = brandCounts[brand];
                 return (
                   <button
                     key={brand}
                     type="button"
+                    role="checkbox"
+                    aria-checked={active}
                     onClick={() => {
-                      setSelectedBrand((prev) =>
-                        prev.toLowerCase() === brand.toLowerCase() ? '' : brand
-                      );
+                      setSelectedBrands((prev) => toggleBrandSelection(prev, brand));
                       setPage(1);
                     }}
-                    aria-pressed={active}
-                    className={`flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors ${
+                    className={`flex min-h-[36px] w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors ${
                       active
                         ? 'font-semibold'
                         : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)]'
@@ -696,15 +780,15 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                   >
                     <span className="inline-flex min-w-0 items-center gap-2">
                       <span
-                        className={`inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center border ${
+                        className={`inline-flex h-4 w-4 shrink-0 items-center justify-center border ${
                           active
                             ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-[var(--on-primary)]'
-                            : 'border-[var(--border-hairline)]'
+                            : 'border-[var(--border-hairline)] bg-[var(--bg-surface)]'
                         }`}
-                        style={{ borderRadius: '3px' }}
+                        style={{ borderRadius: '4px' }}
                         aria-hidden="true"
                       >
-                        {active && <Check className="h-2.5 w-2.5" />}
+                        {active && <Check className="h-3 w-3" />}
                       </span>
                       <span className="truncate">{brand}</span>
                     </span>
@@ -1015,7 +1099,11 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                 : []),
               ...(selectedSubcategory ? [{ label: selectedSubcategory }] : []),
               ...(activeBuildObj ? [{ label: activeBuildObj.name }] : []),
-              ...(selectedBrand ? [{ label: selectedBrand }] : []),
+              ...(selectedBrands.length === 1
+                ? [{ label: selectedBrands[0] }]
+                : selectedBrands.length > 1
+                  ? [{ label: `${selectedBrands.length} Brands` }]
+                  : []),
               ...(dealsOnly ? [{ label: 'Storefront Sales' }] : []),
             ]}
           />
@@ -1049,10 +1137,14 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                   <span>{activeCategoryObj.name}</span>
                 </>
               )}
-              {selectedBrand && (
+              {selectedBrands.length > 0 && (
                 <>
                   <span aria-hidden="true"> · </span>
-                  <span>{selectedBrand}</span>
+                  <span>
+                    {selectedBrands.length === 1
+                      ? selectedBrands[0]
+                      : `${selectedBrands.length} brands (${selectedBrands.join(', ')})`}
+                  </span>
                 </>
               )}
             </p>
@@ -1106,6 +1198,28 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
               <option value="stock-desc">Highest Stock</option>
             </select>
 
+            {/* Desktop Toolbar Filter Reopen Toggle when Collapsed (lg+) */}
+            {!desktopSidebarOpen && (
+              <button
+                type="button"
+                onClick={toggleDesktopSidebar}
+                aria-expanded={false}
+                aria-controls="catalog-desktop-sidebar"
+                className={`hidden h-11 shrink-0 items-center gap-2 border px-3.5 text-xs font-semibold transition-colors lg:inline-flex ${
+                  activeFilterCount > 0
+                    ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
+                }`}
+                style={{ borderRadius: 'var(--radius-button)' }}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>Show Filters</span>
+                {activeFilterCount > 0 && (
+                  <span className="font-mono-num">({activeFilterCount})</span>
+                )}
+              </button>
+            )}
+
             {/* Mobile & Tablet Slide-Over Drawer Toggle (< lg) */}
             <button
               type="button"
@@ -1136,23 +1250,42 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
         items={subnavItems}
         activeId={subnavActiveId}
         scrollToContentOnSelect
-        trailingClassName="lg:hidden"
+        trailingClassName={desktopSidebarOpen ? 'lg:hidden' : ''}
         trailingSlot={
-          <button
-            type="button"
-            onClick={openMobileDrawer}
-            aria-expanded={mobileDrawerOpen}
-            aria-controls="catalog-mobile-filter-drawer"
-            className={`inline-flex h-9 min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap border px-3 text-xs font-semibold transition-colors lg:hidden ${
-              mobileDrawerOpen || activeFilterCount > 0
-                ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
-                : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
-            }`}
-            style={{ borderRadius: 'var(--radius-button)' }}
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
-            <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={openMobileDrawer}
+              aria-expanded={mobileDrawerOpen}
+              aria-controls="catalog-mobile-filter-drawer"
+              className={`inline-flex h-9 min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap border px-3 text-xs font-semibold transition-colors lg:hidden ${
+                mobileDrawerOpen || activeFilterCount > 0
+                  ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
+              }`}
+              style={{ borderRadius: 'var(--radius-button)' }}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+              <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+            </button>
+            {!desktopSidebarOpen && (
+              <button
+                type="button"
+                onClick={toggleDesktopSidebar}
+                aria-expanded={false}
+                aria-controls="catalog-desktop-sidebar"
+                className={`hidden h-9 min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap border px-3 text-xs font-semibold transition-colors lg:inline-flex ${
+                  activeFilterCount > 0
+                    ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
+                }`}
+                style={{ borderRadius: 'var(--radius-button)' }}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+                <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+              </button>
+            )}
+          </>
         }
       />
 
@@ -1250,7 +1383,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           </div>
         )}
 
-        {/* Main Split: Animated Collapsible Left Filter Sidebar (Desktop lg+) + In-Place Arrow Toggle + Product Grid */}
+        {/* Main Split: Animated Collapsible Left Filter Sidebar (Desktop lg+) + Vertical Filter Rail + Product Grid */}
         <div
           ref={splitLayoutRef}
           className={`mt-6 flex flex-col gap-6 lg:flex-row lg:items-start ${
@@ -1262,14 +1395,25 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             data-open={desktopSidebarOpen ? 'true' : 'false'}
             className="sb-sidebar-shell relative hidden shrink-0 lg:sticky lg:top-[calc(var(--header-height,64px)+var(--subnav-height,44px)+1rem)] lg:block"
           >
-            <div className="sb-sidebar-clip">
+            {desktopSidebarOpen ? (
               <aside
                 id="catalog-desktop-sidebar"
                 aria-label="Catalog filters sidebar"
-                aria-hidden={!desktopSidebarOpen}
-                inert={!desktopSidebarOpen}
-                data-open={desktopSidebarOpen ? 'true' : 'false'}
-                className="sb-sidebar-panel no-scrollbar w-[252px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 lg:max-h-[calc(100vh-var(--header-height,64px)-var(--subnav-height,44px)-2rem)] lg:overflow-y-auto"
+                onAnimationEnd={(e) => {
+                  if (e.target !== e.currentTarget) return;
+                  if (desktopSidebarClosing) {
+                    finishDesktopSidebarCollapse();
+                  } else if (desktopSidebarAnimatingIn) {
+                    setDesktopSidebarAnimatingIn(false);
+                  }
+                }}
+                className={`sb-sidebar-panel no-scrollbar w-[252px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 lg:max-h-[calc(100vh-var(--header-height,64px)-var(--subnav-height,44px)-2rem)] lg:overflow-y-auto ${
+                  desktopSidebarClosing
+                    ? 'sb-sidebar-leaving'
+                    : desktopSidebarAnimatingIn
+                      ? 'sb-sidebar-entering'
+                      : ''
+                }`}
                 style={{ borderRadius: 'var(--radius-card)' }}
               >
                 <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
@@ -1290,7 +1434,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                       type="button"
                       id="catalog-desktop-sidebar-collapse"
                       onClick={toggleDesktopSidebar}
-                      aria-expanded={desktopSidebarOpen}
+                      aria-expanded={desktopSidebarOpen && !desktopSidebarClosing}
                       aria-controls="catalog-desktop-sidebar"
                       aria-label="Hide filters"
                       title="Hide filters"
@@ -1304,29 +1448,28 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
 
                 {renderFilterGroups('desktop-sidebar')}
               </aside>
-            </div>
-
-            <div
-              className="sb-sidebar-expand-slot"
-              data-open={!desktopSidebarOpen ? 'true' : 'false'}
-              aria-hidden={desktopSidebarOpen}
-            >
+            ) : (
               <button
                 type="button"
                 id="catalog-desktop-sidebar-expand"
-                tabIndex={desktopSidebarOpen ? -1 : 0}
                 onClick={toggleDesktopSidebar}
-                aria-expanded={desktopSidebarOpen}
+                aria-expanded={false}
                 aria-controls="catalog-desktop-sidebar"
                 aria-label="Show filters"
                 title="Show filters"
                 data-direction="expand"
-                className="sb-filter-arrow-btn relative h-10 w-10 shrink-0"
+                className="sb-filter-arrow-btn sb-rail-in relative flex w-11 flex-col items-center gap-2.5 px-1.5 py-3.5"
               >
-                <ChevronRight className="sb-filter-arrow-icon h-4 w-4" />
+                <SlidersHorizontal className="h-4 w-4 shrink-0" />
+                <span
+                  className="text-[10px] font-bold uppercase tracking-[0.16em]"
+                  style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
+                >
+                  Filters
+                </span>
                 {activeFilterCount > 0 && (
                   <span
-                    className="font-mono-num absolute -right-1.5 -top-1.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-bold"
+                    className="font-mono-num inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-1 text-[10px] font-bold"
                     style={{
                       backgroundColor: 'var(--brand-primary)',
                       color: 'var(--on-primary)',
@@ -1335,8 +1478,9 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                     {activeFilterCount}
                   </span>
                 )}
+                <ChevronRight className="sb-filter-arrow-icon h-4 w-4 shrink-0" />
               </button>
-            </div>
+            )}
           </div>
 
           {/* Product Column */}
@@ -1352,7 +1496,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                   <button
                     key={chip.id}
                     type="button"
-                    onClick={() => handleRemoveChip(chip.field)}
+                    onClick={() => handleRemoveChip(chip.field, chip.value)}
                     aria-label={`Remove ${chip.label} filter`}
                     className="inline-flex h-8 items-center gap-1.5 border border-[var(--brand-primary)] bg-[var(--surface-tint)] px-2.5 text-xs font-semibold text-[var(--on-surface-tint)] transition-colors hover:opacity-85"
                     style={{ borderRadius: 'var(--radius-button)' }}
@@ -1714,8 +1858,14 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             aria-hidden="true"
           />
           <div
-            className={`relative z-10 flex h-full w-full max-w-[340px] flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl ${
-              mobileDrawerClosing ? 'sb-drawer-out' : 'sb-drawer-in sb-drawer-stagger'
+            ref={mobileDrawerPanelRef}
+            onAnimationEnd={(e) => {
+              if (e.target === e.currentTarget && mobileDrawerClosing) {
+                finishCloseMobileDrawer();
+              }
+            }}
+            className={`relative z-10 flex h-full w-full max-w-[340px] flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl ${
+              mobileDrawerClosing ? 'sb-drawer-out' : 'sb-drawer-in'
             }`}
           >
             <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-4 py-3.5">
@@ -1737,7 +1887,8 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                 type="button"
                 onClick={closeMobileDrawer}
                 aria-label="Close filters drawer"
-                className="inline-flex h-10 w-10 items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                className="inline-flex h-11 w-11 items-center justify-center border border-[var(--border-hairline)] text-[var(--text-secondary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]"
+                style={{ borderRadius: 'var(--radius-button)' }}
               >
                 <X className="h-5 w-5" />
               </button>
@@ -1747,7 +1898,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
               {renderFilterGroups('mobile-drawer')}
             </div>
 
-            <div className="sticky bottom-0 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3">
+            <div className="sb-safe-bottom sticky bottom-0 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 pt-3">
               <button
                 type="button"
                 onClick={closeMobileDrawer}

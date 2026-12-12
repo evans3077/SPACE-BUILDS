@@ -75,7 +75,7 @@ export function getStorefrontWebMcpToolDefinitions(): WebMcpToolDefinition[] {
           },
           brand: {
             type: 'string',
-            description: 'Exact manufacturer or brand name filter.',
+            description: 'Manufacturer brand name or comma-separated list of brands (e.g. "Dell,Apple").',
           },
           deals: {
             type: 'boolean',

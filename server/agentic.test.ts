@@ -104,6 +104,45 @@ test('Agentic endpoints (/llms.txt, /.well-known/ard.json) and SSR head tags con
     assert.equal(normalized.products[0].imageUrl, '/assets/products/sb-sys-001.webp');
     assert.equal(normalized.products[1].imageUrl, '/assets/products/sb-sys-002.webp');
     assert.equal(normalized.products[2].imageUrl, 'https://cdn.example.com/custom-photo.png');
+
+    // 5. Multi-brand catalog filtering (?brand=A,B and ?brand=A&brand=B)
+    const allCatalogRes = await fetch(`${baseUrl}/api/catalog/products?limit=50`);
+    assert.equal(allCatalogRes.status, 200);
+    const allCatalog = (await allCatalogRes.json()) as {
+      brands: string[];
+      brandCounts: Record<string, number>;
+    };
+    assert.ok(allCatalog.brands.length >= 2, 'Catalog must contain at least 2 active brands');
+    const [b1, b2] = allCatalog.brands;
+    const expectedB1Count = allCatalog.brandCounts[b1] || 0;
+    const expectedB2Count = allCatalog.brandCounts[b2] || 0;
+
+    const commaBrandRes = await fetch(
+      `${baseUrl}/api/catalog/products?limit=100&brand=${encodeURIComponent(`${b1},${b2}`)}`
+    );
+    assert.equal(commaBrandRes.status, 200);
+    const commaBrandData = (await commaBrandRes.json()) as {
+      totalCount: number;
+      products: Array<{ brand: string }>;
+      brandCounts: Record<string, number>;
+    };
+    assert.equal(commaBrandData.totalCount, expectedB1Count + expectedB2Count);
+    assert.ok(
+      commaBrandData.products.every((p) => p.brand === b1 || p.brand === b2),
+      'All returned products must match one of the selected brands'
+    );
+    assert.equal(
+      Object.keys(commaBrandData.brandCounts).length,
+      Object.keys(allCatalog.brandCounts).length,
+      'brandCounts facet totals should remain available across all active brands'
+    );
+
+    const repeatedBrandRes = await fetch(
+      `${baseUrl}/api/catalog/products?limit=100&brand=${encodeURIComponent(b1)}&brand=${encodeURIComponent(b2)}`
+    );
+    assert.equal(repeatedBrandRes.status, 200);
+    const repeatedBrandData = (await repeatedBrandRes.json()) as { totalCount: number };
+    assert.equal(repeatedBrandData.totalCount, expectedB1Count + expectedB2Count);
   } finally {
     await new Promise<void>((resolve, reject) => {
       server.close((err) => (err ? reject(err) : resolve()));

@@ -5,7 +5,10 @@ import {
   buildActiveFilterChips,
   getCurrencyPricePresets,
   localDisplayToUsdString,
+  parseBrandFilterList,
+  serializeBrandFilterParam,
   shouldAutoCollapseSidebarOnScroll,
+  toggleBrandSelection,
   usdStringToLocalDisplay,
 } from './catalogFilters';
 
@@ -166,6 +169,32 @@ test('shouldAutoCollapseSidebarOnScroll keeps sidebar open on load and collapses
       splitTopViewport: -50,
     }),
     false
+  );
+});
+
+test('multi-brand helpers parse, toggle, serialize, and emit individual removable brand chips', () => {
+  assert.deepEqual(parseBrandFilterList('Dell, Apple , dell, '), ['Dell', 'Apple']);
+  assert.deepEqual(parseBrandFilterList(['Apple', 'Dell,Logitech']), ['Apple', 'Dell', 'Logitech']);
+  assert.deepEqual(parseBrandFilterList(null), []);
+
+  let selected = toggleBrandSelection([], 'Dell');
+  selected = toggleBrandSelection(selected, 'Apple');
+  assert.deepEqual(selected, ['Dell', 'Apple']);
+  assert.equal(serializeBrandFilterParam(selected), 'Dell,Apple');
+
+  selected = toggleBrandSelection(selected, 'dell');
+  assert.deepEqual(selected, ['Apple']);
+
+  const chips = buildActiveFilterChips({
+    brands: ['Dell', 'Apple'],
+    currency: USD,
+  });
+  assert.deepEqual(
+    chips.map((c) => ({ id: c.id, field: c.field, value: c.value, label: c.label })),
+    [
+      { id: 'brand:dell', field: 'brand', value: 'Dell', label: 'Dell' },
+      { id: 'brand:apple', field: 'brand', value: 'Apple', label: 'Apple' },
+    ]
   );
 });
 

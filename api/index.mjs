@@ -4993,7 +4993,10 @@ function createApiApp(options = {}) {
     const search = String(req.query.search || "").trim().toLowerCase();
     const swapGroup = String(req.query.swapGroup || "").trim().toLowerCase();
     const buildName = String(req.query.build || "").trim().toLowerCase();
-    const brand = String(req.query.brand || "").trim().toLowerCase();
+    const rawBrandParams = Array.isArray(req.query.brand) ? req.query.brand.map((v) => String(v)) : [String(req.query.brand || "")];
+    const selectedBrandsLower = new Set(
+      rawBrandParams.flatMap((entry) => entry.split(",")).map((b) => b.trim().toLowerCase()).filter(Boolean)
+    );
     const spec = String(req.query.spec || "").trim().toLowerCase();
     const dealsOnly = req.query.deals === "true";
     const inStockOnly = req.query.inStock === "true";
@@ -5026,8 +5029,8 @@ function createApiApp(options = {}) {
     if (buildName) {
       items = items.filter((p) => p.builds.some((b) => b.toLowerCase() === buildName));
     }
-    if (brand) {
-      items = items.filter((p) => p.brand.toLowerCase() === brand);
+    if (selectedBrandsLower.size > 0) {
+      items = items.filter((p) => selectedBrandsLower.has(p.brand.toLowerCase()));
     }
     if (spec) {
       items = items.filter(

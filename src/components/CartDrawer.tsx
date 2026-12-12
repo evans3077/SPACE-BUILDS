@@ -77,15 +77,33 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [confirmedOrder, setConfirmedOrder] = React.useState<Order | null>(null);
   const [isClosing, setIsClosing] = React.useState(false);
   const drawerRef = React.useRef<HTMLDivElement | null>(null);
+  const closeTimerRef = React.useRef<number | null>(null);
+
+  const finishAnimatedClose = React.useCallback(() => {
+    if (closeTimerRef.current) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    setConfirmedOrder(null);
+    setIsClosing(false);
+    onClose();
+  }, [onClose]);
 
   const handleAnimatedClose = React.useCallback(() => {
+    if (isClosing) return;
     setIsClosing(true);
-    window.setTimeout(() => {
-      setConfirmedOrder(null);
-      setIsClosing(false);
-      onClose();
-    }, 210);
-  }, [onClose]);
+    closeTimerRef.current = window.setTimeout(() => {
+      finishAnimatedClose();
+    }, 380);
+  }, [finishAnimatedClose, isClosing]);
+
+  React.useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+    };
+  }, []);
 
   useFocusTrap({
     isOpen,
@@ -222,8 +240,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     >
       <div
         ref={drawerRef}
+        onAnimationEnd={(e) => {
+          if (e.target === e.currentTarget && isClosing) {
+            finishAnimatedClose();
+          }
+        }}
         className={`flex h-full w-full max-w-lg flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl ${
-          isClosing ? 'sb-drawer-out' : 'sb-drawer-in sb-drawer-stagger'
+          isClosing ? 'sb-drawer-out' : 'sb-drawer-in'
         }`}
       >
         <div className="sr-only" aria-live="polite" aria-atomic="true">
