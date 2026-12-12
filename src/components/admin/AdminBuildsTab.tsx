@@ -62,6 +62,27 @@ export const AdminBuildsTab: React.FC<AdminBuildsTabProps> = ({
       </button>
     </div>
 
+    {builds.length > 1 && (
+      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        <span className="mr-1 font-semibold text-[var(--text-secondary)]">Builds:</span>
+        {builds.map((b) => (
+          <button
+            key={`inline-jump-${b.slug}`}
+            type="button"
+            onClick={() =>
+              document
+                .getElementById(`admin-build-${b.slug}`)
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }
+            className="inline-flex h-8 items-center border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary-ink)]"
+            style={{ borderRadius: 'var(--radius-button)' }}
+          >
+            {b.name}
+          </button>
+        ))}
+      </div>
+    )}
+
     {createBuildOpen && (
       <form
         onSubmit={onCreateBuild}
@@ -152,7 +173,8 @@ export const AdminBuildsTab: React.FC<AdminBuildsTabProps> = ({
         return (
           <div
             key={build.id}
-            className="space-y-4 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5"
+            id={`admin-build-${build.slug}`}
+            className="scroll-mt-44 space-y-4 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5"
             style={{ borderRadius: 'var(--radius-card)' }}
           >
             <div className="flex flex-wrap items-start justify-between gap-2">

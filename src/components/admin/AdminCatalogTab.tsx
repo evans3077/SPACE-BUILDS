@@ -61,8 +61,9 @@ export const AdminCatalogTab: React.FC<AdminCatalogTabProps> = ({
 }) => (
   <div className="mt-6 space-y-6">
     <form
+      id="admin-catalog-create"
       onSubmit={onCreateProduct}
-      className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5"
+      className="scroll-mt-44 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5"
       style={{ borderRadius: 'var(--radius-card)' }}
     >
       <div className="flex items-start justify-between gap-3">
@@ -165,8 +166,9 @@ export const AdminCatalogTab: React.FC<AdminCatalogTabProps> = ({
     </form>
 
     <form
+      id="admin-catalog-rename"
       onSubmit={onRenameCategory}
-      className="flex flex-wrap items-center gap-3 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-xs"
+      className="scroll-mt-44 flex flex-wrap items-center gap-3 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-xs"
       style={{ borderRadius: 'var(--radius-card)' }}
     >
       <span className="font-display font-bold text-[var(--text-primary)]">
@@ -204,7 +206,8 @@ export const AdminCatalogTab: React.FC<AdminCatalogTabProps> = ({
     </form>
 
     <div
-      className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5"
+      id="admin-catalog-inventory"
+      className="scroll-mt-44 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5"
       style={{ borderRadius: 'var(--radius-card)' }}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">

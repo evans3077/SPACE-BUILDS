@@ -15,10 +15,32 @@ export const AdminLegalTab: React.FC<AdminLegalTabProps> = ({
   onSaveLegalDoc,
 }) => (
   <div className="mt-6 space-y-6">
+    {Object.values(legalDrafts).length > 1 && (
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span className="font-semibold text-[var(--text-secondary)]">Documents:</span>
+        {Object.values(legalDrafts).map((doc) => (
+          <button
+            key={`inline-legal-${doc.slug}`}
+            type="button"
+            onClick={() =>
+              document
+                .getElementById(`admin-legal-${doc.slug}`)
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }
+            className="inline-flex h-8 items-center border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary-ink)]"
+            style={{ borderRadius: 'var(--radius-button)' }}
+          >
+            {doc.title}
+          </button>
+        ))}
+      </div>
+    )}
+
     {Object.values(legalDrafts).map((doc) => (
       <div
         key={doc.slug}
-        className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5"
+        id={`admin-legal-${doc.slug}`}
+        className="scroll-mt-44 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5"
         style={{ borderRadius: 'var(--radius-card)' }}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">

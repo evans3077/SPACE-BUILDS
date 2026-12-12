@@ -277,30 +277,56 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
 
   const catalogSectionRef = React.useRef<HTMLElement | null>(null);
 
+  const showCatalogBreadcrumbs = isStandalonePage || activeFilterCount > 0;
+  const hasFacetCrumbs = Boolean(
+    activeCategoryObj || activeBuildObj || dealsOnly || selectedSubcategory || selectedBrand
+  );
+
   return (
-    <section ref={catalogSectionRef} className="sb-section-rhythm scroll-mt-32 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-      {isStandalonePage && (
+    <section ref={catalogSectionRef} className="sb-section-rhythm scroll-mt-36 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      {showCatalogBreadcrumbs && (
         <Breadcrumbs
           className="mb-4"
           items={[
-            { label: 'Home', href: '/', onClick: () => onNavigate?.('/') },
-            activeCategoryObj || activeBuildObj || dealsOnly
+            {
+              label: 'Home',
+              href: '/',
+              onClick: () => {
+                if (isStandalonePage && onNavigate) {
+                  onNavigate('/');
+                } else {
+                  clearAllFilters();
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+              },
+            },
+            hasFacetCrumbs
               ? {
                   label: storeConfig.terminology.catalogTitle,
                   href: '/shop',
                   onClick: () => {
                     clearAllFilters();
-                    onNavigate?.('/shop');
+                    if (isStandalonePage && onNavigate) {
+                      onNavigate('/shop');
+                    }
                   },
                 }
               : { label: storeConfig.terminology.catalogTitle },
             ...(activeCategoryObj
-              ? [{ label: activeCategoryObj.name }]
-              : activeBuildObj
-                ? [{ label: `Used in ${activeBuildObj.name}` }]
-                : dealsOnly
-                  ? [{ label: 'Storefront Sales' }]
-                  : []),
+              ? [
+                  selectedSubcategory
+                    ? {
+                        label: activeCategoryObj.name,
+                        href: `/categories/${activeCategoryObj.slug}`,
+                        onClick: () => setSelectedSubcategory(''),
+                      }
+                    : { label: activeCategoryObj.name },
+                ]
+              : []),
+            ...(selectedSubcategory ? [{ label: selectedSubcategory }] : []),
+            ...(activeBuildObj ? [{ label: `Used in ${activeBuildObj.name}` }] : []),
+            ...(selectedBrand ? [{ label: selectedBrand }] : []),
+            ...(dealsOnly ? [{ label: 'Storefront Sales' }] : []),
           ]}
         />
       )}
@@ -435,6 +461,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
         ariaLabel="Quick Catalog Controls"
         sectionLabel="Catalog"
         inlineClassName={builds.length > 0 ? 'mt-4 space-y-3' : 'mt-2'}
+        resetKey={`${initialCategorySlug}-${initialBuildName}-${initialDealsOnly}`}
         renderContent={(mode) => {
           if (mode === 'inline' && builds.length === 0) {
             return <div className="h-1" aria-hidden="true" />;
@@ -452,6 +479,11 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                     onClick={() => {
                       setSelectedBuildName('');
                       setPage(1);
+                      if (mode === 'floating') {
+                        window.requestAnimationFrame(() =>
+                          catalogSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                        );
+                      }
                     }}
                     className={`inline-flex shrink-0 items-center whitespace-nowrap border px-3 text-xs font-semibold transition-colors ${
                       mode === 'floating' ? 'h-9' : 'h-10'
@@ -476,6 +508,11 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                             prev.toLowerCase() === b.name.toLowerCase() ? '' : b.name
                           );
                           setPage(1);
+                          if (mode === 'floating') {
+                            window.requestAnimationFrame(() =>
+                              catalogSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                            );
+                          }
                         }}
                         className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border px-3 text-xs font-semibold transition-colors ${
                           mode === 'floating' ? 'h-9' : 'h-10'
@@ -580,7 +617,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
       {filtersOpen && (
         <div
           id="catalog-filter-drawer"
-          className="sb-command-panel sb-panel-reveal mt-6 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6"
+          className="sb-command-panel sb-panel-reveal mt-6 scroll-mt-36 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6"
           style={{ borderRadius: 'var(--radius-card)' }}
         >
           <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-4">

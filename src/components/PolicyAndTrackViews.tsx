@@ -5,13 +5,27 @@ import type { CurrencyConfig, LegalDocument, Order } from '../types';
 import { apiRequest } from '../lib/api';
 import { formatMoney } from '../lib/currency';
 import { Breadcrumbs } from './Breadcrumbs';
+import { ScrollRevealSubnav } from './ScrollRevealSubnav';
+
+const FALLBACK_POLICY_NAV: Array<{ slug: string; title: string }> = [
+  { slug: 'return-policy', title: 'Return & Warranty Policy' },
+  { slug: 'privacy-policy', title: 'Privacy Policy' },
+  { slug: 'terms', title: 'Terms & Conditions' },
+];
 
 interface PolicyViewProps {
   slug: string;
+  legalDocs?: Array<Pick<LegalDocument, 'slug' | 'title' | 'isFinalized'>>;
+  onNavigate?: (path: string) => void;
   onBackHome: () => void;
 }
 
-export const PolicyView: React.FC<PolicyViewProps> = ({ slug, onBackHome }) => {
+export const PolicyView: React.FC<PolicyViewProps> = ({
+  slug,
+  legalDocs = [],
+  onNavigate,
+  onBackHome,
+}) => {
   const [policy, setPolicy] = React.useState<LegalDocument | null>(null);
   const [error, setError] = React.useState('');
 
@@ -30,16 +44,90 @@ export const PolicyView: React.FC<PolicyViewProps> = ({ slug, onBackHome }) => {
     };
   }, [slug]);
 
+  const policyNavItems = React.useMemo(() => {
+    if (legalDocs.length > 0) {
+      return legalDocs.map((d) => ({ slug: d.slug, title: d.title }));
+    }
+    return FALLBACK_POLICY_NAV;
+  }, [legalDocs]);
+
+  const defaultPolicySlug = policyNavItems[0]?.slug || 'return-policy';
+  const openPolicy = (targetSlug: string) => {
+    if (onNavigate) {
+      onNavigate(`/policies/${targetSlug}`);
+    } else {
+      window.location.assign(`/policies/${targetSlug}`);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:px-8">
       <Breadcrumbs
-        className="mb-5"
+        className="mb-4"
         items={[
           { label: 'Home', href: '/', onClick: onBackHome },
-          { label: 'Store Policies' },
+          slug !== defaultPolicySlug && onNavigate
+            ? {
+                label: 'Store Policies',
+                href: `/policies/${defaultPolicySlug}`,
+                onClick: () => openPolicy(defaultPolicySlug),
+              }
+            : { label: 'Store Policies' },
           { label: policy?.title || slug },
         ]}
       />
+
+      {policyNavItems.length > 1 && (
+        <ScrollRevealSubnav
+          ariaLabel="Store Legal Policies Navigation"
+          sectionLabel="Policies"
+          inlineClassName="mb-5"
+          resetKey={slug}
+          renderContent={(mode, { scrollToInline }) => (
+            <div
+              className={`flex gap-2 overflow-x-auto ${mode === 'inline' ? 'flex-wrap' : 'py-0.5'}`}
+              role="tablist"
+              aria-label={mode === 'inline' ? 'Store legal documents' : 'Quick switch legal document'}
+            >
+              {policyNavItems.map((item) => {
+                const active = item.slug === slug;
+                return (
+                  <button
+                    key={`${mode}-${item.slug}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => {
+                      openPolicy(item.slug);
+                      if (mode === 'floating') {
+                        window.requestAnimationFrame(() => scrollToInline(16));
+                      }
+                    }}
+                    className={`inline-flex shrink-0 items-center whitespace-nowrap border px-3.5 text-xs font-semibold transition-colors ${
+                      mode === 'floating' ? 'min-h-[38px]' : 'h-10'
+                    } ${
+                      active
+                        ? 'border-transparent'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
+                    }`}
+                    style={
+                      active
+                        ? {
+                            backgroundColor: 'var(--brand-primary)',
+                            color: 'var(--on-primary)',
+                            borderRadius: 'var(--radius-button)',
+                          }
+                        : { borderRadius: 'var(--radius-button)' }
+                    }
+                  >
+                    {item.title}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        />
+      )}
 
       {error && (
         <div className="border border-red-500/30 bg-red-500/10 p-4 text-sm text-[var(--status-danger-ink)]" style={{ borderRadius: 'var(--radius-card)' }}>
@@ -122,6 +210,7 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
   const [actionLoading, setActionLoading] = React.useState(false);
   const [error, setError] = React.useState('');
   const [actionNotice, setActionNotice] = React.useState('');
+  const orderInputRef = React.useRef<HTMLInputElement | null>(null);
 
   const handleLookup = async (e?: React.FormEvent, overrideOrderNum?: string) => {
     if (e) e.preventDefault();
@@ -201,6 +290,16 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
     }
   };
 
+  const handleResetTrackSearch = () => {
+    setOrder(null);
+    setError('');
+    setActionNotice('');
+    if (typeof window !== 'undefined' && window.location.search) {
+      onNavigate?.('/track');
+    }
+    window.setTimeout(() => orderInputRef.current?.focus(), 0);
+  };
+
   const orderCurrency =
     currencies.find((c) => c.code === order?.currencyCode) ||
     currencies[0] || { code: 'USD', symbol: '$', label: 'US Dollar', exchangeRateFromUsd: 1, regionHints: [], isActive: true };
@@ -224,17 +323,62 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
   return (
     <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:px-8">
       <Breadcrumbs
-        className="mb-5"
+        className="mb-4"
         items={[
           { label: 'Home', href: '/', onClick: () => onNavigate?.('/') },
           order
-            ? { label: 'Track Order', href: '/track', onClick: () => onNavigate?.('/track') }
+            ? { label: 'Track Order', href: '/track', onClick: handleResetTrackSearch }
             : { label: 'Track Order' },
           ...(order ? [{ label: order.orderNumber }] : []),
         ]}
       />
+
+      {order && (
+        <ScrollRevealSubnav
+          ariaLabel="Quick Order Tracking Sections"
+          sectionLabel={`Order ${order.orderNumber}`}
+          inlineClassName="mb-4"
+          resetKey={order.orderNumber}
+          renderContent={(mode) => {
+            if (mode === 'inline') {
+              return <div className="h-0.5" aria-hidden="true" />;
+            }
+            return (
+              <div className="flex items-center justify-between gap-2 overflow-x-auto py-0.5">
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {[
+                    { id: 'track-lookup', label: 'Order Lookup' },
+                    { id: 'track-summary', label: 'Status Summary' },
+                    { id: 'track-timeline', label: `Timeline (${order.trackingEvents.length})` },
+                    { id: 'track-items', label: `Items (${order.itemsSummary.length})` },
+                  ].map((sec) => (
+                    <button
+                      key={sec.id}
+                      type="button"
+                      onClick={() =>
+                        document
+                          .getElementById(sec.id)
+                          ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                      }
+                      className="inline-flex h-9 shrink-0 items-center border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
+                      style={{ borderRadius: 'var(--radius-button)' }}
+                    >
+                      {sec.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="font-mono-num hidden shrink-0 text-xs font-semibold text-[var(--brand-primary-ink)] sm:inline">
+                  {order.status} · {formatMoney(order.grandTotalDisplay, orderCurrency)}
+                </span>
+              </div>
+            );
+          }}
+        />
+      )}
+
       <div
-        className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 sm:p-8"
+        id="track-lookup"
+        className="scroll-mt-36 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 sm:p-8"
         style={{ borderRadius: 'var(--radius-card)' }}
       >
         <div className="flex items-center gap-2 text-xs font-semibold text-[var(--brand-primary-ink)]">
@@ -265,6 +409,7 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
               Order Number
             </label>
             <input
+              ref={orderInputRef}
               id="track-order-num"
               type="text"
               value={orderNumber}
@@ -316,7 +461,7 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
         )}
 
         {order && (
-          <div className="mt-8 border-t border-[var(--border-hairline)] pt-6">
+          <div id="track-summary" className="mt-8 scroll-mt-36 border-t border-[var(--border-hairline)] pt-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold text-[var(--text-secondary)]">
@@ -378,7 +523,7 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
             )}
 
             {/* Timeline */}
-            <ol className="mt-6 space-y-4">
+            <ol id="track-timeline" className="mt-6 scroll-mt-36 space-y-4">
               {order.trackingEvents.map((ev, index) => (
                 <li
                   key={`${ev.statusLabel}-${index}`}
@@ -401,7 +546,7 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
             </ol>
 
             {/* Items */}
-            <div className="mt-6">
+            <div id="track-items" className="mt-6 scroll-mt-36">
               <h3 className="text-xs font-semibold text-[var(--text-primary)]">
                 Items in Order
               </h3>

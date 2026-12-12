@@ -253,7 +253,17 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
           className="mb-4"
           items={[
             { label: 'Home', href: '/', onClick: () => onNavigate?.('/') },
-            { label: 'Member Portal' },
+            mode !== 'login'
+              ? {
+                  label: 'Member Portal',
+                  href: '/auth/login',
+                  onClick: () => {
+                    setMode('login');
+                    setAuthError('');
+                    setAuthNotice('');
+                  },
+                }
+              : { label: 'Member Portal' },
             {
               label:
                 mode === 'login'
@@ -599,7 +609,8 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
         ariaLabel="Quick Member Portal Tabs"
         sectionLabel="Account"
         inlineClassName="mt-6"
-        renderContent={(mode) => (
+        resetKey={activeTab}
+        renderContent={(mode, { scrollToInline }) => (
           <div className={`flex gap-2 overflow-x-auto ${mode === 'inline' ? 'flex-wrap' : 'py-0.5'}`}>
             {portalTabs.map((tab) => {
               const Icon = tab.icon;
@@ -608,7 +619,12 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                 <button
                   key={`${mode}-${tab.id}`}
                   type="button"
-                  onClick={() => setActiveTab(tab.id)}
+                  onClick={() => {
+                    setActiveTab(tab.id);
+                    if (mode === 'floating') {
+                      window.requestAnimationFrame(() => scrollToInline(16));
+                    }
+                  }}
                   className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border px-4 text-xs font-semibold ${
                     mode === 'floating' ? 'min-h-[38px]' : 'h-10'
                   } ${

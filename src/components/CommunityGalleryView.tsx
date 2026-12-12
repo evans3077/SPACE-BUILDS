@@ -222,65 +222,94 @@ export const CommunityGalleryView: React.FC<CommunityGalleryViewProps> = ({
         ariaLabel="Quick Community Setup Filter"
         sectionLabel="Community"
         inlineClassName="mt-6"
-        renderContent={(mode) => (
-          <div
-            className={`flex items-center gap-2 overflow-x-auto ${mode === 'inline' ? 'pb-2' : 'py-0.5'}`}
-            role="tablist"
-            aria-label={mode === 'inline' ? 'Filter community builds by setup type' : 'Quick filter community builds'}
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={selectedPersona === ''}
-              onClick={() => setSelectedPersona('')}
-              className={`inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap border px-3.5 text-xs font-semibold transition-colors ${
-                selectedPersona === ''
-                  ? 'border-transparent'
-                  : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-              style={
-                selectedPersona === ''
-                  ? {
-                      backgroundColor: 'var(--brand-primary)',
-                      color: 'var(--on-primary)',
-                      borderRadius: 'var(--radius-button)',
-                    }
-                  : { borderRadius: 'var(--radius-button)' }
-              }
+        resetKey={selectedPersona}
+        renderContent={(mode, { scrollToInline }) => (
+          <div className="flex items-center justify-between gap-2">
+            <div
+              className={`flex min-w-0 flex-1 items-center gap-2 overflow-x-auto ${mode === 'inline' ? 'pb-2' : 'py-0.5'}`}
+              role="tablist"
+              aria-label={mode === 'inline' ? 'Filter community builds by setup type' : 'Quick filter community builds'}
             >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>All Setups</span>
-            </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={selectedPersona === ''}
+                onClick={() => {
+                  setSelectedPersona('');
+                  if (mode === 'floating') {
+                    window.requestAnimationFrame(() => scrollToInline(16));
+                  }
+                }}
+                className={`inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap border px-3.5 text-xs font-semibold transition-colors ${
+                  selectedPersona === ''
+                    ? 'border-transparent'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+                style={
+                  selectedPersona === ''
+                    ? {
+                        backgroundColor: 'var(--brand-primary)',
+                        color: 'var(--on-primary)',
+                        borderRadius: 'var(--radius-button)',
+                      }
+                    : { borderRadius: 'var(--radius-button)' }
+                }
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>All Setups</span>
+              </button>
 
-            {allBuilds.map((b) => {
-              const isSelected = selectedPersona === b.slug;
-              const bPersona = getPersonaProfile(b.slug, b.name);
-              const bSurface = getPersonaSurfaceStyle(b.slug, b.name);
-              return (
-                <button
-                  key={`${mode}-${b.id}`}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  onClick={() => setSelectedPersona((prev) => (prev === b.slug ? '' : b.slug))}
-                  className={`inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap border px-3.5 text-xs font-semibold transition-colors ${
-                    isSelected
-                      ? 'text-[var(--text-primary)]'
-                      : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
-                  style={{
-                    borderRadius: 'var(--radius-button)',
-                    borderColor: isSelected ? bSurface.accentColor : undefined,
-                    backgroundColor: isSelected ? bSurface.tintBg : undefined,
-                  }}
-                >
-                  <span style={{ color: bSurface.inkColor }}>
-                    {renderPersonaIcon(bPersona.iconKey, 'h-3.5 w-3.5')}
-                  </span>
-                  <span>{b.name}</span>
-                </button>
-              );
-            })}
+              {allBuilds.map((b) => {
+                const isSelected = selectedPersona === b.slug;
+                const bPersona = getPersonaProfile(b.slug, b.name);
+                const bSurface = getPersonaSurfaceStyle(b.slug, b.name);
+                return (
+                  <button
+                    key={`${mode}-${b.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => {
+                      setSelectedPersona((prev) => (prev === b.slug ? '' : b.slug));
+                      if (mode === 'floating') {
+                        window.requestAnimationFrame(() => scrollToInline(16));
+                      }
+                    }}
+                    className={`inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap border px-3.5 text-xs font-semibold transition-colors ${
+                      isSelected
+                        ? 'text-[var(--text-primary)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                    style={{
+                      borderRadius: 'var(--radius-button)',
+                      borderColor: isSelected ? bSurface.accentColor : undefined,
+                      backgroundColor: isSelected ? bSurface.tintBg : undefined,
+                    }}
+                  >
+                    <span style={{ color: bSurface.inkColor }}>
+                      {renderPersonaIcon(bPersona.iconKey, 'h-3.5 w-3.5')}
+                    </span>
+                    <span>{b.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {mode === 'floating' && (
+              <button
+                type="button"
+                onClick={() => onLaunchBuildSlug(selectedPersona || allBuilds[0]?.slug || 'ai-workforce')}
+                className="hidden h-9 shrink-0 items-center gap-1.5 whitespace-nowrap px-3 text-xs font-semibold sm:inline-flex"
+                style={{
+                  backgroundColor: 'var(--brand-primary)',
+                  color: 'var(--on-primary)',
+                  borderRadius: 'var(--radius-button)',
+                }}
+              >
+                <span>Build Your Own</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         )}
       />

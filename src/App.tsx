@@ -447,7 +447,12 @@ export const App: React.FC = () => {
             onToggleCompare={handleToggleCompare}
           />
         ) : policyMatch ? (
-          <PolicyView slug={policyMatch[1]} onBackHome={() => navigate('/')} />
+          <PolicyView
+            slug={policyMatch[1]}
+            legalDocs={bootstrap.legalDocs}
+            onNavigate={navigate}
+            onBackHome={() => navigate('/')}
+          />
         ) : currentPath === '/community' ? (
           <CommunityGalleryView
             allBuilds={allBuilds}
@@ -561,6 +566,7 @@ export const App: React.FC = () => {
               layoutVariant={activeLayoutVariant}
               comparedSkus={comparedProducts.map((p) => p.sku)}
               onToggleCompare={handleToggleCompare}
+              onNavigate={navigate}
               onOpenProduct={(slug) => navigate(`/products/${slug}`)}
               onAddStandaloneItem={handleAddStandaloneItem}
               onLaunchBuildSlug={(buildSlug) => {

@@ -295,6 +295,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         onPasscodeChange={setPasscode}
         onSetupTokenChange={setSetupToken}
         onSubmit={handleAuthSubmit}
+        onNavigate={onNavigate}
         onEnterDemo={() => {
           if (onNavigateAdminMode) {
             onNavigateAdminMode(true);
@@ -930,7 +931,78 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         ariaLabel="Quick Admin Section Navigation"
         sectionLabel="Admin"
         inlineClassName="mt-5"
-        renderContent={(mode) => (
+        resetKey={`${isDemoMode ? 'demo' : 'auth'}-${activeTab}`}
+        floatingSecondaryContent={
+          activeTab === 'builds' ? (
+            <div className="flex items-center gap-1.5 overflow-x-auto text-[11px]">
+              <span className="shrink-0 font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                Jump to Build:
+              </span>
+              {data.builds.map((b) => (
+                <button
+                  key={`jump-${b.slug}`}
+                  type="button"
+                  onClick={() =>
+                    document
+                      .getElementById(`admin-build-${b.slug}`)
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }
+                  className="inline-flex h-7 shrink-0 items-center whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2.5 font-medium text-[var(--text-primary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary-ink)]"
+                  style={{ borderRadius: 'var(--radius-button)' }}
+                >
+                  {b.name}
+                </button>
+              ))}
+            </div>
+          ) : activeTab === 'catalog' ? (
+            <div className="flex items-center gap-1.5 overflow-x-auto text-[11px]">
+              <span className="shrink-0 font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                Catalog Sections:
+              </span>
+              {[
+                { id: 'admin-catalog-create', label: 'Add New SKU' },
+                { id: 'admin-catalog-rename', label: 'Rename Category' },
+                { id: 'admin-catalog-inventory', label: `Inventory (${filteredProducts.length})` },
+              ].map((sec) => (
+                <button
+                  key={sec.id}
+                  type="button"
+                  onClick={() =>
+                    document
+                      .getElementById(sec.id)
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }
+                  className="inline-flex h-7 shrink-0 items-center whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2.5 font-medium text-[var(--text-primary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary-ink)]"
+                  style={{ borderRadius: 'var(--radius-button)' }}
+                >
+                  {sec.label}
+                </button>
+              ))}
+            </div>
+          ) : activeTab === 'legal' ? (
+            <div className="flex items-center gap-1.5 overflow-x-auto text-[11px]">
+              <span className="shrink-0 font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                Documents:
+              </span>
+              {Object.values(legalDrafts).map((doc) => (
+                <button
+                  key={`jump-legal-${doc.slug}`}
+                  type="button"
+                  onClick={() =>
+                    document
+                      .getElementById(`admin-legal-${doc.slug}`)
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }
+                  className="inline-flex h-7 shrink-0 items-center whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2.5 font-medium text-[var(--text-primary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary-ink)]"
+                  style={{ borderRadius: 'var(--radius-button)' }}
+                >
+                  {doc.title}
+                </button>
+              ))}
+            </div>
+          ) : undefined
+        }
+        renderContent={(mode, { scrollToInline }) => (
           <div
             className={`flex gap-2 overflow-x-auto ${
               mode === 'inline'
@@ -949,7 +1021,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  onClick={() => setActiveTab(tab.id)}
+                  onClick={() => {
+                    setActiveTab(tab.id);
+                    if (mode === 'floating') {
+                      window.requestAnimationFrame(() => scrollToInline(16));
+                    }
+                  }}
                   className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border px-3 text-xs font-semibold ${
                     mode === 'floating' ? 'min-h-[38px]' : 'min-h-[44px] px-3.5'
                   } ${

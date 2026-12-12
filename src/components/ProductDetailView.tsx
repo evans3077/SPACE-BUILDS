@@ -82,6 +82,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   const [updatingSavedBuildSlug, setUpdatingSavedBuildSlug] = React.useState<string | null>(null);
   const [openFaqIdx, setOpenFaqIdx] = React.useState<number | null>(0);
   const [error, setError] = React.useState('');
+  const buildsSectionRef = React.useRef<HTMLElement | null>(null);
   const specsSectionRef = React.useRef<HTMLElement | null>(null);
   const addonsSectionRef = React.useRef<HTMLElement | null>(null);
   const faqsSectionRef = React.useRef<HTMLElement | null>(null);
@@ -230,6 +231,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
         ariaLabel="Quick Product Section Menu"
         sectionLabel="Product"
         inlineClassName="mb-5"
+        resetKey={slug}
         renderContent={(mode) => {
           const jumpBar = (
             <div className="flex items-center justify-between gap-2 overflow-x-auto py-0.5">
@@ -242,6 +244,16 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 >
                   Overview
                 </button>
+                {buildMatches.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => buildsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                    className="inline-flex h-9 shrink-0 items-center border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
+                    style={{ borderRadius: 'var(--radius-button)' }}
+                  >
+                    Builds ({buildMatches.length})
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => specsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
@@ -350,9 +362,12 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
         }`}
       >
         <div
-          className={`lg:sticky lg:top-24 lg:self-start ${
+          className={`transition-[top] duration-200 lg:sticky lg:self-start ${
             layoutVariant === 'editorial-gallery' ? 'lg:col-span-7' : 'lg:col-span-6'
           }`}
+          style={{
+            top: 'calc(var(--sb-header-height, 64px) + var(--sb-floating-subnav-height, 0px) + 1rem)',
+          }}
         >
           <HardwareVisual
             swapGroup={product.swapGroup}
@@ -580,7 +595,9 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
       {/* Featured in Custom Builds — Catalog <-> Builds Bidirectional Bridge (Phase 2.3) */}
       {buildMatches.length > 0 && (
         <section
-          className="mt-14 border-t border-[var(--border-hairline)] pt-10"
+          id="featured-builds"
+          ref={buildsSectionRef}
+          className="mt-14 scroll-mt-36 border-t border-[var(--border-hairline)] pt-10"
           aria-labelledby="featured-builds-heading"
         >
           <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
@@ -782,7 +799,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
       <section
         id="technical-specifications"
         ref={specsSectionRef}
-        className="mt-16 scroll-mt-32 border-t border-[var(--border-hairline)] pt-12"
+        className="mt-16 scroll-mt-36 border-t border-[var(--border-hairline)] pt-12"
         aria-labelledby="tech-specs-heading"
       >
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
@@ -931,7 +948,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
       </section>
 
       {/* Essential Companions / Related Add-Ons Strip */}
-      <section ref={addonsSectionRef} className="mt-16 scroll-mt-32 border-t border-[var(--border-hairline)] pt-12" aria-labelledby="related-addons-heading">
+      <section ref={addonsSectionRef} className="mt-16 scroll-mt-36 border-t border-[var(--border-hairline)] pt-12" aria-labelledby="related-addons-heading">
         <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-primary-ink)]">
@@ -1020,7 +1037,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
       {/* AEO FAQ Section */}
       {product.aeoFaqs.length > 0 && (
-        <section ref={faqsSectionRef} className="mt-14 scroll-mt-32 border-t border-[var(--border-hairline)] pt-10">
+        <section ref={faqsSectionRef} className="mt-14 scroll-mt-36 border-t border-[var(--border-hairline)] pt-10">
           <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
             Product Questions &amp; Compatibility
           </h2>

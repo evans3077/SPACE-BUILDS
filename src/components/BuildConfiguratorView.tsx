@@ -822,6 +822,43 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
           ariaLabel="Quick Build Switcher"
           sectionLabel="Builds"
           inlineClassName="mt-4"
+          resetKey={slug}
+          floatingSecondaryContent={
+            <div className="flex items-center justify-between gap-2 overflow-x-auto text-[11px]">
+              <div className="flex items-center gap-1.5">
+                <span className="shrink-0 font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                  Sections:
+                </span>
+                {[
+                  { id: 'configurator-overview', label: 'Overview' },
+                  { id: 'configurator-topology', label: 'Topology' },
+                  { id: 'configurator-slots', label: `Hardware Slots (${build.slots.length})` },
+                  { id: 'configurator-extras', label: 'Extra Gear' },
+                  { id: 'configurator-faq', label: 'Guide & FAQs' },
+                ].map((sec) => (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    onClick={() =>
+                      document
+                        .getElementById(sec.id)
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                    }
+                    className="inline-flex h-7 shrink-0 items-center whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2.5 font-medium text-[var(--text-primary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary-ink)]"
+                    style={{ borderRadius: 'var(--radius-button)' }}
+                  >
+                    {sec.label}
+                  </button>
+                ))}
+              </div>
+              {buildQuote && (
+                <span className="font-mono-num hidden shrink-0 font-semibold text-[var(--status-success-ink)] md:inline">
+                  {buildQuote.tierCompletionPercent ?? buildQuote.completionPercent}% Complete ·{' '}
+                  {buildQuote.appliedTierPercent}% Off
+                </span>
+              )}
+            </div>
+          }
           renderContent={(mode) => (
             <div className={`flex items-center gap-2 overflow-x-auto ${mode === 'inline' ? 'pb-1' : 'py-0.5'}`} aria-label="Switch persona setup">
               {allBuilds.map((b) => {
@@ -893,7 +930,8 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
         <div className="space-y-6 lg:col-span-8">
           {/* Phase 1.2 + 3.3 Configurator Narrative Layer: Designed For + Outcomes + Buyer Proof */}
           <section
-            className="sb-command-panel border border-[var(--border-hairline)] border-t-2 bg-[var(--bg-surface)] p-5"
+            id="configurator-overview"
+            className="sb-command-panel scroll-mt-44 border border-[var(--border-hairline)] border-t-2 bg-[var(--bg-surface)] p-5"
             style={{
               borderRadius: 'var(--radius-card)',
               borderTopColor: surface.accentColor,
@@ -961,7 +999,8 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
 
           {/* Compact 5-Zone Setup Topology Visualizer (Zero Clutter When Stacking Multiples) */}
           <section
-            className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5"
+            id="configurator-topology"
+            className="scroll-mt-44 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5"
             style={{ borderRadius: 'var(--radius-card)' }}
             aria-label="Dynamic Setup Topology"
           >
@@ -1073,7 +1112,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
           </section>
 
           {/* Category-Grouped Slots List */}
-          <section className="space-y-3" aria-label="Build Slots">
+          <section id="configurator-slots" className="scroll-mt-44 space-y-3" aria-label="Build Slots">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
                 Customize Build Components
@@ -1280,7 +1319,8 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
 
             {/* Clean Collapsible Extra Additions Panel (Zero Clutter) */}
             <div
-              className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4"
+              id="configurator-extras"
+              className="scroll-mt-44 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4"
               style={{ borderRadius: 'var(--radius-card)' }}
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1393,7 +1433,8 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
 
           {/* GEO Summary & Interactive AEO FAQs */}
           <section
-            className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5"
+            id="configurator-faq"
+            className="scroll-mt-44 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5"
             style={{ borderRadius: 'var(--radius-card)' }}
           >
             <p className="text-xs font-semibold text-[var(--brand-primary-ink)]">
@@ -1434,8 +1475,12 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
         {/* Right 4 Columns: Sticky Tiered Discount Progress & Bundle Total */}
         <aside className="lg:col-span-4">
           <div
-            className="sticky top-20 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-sm lg:max-h-[calc(100vh-5.5rem)] lg:overflow-y-auto"
-            style={{ borderRadius: 'var(--radius-card)' }}
+            className="sticky border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-sm transition-[top] duration-200 lg:overflow-y-auto"
+            style={{
+              borderRadius: 'var(--radius-card)',
+              top: 'calc(var(--sb-header-height, 64px) + var(--sb-floating-subnav-height, 0px) + 1rem)',
+              maxHeight: 'calc(100vh - var(--sb-header-height, 64px) - var(--sb-floating-subnav-height, 0px) - 2rem)',
+            }}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand-primary-ink)]">

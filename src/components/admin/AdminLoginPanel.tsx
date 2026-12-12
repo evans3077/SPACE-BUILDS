@@ -1,6 +1,7 @@
 import React from 'react';
 import { Eye, Lock, Shield } from 'lucide-react';
 import { storeConfig } from '../../config/store.config';
+import { Breadcrumbs } from '../Breadcrumbs';
 import type { AdminAuthStatus } from './types';
 
 interface AdminLoginPanelProps {
@@ -13,6 +14,7 @@ interface AdminLoginPanelProps {
   onSetupTokenChange: (value: string) => void;
   onSubmit: (e: React.FormEvent) => void;
   onEnterDemo: () => void;
+  onNavigate?: (path: string) => void;
 }
 
 export const AdminLoginPanel: React.FC<AdminLoginPanelProps> = ({
@@ -25,11 +27,26 @@ export const AdminLoginPanel: React.FC<AdminLoginPanelProps> = ({
   onSetupTokenChange,
   onSubmit,
   onEnterDemo,
+  onNavigate,
 }) => {
   const showDemoButton = Boolean(storeConfig.features.enableAdminDemo && (authStatus?.demoAvailable ?? true));
 
+  const authBreadcrumbLabel = authStatus?.claimLocked
+    ? 'Setup Locked'
+    : authStatus?.needsClaim
+      ? 'Claim Owner Access'
+      : 'Sign In';
+
   return (
     <div className="mx-auto max-w-md px-4 py-12 sm:px-6">
+      <Breadcrumbs
+        className="mb-4"
+        items={[
+          { label: 'Home', href: '/', onClick: () => onNavigate?.('/') },
+          { label: 'Admin Console' },
+          { label: authBreadcrumbLabel },
+        ]}
+      />
       <div
         className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 sm:p-8"
         style={{ borderRadius: 'var(--radius-card)' }}
