@@ -23,6 +23,8 @@ interface StickySubnavProps {
   leadingSlot?: React.ReactNode;
   /** Optional compact trailing action/status (e.g. Filters button or Add button). */
   trailingSlot?: React.ReactNode;
+  /** Optional responsive/utility className applied to trailingSlot container. */
+  trailingClassName?: string;
   /** Optional desktop-only section tag on the far left. */
   sectionLabel?: string;
   /** Container width matching host view ('max-w-7xl' | 'max-w-6xl' | 'max-w-4xl'). */
@@ -64,6 +66,7 @@ export const StickySubnav: React.FC<StickySubnavProps> = ({
   activeId,
   leadingSlot,
   trailingSlot,
+  trailingClassName = '',
   sectionLabel,
   maxWidthClass = 'max-w-7xl',
   listRole = 'tablist',
@@ -273,7 +276,7 @@ export const StickySubnav: React.FC<StickySubnavProps> = ({
         </div>
 
         {trailingSlot && (
-          <div className="flex shrink-0 items-center gap-1.5 border-l border-[var(--border-hairline)] pl-2">
+          <div className={`flex shrink-0 items-center gap-1.5 border-l border-[var(--border-hairline)] pl-2 ${trailingClassName}`}>
             {trailingSlot}
           </div>
         )}

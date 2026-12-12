@@ -45,7 +45,6 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
   const topBarRef = React.useRef<HTMLDivElement | null>(null);
   const headerRef = React.useRef<HTMLElement | null>(null);
   const hoverCloseTimer = React.useRef<number | null>(null);
-  const lastHoverOpenAtRef = React.useRef<number>(0);
 
   React.useEffect(() => {
     if (typeof window === 'undefined' || !topBarRef.current) return;
@@ -113,7 +112,6 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
       window.clearTimeout(hoverCloseTimer.current);
       hoverCloseTimer.current = null;
     }
-    lastHoverOpenAtRef.current = Date.now();
     setShopDropdownOpen(true);
   };
 
@@ -124,14 +122,6 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
     hoverCloseTimer.current = window.setTimeout(() => {
       setShopDropdownOpen(false);
     }, 150);
-  };
-
-  const handleShopTriggerClick = () => {
-    if (Date.now() - lastHoverOpenAtRef.current < 450) {
-      setShopDropdownOpen(true);
-      return;
-    }
-    setShopDropdownOpen((prev) => !prev);
   };
 
   const isShopActive =
@@ -211,24 +201,27 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
                 <div
                   key={link.path}
                   ref={shopDropdownRef}
-                  className="relative"
+                  className="relative flex items-center gap-0.5"
                   onMouseEnter={openShopDropdown}
                   onMouseLeave={scheduleCloseShopDropdown}
                 >
-                  <button
-                    type="button"
-                    onClick={handleShopTriggerClick}
-                    aria-expanded={shopDropdownOpen}
-                    aria-haspopup="menu"
-                    className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap py-1 transition-colors duration-150 ${
+                  <a
+                    href="/shop"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      handleNav('/shop');
+                    }}
+                    className={`inline-flex shrink-0 items-center whitespace-nowrap transition-colors duration-150 ${
                       layoutVariant === 'performance-lab'
-                        ? 'text-xs font-bold uppercase tracking-[0.08em]'
+                        ? 'py-1 text-xs font-bold uppercase tracking-[0.08em]'
                         : layoutVariant === 'creator-workspace'
                           ? `px-3 py-1.5 text-sm font-medium ${isShopActive ? 'bg-[var(--surface-tint)] text-[var(--on-surface-tint)]' : ''}`
-                          : 'text-sm font-medium'
+                          : 'py-1 text-sm font-medium'
                     } ${
                       isShopActive
-                        ? 'font-semibold text-[var(--text-primary)]'
+                        ? layoutVariant === 'creator-workspace'
+                          ? 'font-semibold'
+                          : 'font-semibold text-[var(--text-primary)] underline decoration-[var(--brand-primary)] decoration-2 underline-offset-8'
                         : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                     style={
@@ -243,6 +236,19 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
                       </span>
                     )}
                     <span>Shop</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setShopDropdownOpen((prev) => !prev)}
+                    aria-expanded={shopDropdownOpen}
+                    aria-haspopup="menu"
+                    aria-label="Toggle Shop categories menu"
+                    className={`inline-flex h-6 w-5 items-center justify-center transition-colors duration-150 ${
+                      isShopActive
+                        ? 'text-[var(--text-primary)]'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
                     <ChevronDown
                       className={`h-3.5 w-3.5 transition-transform duration-150 ${
                         shopDropdownOpen ? 'rotate-180' : ''
@@ -418,24 +424,38 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
               if (link.path === '/shop') {
                 return (
                   <div key={link.path} className="flex flex-col">
-                    <button
-                      type="button"
-                      onClick={() => setMobileShopOpen((prev) => !prev)}
-                      aria-expanded={mobileShopOpen}
-                      className={`flex min-h-[44px] items-center justify-between px-3 text-sm font-medium ${
+                    <div
+                      className={`flex items-center justify-between gap-1 ${
                         isShopActive
                           ? 'bg-[var(--bg-surface-muted)] text-[var(--brand-primary-ink)]'
                           : 'text-[var(--text-primary)]'
                       }`}
                       style={{ borderRadius: 'var(--radius-button)' }}
                     >
-                      <span>Shop</span>
-                      <ChevronDown
-                        className={`h-4 w-4 transition-transform duration-150 ${
-                          mobileShopOpen ? 'rotate-180' : ''
-                        }`}
-                      />
-                    </button>
+                      <a
+                        href="/shop"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          handleNav('/shop');
+                        }}
+                        className="flex min-h-[44px] flex-1 items-center px-3 text-sm font-medium"
+                      >
+                        Shop
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => setMobileShopOpen((prev) => !prev)}
+                        aria-expanded={mobileShopOpen}
+                        aria-label="Toggle Shop categories"
+                        className="inline-flex h-11 w-11 shrink-0 items-center justify-center"
+                      >
+                        <ChevronDown
+                          className={`h-4 w-4 transition-transform duration-150 ${
+                            mobileShopOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                    </div>
 
                     {mobileShopOpen && (
                       <div className="ml-3 mt-1 flex flex-col gap-0.5 border-l border-[var(--border-hairline)] pl-3">

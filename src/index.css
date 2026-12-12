@@ -974,6 +974,171 @@ html[data-theme="mobile-express"] .sb-faq-list button[aria-expanded] {
   animation: sb-qty-pop 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* ============================================================================
+   Theme-Differentiated Filter Arrow Toggle & Setup Pills
+   ============================================================================ */
+.sb-filter-arrow-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-hairline);
+  background-color: var(--bg-surface-muted);
+  color: var(--text-primary);
+  border-radius: var(--radius-button);
+  transition:
+    transform var(--motion-fast, 150ms) var(--motion-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    background-color var(--motion-fast, 150ms) ease,
+    border-color var(--motion-fast, 150ms) ease,
+    color var(--motion-fast, 150ms) ease,
+    box-shadow var(--motion-fast, 150ms) ease;
+}
+
+.sb-filter-arrow-btn .sb-filter-arrow-icon {
+  transition: transform var(--motion-fast, 160ms) var(--motion-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.sb-filter-arrow-btn[data-direction="collapse"]:hover .sb-filter-arrow-icon {
+  transform: translate3d(-2px, 0, 0);
+}
+
+.sb-filter-arrow-btn[data-direction="expand"]:hover .sb-filter-arrow-icon {
+  transform: translate3d(2px, 0, 0);
+}
+
+.sb-filter-arrow-btn:hover {
+  border-color: var(--brand-primary);
+  background-color: var(--surface-tint);
+  color: var(--on-surface-tint);
+}
+
+.sb-filter-arrow-btn:active {
+  transform: scale(0.95);
+}
+
+/* Theme 1: Orbital Command */
+html[data-theme="orbital-command"] .sb-filter-arrow-btn:hover,
+html:not([data-theme]) .sb-filter-arrow-btn:hover {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--brand-primary) 45%, transparent);
+}
+
+/* Theme 2: Studio Minimalist — sunlit whisper-thin hairline pill with unhurried glide */
+html[data-theme="studio-minimalist"] .sb-filter-arrow-btn {
+  background-color: var(--bg-surface);
+  border-color: var(--border-hairline);
+  border-radius: 9999px;
+  transition-duration: 280ms;
+  transition-timing-function: cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+
+html[data-theme="studio-minimalist"] .sb-filter-arrow-btn .sb-filter-arrow-icon {
+  transition-duration: 280ms;
+}
+
+html[data-theme="studio-minimalist"] .sb-filter-arrow-btn:hover {
+  background-color: var(--bg-surface-muted);
+  color: var(--text-primary);
+  border-color: color-mix(in srgb, var(--text-primary) 35%, transparent);
+}
+
+/* Theme 3: Esports & Rig Lab — sharp high-voltage edge & snappy kinetic nudge */
+html[data-theme="esports-rig-lab"] .sb-filter-arrow-btn {
+  border-radius: 2px;
+  border-left: 2px solid var(--brand-primary);
+  background-color: var(--bg-surface-muted);
+  transition-duration: 110ms;
+}
+
+html[data-theme="esports-rig-lab"] .sb-filter-arrow-btn:hover {
+  transform: translate3d(0, -1px, 0);
+  box-shadow: 0 4px 14px -4px color-mix(in srgb, var(--brand-primary) 45%, transparent);
+}
+
+html[data-theme="esports-rig-lab"] .sb-filter-arrow-btn[data-direction="collapse"]:hover .sb-filter-arrow-icon {
+  transform: translate3d(-3px, 0, 0) scale(1.08);
+}
+
+html[data-theme="esports-rig-lab"] .sb-filter-arrow-btn[data-direction="expand"]:hover .sb-filter-arrow-icon {
+  transform: translate3d(3px, 0, 0) scale(1.08);
+}
+
+/* Theme 4: Modular Grid / Blueprint — CAD drafting bracket with crisp mechanical snap */
+html[data-theme="modular-blueprint"] .sb-filter-arrow-btn {
+  border-radius: 2px;
+  border-style: dashed;
+  border-color: var(--brand-primary);
+  background-color: var(--bg-surface);
+  transition-duration: 90ms;
+  transition-timing-function: linear;
+}
+
+html[data-theme="modular-blueprint"] .sb-filter-arrow-btn:hover {
+  border-style: solid;
+  background-color: var(--surface-tint);
+  box-shadow: inset 0 0 0 1px var(--brand-primary);
+}
+
+/* Theme 5: Warm Creator & Workspace — rounded tactile pill with soft spring lift */
+html[data-theme="warm-creator"] .sb-filter-arrow-btn {
+  border-radius: 9999px;
+  background-color: var(--bg-surface);
+  box-shadow: var(--card-shadow);
+  transition-duration: 240ms;
+  transition-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+html[data-theme="warm-creator"] .sb-filter-arrow-btn:hover {
+  transform: translate3d(0, -1px, 0) scale(1.04);
+  box-shadow: var(--card-shadow-hover);
+}
+
+/* Theme 6: Compact Mobile-First Express — high-contrast fast pill */
+html[data-theme="mobile-express"] .sb-filter-arrow-btn {
+  border-radius: 8px;
+  background-color: color-mix(in srgb, var(--brand-primary) 10%, var(--bg-surface));
+  color: var(--brand-primary-ink);
+  border-color: color-mix(in srgb, var(--brand-primary) 35%, var(--border-hairline));
+  transition-duration: 130ms;
+}
+
+.sb-setup-pill {
+  border-radius: var(--radius-button);
+  transition:
+    transform var(--motion-fast, 150ms) var(--motion-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    background-color var(--motion-fast, 150ms) ease,
+    border-color var(--motion-fast, 150ms) ease,
+    color var(--motion-fast, 150ms) ease,
+    box-shadow var(--motion-fast, 150ms) ease;
+}
+
+.sb-setup-pill:hover {
+  transform: translate3d(0, -1px, 0);
+}
+
+.sb-setup-pill:active {
+  transform: scale(0.97);
+}
+
+html[data-theme="studio-minimalist"] .sb-setup-pill {
+  border-radius: 9999px;
+}
+
+html[data-theme="esports-rig-lab"] .sb-setup-pill {
+  border-radius: 2px;
+}
+
+html[data-theme="modular-blueprint"] .sb-setup-pill {
+  border-radius: 2px;
+  border-style: dashed;
+}
+
+html[data-theme="modular-blueprint"] .sb-setup-pill[aria-pressed="true"] {
+  border-style: solid;
+}
+
+html[data-theme="warm-creator"] .sb-setup-pill {
+  border-radius: 9999px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -996,6 +1161,9 @@ html[data-theme="mobile-express"] .sb-faq-list button[aria-expanded] {
   .sb-panel-reveal,
   .sb-qty-pop,
   .sb-accordion-grid,
+  .sb-filter-arrow-btn,
+  .sb-filter-arrow-btn .sb-filter-arrow-icon,
+  .sb-setup-pill,
   * {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;

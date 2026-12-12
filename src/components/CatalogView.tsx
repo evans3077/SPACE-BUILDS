@@ -988,35 +988,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
               <option value="stock-desc">Highest Stock</option>
             </select>
 
-            {/* Desktop Collapsible Sidebar Toggle */}
-            <button
-              type="button"
-              onClick={toggleDesktopSidebar}
-              aria-expanded={desktopSidebarOpen}
-              aria-controls="catalog-desktop-sidebar"
-              className={`hidden h-11 shrink-0 items-center gap-2 border px-3.5 text-xs font-semibold transition-colors lg:inline-flex ${
-                desktopSidebarOpen || activeFilterCount > 0
-                  ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
-                  : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
-              }`}
-              style={{ borderRadius: 'var(--radius-button)' }}
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span>{desktopSidebarOpen ? 'Hide Filters' : 'Show Filters'}</span>
-              {activeFilterCount > 0 && (
-                <span
-                  className="font-mono-num inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[11px] font-bold"
-                  style={{
-                    backgroundColor: 'var(--brand-primary)',
-                    color: 'var(--on-primary)',
-                  }}
-                >
-                  {activeFilterCount}
-                </span>
-              )}
-            </button>
-
-            {/* Mobile & Tablet Slide-Over Drawer Toggle */}
+            {/* Mobile & Tablet Slide-Over Drawer Toggle (< lg) */}
             <button
               type="button"
               onClick={() => setMobileDrawerOpen(true)}
@@ -1046,51 +1018,32 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
         items={subnavItems}
         activeId={subnavActiveId}
         scrollToContentOnSelect
+        trailingClassName="lg:hidden"
         trailingSlot={
-          <>
-            <button
-              type="button"
-              onClick={toggleDesktopSidebar}
-              aria-expanded={desktopSidebarOpen}
-              aria-controls="catalog-desktop-sidebar"
-              className={`hidden h-9 min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap border px-3 text-xs font-semibold transition-colors lg:inline-flex ${
-                desktopSidebarOpen || activeFilterCount > 0
-                  ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
-                  : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
-              }`}
-              style={{ borderRadius: 'var(--radius-button)' }}
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
-              <span>
-                {desktopSidebarOpen ? 'Hide Filters' : 'Show Filters'}
-                {activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMobileDrawerOpen(true)}
-              aria-expanded={mobileDrawerOpen}
-              aria-controls="catalog-mobile-filter-drawer"
-              className={`inline-flex h-9 min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap border px-3 text-xs font-semibold transition-colors lg:hidden ${
-                mobileDrawerOpen || activeFilterCount > 0
-                  ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
-                  : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
-              }`}
-              style={{ borderRadius: 'var(--radius-button)' }}
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
-              <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
-            </button>
-          </>
+          <button
+            type="button"
+            onClick={() => setMobileDrawerOpen(true)}
+            aria-expanded={mobileDrawerOpen}
+            aria-controls="catalog-mobile-filter-drawer"
+            className={`inline-flex h-9 min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap border px-3 text-xs font-semibold transition-colors lg:hidden ${
+              mobileDrawerOpen || activeFilterCount > 0
+                ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
+                : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
+            }`}
+            style={{ borderRadius: 'var(--radius-button)' }}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+            <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+          </button>
         }
       />
 
       <div className="mx-auto max-w-7xl px-4 pb-12 pt-5 sm:px-6 lg:px-8">
-        {/* Wrapped Compact Setup Filter Pills (All 8 Setups Immediately Visible, Zero Scrollbar) */}
+        {/* Setup Filter Pills: Wrapped on Mobile/Tablet, Single-Line on Laptops & Desktops */}
         {builds.length > 0 && (
           <div className="space-y-3">
             <div
-              className="flex flex-wrap items-center gap-2"
+              className="flex flex-wrap items-center gap-2 lg:flex-nowrap lg:justify-between lg:gap-1 xl:gap-2"
               role="group"
               aria-label="Filter hardware by setup persona"
             >
@@ -1101,12 +1054,11 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                   setPage(1);
                 }}
                 aria-pressed={selectedBuildName === ''}
-                className={`inline-flex items-center border px-3 py-1.5 text-xs font-semibold transition-colors sm:text-sm ${
+                className={`sb-setup-pill inline-flex shrink-0 items-center whitespace-nowrap border px-3 py-1.5 text-xs font-semibold lg:px-1.5 lg:py-1.5 lg:text-[11px] xl:px-2.5 xl:text-xs 2xl:px-3 ${
                   selectedBuildName === ''
                     ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
                     : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]'
                 }`}
-                style={{ borderRadius: 'var(--radius-button)' }}
               >
                 All Setups
               </button>
@@ -1124,13 +1076,12 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                       setPage(1);
                     }}
                     aria-pressed={active}
-                    className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-xs font-semibold transition-colors sm:text-sm ${
+                    className={`sb-setup-pill inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border px-3 py-1.5 text-xs font-semibold lg:gap-1 lg:px-1.5 lg:py-1.5 lg:text-[11px] xl:gap-1.5 xl:px-2.5 xl:text-xs 2xl:px-3 ${
                       active
                         ? 'text-[var(--text-primary)] shadow-xs'
                         : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]'
                     }`}
                     style={{
-                      borderRadius: 'var(--radius-button)',
                       borderColor: active ? persona.accentColor : undefined,
                       backgroundColor: active
                         ? `color-mix(in srgb, ${persona.accentColor} 14%, var(--bg-surface))`
@@ -1138,7 +1089,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                     }}
                   >
                     <span
-                      className="h-2 w-2 shrink-0 rounded-full"
+                      className="h-2 w-2 shrink-0 rounded-full lg:h-1.5 lg:w-1.5 xl:h-2 xl:w-2"
                       style={{ backgroundColor: persona.accentColor }}
                       aria-hidden="true"
                     />
@@ -1181,9 +1132,13 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           </div>
         )}
 
-        {/* Main Split: Collapsible Left Filter Sidebar (Desktop lg+) + Responsive Product Grid */}
-        <div className="mt-6 flex flex-col gap-6 lg:flex-row lg:items-start">
-          {desktopSidebarOpen && (
+        {/* Main Split: Collapsible Left Filter Sidebar (Desktop lg+) + In-Place Arrow Toggle + Product Grid */}
+        <div
+          className={`mt-6 flex flex-col gap-6 lg:flex-row lg:items-start ${
+            desktopSidebarOpen ? 'lg:gap-6' : 'lg:gap-4'
+          }`}
+        >
+          {desktopSidebarOpen ? (
             <aside
               id="catalog-desktop-sidebar"
               aria-label="Catalog filters sidebar"
@@ -1194,19 +1149,61 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                 <span className="font-display text-sm font-bold text-[var(--text-primary)]">
                   Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
                 </span>
-                {activeFilterCount > 0 && (
+                <div className="flex items-center gap-2">
+                  {activeFilterCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={clearAllFilters}
+                      className="text-xs font-semibold text-[var(--brand-primary-ink)] hover:underline"
+                    >
+                      Reset all
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={clearAllFilters}
-                    className="text-xs font-semibold text-[var(--brand-primary-ink)] hover:underline"
+                    id="catalog-desktop-sidebar-collapse"
+                    onClick={toggleDesktopSidebar}
+                    aria-expanded={true}
+                    aria-controls="catalog-desktop-sidebar"
+                    aria-label="Hide filters"
+                    title="Hide filters"
+                    data-direction="collapse"
+                    className="sb-filter-arrow-btn h-8 w-8 shrink-0"
                   >
-                    Reset all
+                    <ChevronLeft className="sb-filter-arrow-icon h-4 w-4" />
                   </button>
-                )}
+                </div>
               </div>
 
               {renderFilterGroups('desktop-sidebar')}
             </aside>
+          ) : (
+            <div className="hidden shrink-0 lg:sticky lg:top-[calc(var(--header-height,64px)+var(--subnav-height,44px)+1rem)] lg:flex lg:flex-col lg:items-center">
+              <button
+                type="button"
+                id="catalog-desktop-sidebar-expand"
+                onClick={toggleDesktopSidebar}
+                aria-expanded={false}
+                aria-controls="catalog-desktop-sidebar"
+                aria-label="Show filters"
+                title="Show filters"
+                data-direction="expand"
+                className="sb-filter-arrow-btn relative h-10 w-10 shrink-0"
+              >
+                <ChevronRight className="sb-filter-arrow-icon h-4 w-4" />
+                {activeFilterCount > 0 && (
+                  <span
+                    className="font-mono-num absolute -right-1.5 -top-1.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-bold"
+                    style={{
+                      backgroundColor: 'var(--brand-primary)',
+                      color: 'var(--on-primary)',
+                    }}
+                  >
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
+            </div>
           )}
 
           {/* Product Column */}
