@@ -836,46 +836,52 @@ html[data-theme="mobile-express"] .sb-faq-list button[aria-expanded] {
 }
 
 @keyframes sb-drawer-slide-in-right {
-  from {
-    opacity: 0.4;
-    transform: translate3d(100%, 0, 0);
+  0% {
+    opacity: 0;
+    transform: translate3d(100%, 0, 0) scale(0.985);
   }
-  to {
+  65% {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 @keyframes sb-drawer-slide-out-right {
   from {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
   to {
-    opacity: 0.4;
-    transform: translate3d(100%, 0, 0);
+    opacity: 0;
+    transform: translate3d(100%, 0, 0) scale(0.985);
   }
 }
 
 @keyframes sb-sheet-slide-in-up {
-  from {
-    opacity: 0.5;
-    transform: translate3d(0, 100%, 0);
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 100%, 0) scale(0.985);
   }
-  to {
+  65% {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 @keyframes sb-sheet-slide-out-down {
   from {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
   to {
-    opacity: 0.4;
-    transform: translate3d(0, 100%, 0);
+    opacity: 0;
+    transform: translate3d(0, 100%, 0) scale(0.985);
   }
 }
 
@@ -900,7 +906,18 @@ html[data-theme="mobile-express"] .sb-faq-list button[aria-expanded] {
 @keyframes sb-panel-reveal {
   from {
     opacity: 0;
-    transform: translate3d(0, -6px, 0);
+    transform: translate3d(0, -8px, 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes sb-drawer-item-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(12px, 0, 0);
   }
   to {
     opacity: 1;
@@ -920,6 +937,43 @@ html[data-theme="mobile-express"] .sb-faq-list button[aria-expanded] {
   }
 }
 
+:root {
+  --drawer-in-duration: 300ms;
+  --drawer-out-duration: 210ms;
+  --drawer-in-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --drawer-out-ease: cubic-bezier(0.4, 0, 1, 1);
+}
+
+html[data-theme="studio-minimalist"] {
+  --drawer-in-duration: 340ms;
+  --drawer-out-duration: 240ms;
+  --drawer-in-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-theme="esports-rig-lab"] {
+  --drawer-in-duration: 210ms;
+  --drawer-out-duration: 160ms;
+  --drawer-in-ease: cubic-bezier(0.2, 0.92, 0.3, 1.04);
+}
+
+html[data-theme="modular-blueprint"] {
+  --drawer-in-duration: 190ms;
+  --drawer-out-duration: 150ms;
+  --drawer-in-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+html[data-theme="warm-creator"] {
+  --drawer-in-duration: 330ms;
+  --drawer-out-duration: 230ms;
+  --drawer-in-ease: cubic-bezier(0.22, 1.12, 0.36, 1);
+}
+
+html[data-theme="mobile-express"] {
+  --drawer-in-duration: 220ms;
+  --drawer-out-duration: 170ms;
+  --drawer-in-ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 .sb-slide-in-right {
   animation: sb-slide-in-right 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
@@ -933,40 +987,128 @@ html[data-theme="mobile-express"] .sb-faq-list button[aria-expanded] {
 }
 
 .sb-drawer-in {
-  animation: sb-drawer-slide-in-right 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: sb-drawer-slide-in-right var(--drawer-in-duration) var(--drawer-in-ease) both;
+  will-change: transform, opacity;
 }
 
 .sb-drawer-out {
-  animation: sb-drawer-slide-out-right 200ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: sb-drawer-slide-out-right var(--drawer-out-duration) var(--drawer-out-ease) both;
+  will-change: transform, opacity;
 }
 
 .sb-sheet-in {
-  animation: sb-sheet-slide-in-up 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: sb-sheet-slide-in-up var(--drawer-in-duration) var(--drawer-in-ease) both;
+  will-change: transform, opacity;
 }
 
 .sb-sheet-out {
-  animation: sb-sheet-slide-out-down 200ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: sb-sheet-slide-out-down var(--drawer-out-duration) var(--drawer-out-ease) both;
+  will-change: transform, opacity;
 }
 
 @media (min-width: 640px) {
   .sb-sheet-in {
-    animation: sb-drawer-slide-in-right 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: sb-drawer-slide-in-right var(--drawer-in-duration) var(--drawer-in-ease) both;
   }
   .sb-sheet-out {
-    animation: sb-drawer-slide-out-right 200ms cubic-bezier(0.4, 0, 1, 1) both;
+    animation: sb-drawer-slide-out-right var(--drawer-out-duration) var(--drawer-out-ease) both;
   }
 }
 
 .sb-backdrop-in {
-  animation: sb-backdrop-fade-in 200ms ease-out both;
+  animation: sb-backdrop-fade-in var(--drawer-in-duration) ease-out both;
 }
 
 .sb-backdrop-out {
-  animation: sb-backdrop-fade-out 180ms ease-in both;
+  animation: sb-backdrop-fade-out var(--drawer-out-duration) ease-in both;
 }
 
 .sb-panel-reveal {
-  animation: sb-panel-reveal 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: sb-panel-reveal 220ms var(--drawer-in-ease) both;
+}
+
+.sb-drawer-stagger > * {
+  animation: sb-drawer-item-rise var(--drawer-in-duration) var(--drawer-in-ease) both;
+}
+
+.sb-drawer-stagger > *:nth-child(2) {
+  animation-delay: 35ms;
+}
+
+.sb-drawer-stagger > *:nth-child(3) {
+  animation-delay: 70ms;
+}
+
+/* Smooth Collapsible Desktop Filter Sidebar Drawer */
+.sb-sidebar-shell {
+  width: 252px;
+  transition: width var(--drawer-in-duration) var(--drawer-in-ease);
+}
+
+.sb-sidebar-shell[data-open="false"] {
+  width: 44px;
+  transition: width var(--drawer-out-duration) var(--drawer-in-ease);
+}
+
+.sb-sidebar-clip {
+  overflow: hidden;
+  width: 100%;
+  max-height: 1100px;
+  transition: max-height var(--drawer-in-duration) var(--drawer-in-ease);
+}
+
+.sb-sidebar-shell[data-open="false"] .sb-sidebar-clip {
+  max-height: 44px;
+  transition: max-height var(--drawer-out-duration) var(--drawer-in-ease);
+}
+
+.sb-sidebar-panel {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transform-origin: left top;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    transform var(--drawer-in-duration) var(--drawer-in-ease),
+    opacity 220ms ease,
+    visibility 0s linear 0s;
+}
+
+.sb-sidebar-panel[data-open="false"] {
+  opacity: 0;
+  transform: translate3d(-22px, 0, 0) scale(0.975);
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    transform var(--drawer-out-duration) var(--drawer-out-ease),
+    opacity 160ms ease,
+    visibility 0s linear var(--drawer-out-duration);
+}
+
+.sb-sidebar-expand-slot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  opacity: 0;
+  transform: translate3d(-10px, 0, 0) scale(0.88);
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    transform 150ms ease,
+    opacity 120ms ease,
+    visibility 0s linear 150ms;
+}
+
+.sb-sidebar-expand-slot[data-open="true"] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    transform var(--drawer-in-duration) var(--drawer-in-ease) 75ms,
+    opacity 200ms ease 75ms,
+    visibility 0s linear 0s;
 }
 
 .sb-qty-pop {
@@ -1159,6 +1301,11 @@ html[data-theme="warm-creator"] .sb-setup-pill {
   .sb-backdrop-in,
   .sb-backdrop-out,
   .sb-panel-reveal,
+  .sb-drawer-stagger > *,
+  .sb-sidebar-shell,
+  .sb-sidebar-clip,
+  .sb-sidebar-panel,
+  .sb-sidebar-expand-slot,
   .sb-qty-pop,
   .sb-accordion-grid,
   .sb-filter-arrow-btn,

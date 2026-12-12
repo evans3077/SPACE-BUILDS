@@ -181,3 +181,39 @@ export function writeDesktopSidebarPreference(open: boolean): void {
     // ignore storage errors in restricted contexts
   }
 }
+
+export interface SidebarScrollCollapseInput {
+  scrollY: number;
+  prevScrollY: number;
+  splitTopViewport: number;
+  stickyPinTopPx: number;
+  isStandalonePage: boolean;
+  isDesktopViewport: boolean;
+  sidebarOpen: boolean;
+  manualLock: boolean;
+}
+
+/**
+ * Collapses the desktop catalog filter sidebar automatically once the user scrolls
+ * downward into the product grid, while leaving it visible on first load (and upon
+ * arriving at the catalog section on the home page). Manual user clicks lock out
+ * surprise auto-collapses during that page visit.
+ */
+export function shouldAutoCollapseSidebarOnScroll(input: SidebarScrollCollapseInput): boolean {
+  if (!input.isDesktopViewport || !input.sidebarOpen || input.manualLock) {
+    return false;
+  }
+
+  // Only trigger when actively scrolling downward
+  if (input.scrollY <= input.prevScrollY) {
+    return false;
+  }
+
+  if (input.isStandalonePage) {
+    return input.scrollY >= 200 && input.splitTopViewport <= input.stickyPinTopPx + 24;
+  }
+
+  // Home page: wait until user scrolls past catalog header and 120px beyond sticky pin
+  return input.splitTopViewport <= input.stickyPinTopPx - 120;
+}
+

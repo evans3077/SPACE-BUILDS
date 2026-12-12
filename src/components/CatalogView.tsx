@@ -21,9 +21,8 @@ import {
   buildActiveFilterChips,
   getCurrencyPricePresets,
   localDisplayToUsdString,
-  readDesktopSidebarPreference,
+  shouldAutoCollapseSidebarOnScroll,
   usdStringToLocalDisplay,
-  writeDesktopSidebarPreference,
   type ActiveFilterChip,
 } from '../lib/catalogFilters';
 import { formatMoney, getDisplayProductPrices } from '../lib/currency';
@@ -113,10 +112,17 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     return s && ['featured', 'price-asc', 'price-desc', 'stock-desc'].includes(s) ? s : 'featured';
   });
 
-  const [desktopSidebarOpen, setDesktopSidebarOpen] = React.useState(() =>
-    readDesktopSidebarPreference()
-  );
+  // Always visible on first load; collapses automatically on downward scroll or manual click
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = React.useState(true);
+  const manualSidebarLockRef = React.useRef(false);
+  const splitLayoutRef = React.useRef<HTMLDivElement | null>(null);
+  const prevScrollYRef = React.useRef(0);
+
   const [mobileDrawerOpen, setMobileDrawerOpen] = React.useState(false);
+  const [mobileDrawerMounted, setMobileDrawerMounted] = React.useState(false);
+  const [mobileDrawerClosing, setMobileDrawerClosing] = React.useState(false);
+  const mobileDrawerCloseTimerRef = React.useRef<number | null>(null);
+
   const [expandedGroups, setExpandedGroups] = React.useState<Record<FilterGroupId, boolean>>({
     category: true,
     brand: true,
@@ -128,6 +134,35 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   const [loading, setLoading] = React.useState(true);
   const [catalogError, setCatalogError] = React.useState('');
   const [retryTick, setRetryTick] = React.useState(0);
+
+  const openMobileDrawer = React.useCallback(() => {
+    if (mobileDrawerCloseTimerRef.current) {
+      window.clearTimeout(mobileDrawerCloseTimerRef.current);
+      mobileDrawerCloseTimerRef.current = null;
+    }
+    setMobileDrawerClosing(false);
+    setMobileDrawerMounted(true);
+    setMobileDrawerOpen(true);
+  }, []);
+
+  const closeMobileDrawer = React.useCallback(() => {
+    if (!mobileDrawerMounted || mobileDrawerClosing) return;
+    setMobileDrawerOpen(false);
+    setMobileDrawerClosing(true);
+    mobileDrawerCloseTimerRef.current = window.setTimeout(() => {
+      setMobileDrawerMounted(false);
+      setMobileDrawerClosing(false);
+      mobileDrawerCloseTimerRef.current = null;
+    }, 220);
+  }, [mobileDrawerClosing, mobileDrawerMounted]);
+
+  React.useEffect(() => {
+    return () => {
+      if (mobileDrawerCloseTimerRef.current) {
+        window.clearTimeout(mobileDrawerCloseTimerRef.current);
+      }
+    };
+  }, []);
 
   React.useEffect(() => {
     setSelectedCategory(initialCategorySlug);
@@ -158,14 +193,52 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
+  // Collapse desktop filter sidebar smoothly as users scroll downward into the catalog
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    prevScrollYRef.current = window.scrollY;
+
+    const onScroll = () => {
+      const scrollY = window.scrollY;
+      const prevScrollY = prevScrollYRef.current;
+      prevScrollYRef.current = scrollY;
+
+      const splitEl = splitLayoutRef.current;
+      if (!splitEl) return;
+
+      const styles = window.getComputedStyle(document.documentElement);
+      const headerH = Number.parseFloat(styles.getPropertyValue('--header-height')) || 64;
+      const subnavH = Number.parseFloat(styles.getPropertyValue('--subnav-height')) || 44;
+      const stickyPinTopPx = headerH + subnavH + 16;
+
+      if (
+        shouldAutoCollapseSidebarOnScroll({
+          scrollY,
+          prevScrollY,
+          splitTopViewport: splitEl.getBoundingClientRect().top,
+          stickyPinTopPx,
+          isStandalonePage,
+          isDesktopViewport: window.innerWidth >= 1024,
+          sidebarOpen: desktopSidebarOpen,
+          manualLock: manualSidebarLockRef.current,
+        })
+      ) {
+        setDesktopSidebarOpen(false);
+      }
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [desktopSidebarOpen, isStandalonePage]);
+
   // Lock body scroll & handle Escape on mobile filter drawer
   React.useEffect(() => {
-    if (!mobileDrawerOpen || typeof window === 'undefined') return;
+    if (!mobileDrawerMounted || typeof window === 'undefined') return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setMobileDrawerOpen(false);
+        closeMobileDrawer();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -173,14 +246,11 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [mobileDrawerOpen]);
+  }, [closeMobileDrawer, mobileDrawerMounted]);
 
   const toggleDesktopSidebar = () => {
-    setDesktopSidebarOpen((prev) => {
-      const next = !prev;
-      writeDesktopSidebarPreference(next);
-      return next;
-    });
+    manualSidebarLockRef.current = true;
+    setDesktopSidebarOpen((prev) => !prev);
   };
 
   const toggleFilterGroup = (group: FilterGroupId) => {
@@ -471,44 +541,144 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           />
         </button>
 
-        {expandedGroups.category && (
-          <div className="mt-2.5 space-y-1">
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedCategory('');
-                setSelectedSubcategory('');
-                setPage(1);
-              }}
-              className={`flex w-full items-center justify-between px-2.5 py-1.5 text-left text-xs font-medium transition-colors ${
-                selectedCategory === ''
-                  ? 'font-semibold'
-                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)]'
-              }`}
-              style={
-                selectedCategory === ''
-                  ? {
-                      backgroundColor: 'var(--surface-tint)',
-                      color: 'var(--on-surface-tint)',
-                      borderRadius: 'var(--radius-button)',
-                    }
-                  : { borderRadius: 'var(--radius-button)' }
-              }
-            >
-              <span>All Categories</span>
-            </button>
+        <div
+          className="sb-accordion-grid"
+          data-open={expandedGroups.category ? 'true' : 'false'}
+          aria-hidden={!expandedGroups.category}
+          inert={!expandedGroups.category}
+        >
+          <div className="sb-accordion-inner">
+            <div className="mt-2.5 space-y-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCategory('');
+                  setSelectedSubcategory('');
+                  setPage(1);
+                }}
+                className={`flex w-full items-center justify-between px-2.5 py-1.5 text-left text-xs font-medium transition-colors ${
+                  selectedCategory === ''
+                    ? 'font-semibold'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)]'
+                }`}
+                style={
+                  selectedCategory === ''
+                    ? {
+                        backgroundColor: 'var(--surface-tint)',
+                        color: 'var(--on-surface-tint)',
+                        borderRadius: 'var(--radius-button)',
+                      }
+                    : { borderRadius: 'var(--radius-button)' }
+                }
+              >
+                <span>All Categories</span>
+              </button>
 
-            {categories.map((cat) => {
-              const active = selectedCategory === cat.slug;
-              return (
-                <div key={cat.slug}>
+              {categories.map((cat) => {
+                const active = selectedCategory === cat.slug;
+                return (
+                  <div key={cat.slug}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCategory((prev) => (prev === cat.slug ? '' : cat.slug));
+                        setSelectedSubcategory('');
+                        setPage(1);
+                      }}
+                      className={`flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors ${
+                        active
+                          ? 'font-semibold'
+                          : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)]'
+                      }`}
+                      style={
+                        active
+                          ? {
+                              backgroundColor: 'var(--surface-tint)',
+                              color: 'var(--on-surface-tint)',
+                              borderRadius: 'var(--radius-button)',
+                            }
+                          : { borderRadius: 'var(--radius-button)' }
+                      }
+                    >
+                      <span className="truncate">{cat.name}</span>
+                      <span className="font-mono-num shrink-0 text-[11px] opacity-80">
+                        {cat.productCount}
+                      </span>
+                    </button>
+
+                    {active && cat.subcategories.length > 0 && (
+                      <div className="ml-2.5 mt-1 space-y-0.5 border-l border-[var(--border-hairline)] pl-2.5">
+                        {cat.subcategories.map((sub) => {
+                          const subActive = selectedSubcategory === sub;
+                          return (
+                            <button
+                              key={sub}
+                              type="button"
+                              onClick={() => {
+                                setSelectedSubcategory((prev) => (prev === sub ? '' : sub));
+                                setPage(1);
+                              }}
+                              className={`block w-full px-2 py-1 text-left text-[11px] transition-colors ${
+                                subActive
+                                  ? 'font-semibold text-[var(--brand-primary-ink)]'
+                                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                              }`}
+                              style={{ borderRadius: 'var(--radius-button)' }}
+                            >
+                              {sub}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 2. Brand */}
+      <div className="py-3.5">
+        <button
+          type="button"
+          onClick={() => toggleFilterGroup('brand')}
+          aria-expanded={expandedGroups.brand}
+          className="flex w-full items-center justify-between gap-2 py-1 text-left text-xs font-bold uppercase tracking-[0.08em] text-[var(--text-primary)]"
+        >
+          <span>
+            Brand{selectedBrand ? ` · ${selectedBrand}` : ''}
+          </span>
+          <ChevronDown
+            className={`h-4 w-4 shrink-0 text-[var(--text-secondary)] transition-transform duration-200 ${
+              expandedGroups.brand ? 'rotate-180' : ''
+            }`}
+          />
+        </button>
+
+        <div
+          className="sb-accordion-grid"
+          data-open={expandedGroups.brand ? 'true' : 'false'}
+          aria-hidden={!expandedGroups.brand}
+          inert={!expandedGroups.brand}
+        >
+          <div className="sb-accordion-inner">
+            <div className="mt-2.5 max-h-56 space-y-1 overflow-y-auto pr-1">
+              {availableBrands.map((brand) => {
+                const active = selectedBrand.toLowerCase() === brand.toLowerCase();
+                const count = brandCounts[brand];
+                return (
                   <button
+                    key={brand}
                     type="button"
                     onClick={() => {
-                      setSelectedCategory((prev) => (prev === cat.slug ? '' : cat.slug));
-                      setSelectedSubcategory('');
+                      setSelectedBrand((prev) =>
+                        prev.toLowerCase() === brand.toLowerCase() ? '' : brand
+                      );
                       setPage(1);
                     }}
+                    aria-pressed={active}
                     className={`flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors ${
                       active
                         ? 'font-semibold'
@@ -524,117 +694,31 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                         : { borderRadius: 'var(--radius-button)' }
                     }
                   >
-                    <span className="truncate">{cat.name}</span>
-                    <span className="font-mono-num shrink-0 text-[11px] opacity-80">
-                      {cat.productCount}
+                    <span className="inline-flex min-w-0 items-center gap-2">
+                      <span
+                        className={`inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center border ${
+                          active
+                            ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-[var(--on-primary)]'
+                            : 'border-[var(--border-hairline)]'
+                        }`}
+                        style={{ borderRadius: '3px' }}
+                        aria-hidden="true"
+                      >
+                        {active && <Check className="h-2.5 w-2.5" />}
+                      </span>
+                      <span className="truncate">{brand}</span>
                     </span>
+                    {typeof count === 'number' && (
+                      <span className="font-mono-num shrink-0 text-[11px] opacity-80">
+                        {count}
+                      </span>
+                    )}
                   </button>
-
-                  {active && cat.subcategories.length > 0 && (
-                    <div className="ml-2.5 mt-1 space-y-0.5 border-l border-[var(--border-hairline)] pl-2.5">
-                      {cat.subcategories.map((sub) => {
-                        const subActive = selectedSubcategory === sub;
-                        return (
-                          <button
-                            key={sub}
-                            type="button"
-                            onClick={() => {
-                              setSelectedSubcategory((prev) => (prev === sub ? '' : sub));
-                              setPage(1);
-                            }}
-                            className={`block w-full px-2 py-1 text-left text-[11px] transition-colors ${
-                              subActive
-                                ? 'font-semibold text-[var(--brand-primary-ink)]'
-                                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                            }`}
-                            style={{ borderRadius: 'var(--radius-button)' }}
-                          >
-                            {sub}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
-        )}
-      </div>
-
-      {/* 2. Brand */}
-      <div className="py-3.5">
-        <button
-          type="button"
-          onClick={() => toggleFilterGroup('brand')}
-          aria-expanded={expandedGroups.brand}
-          className="flex w-full items-center justify-between gap-2 py-1 text-left text-xs font-bold uppercase tracking-[0.08em] text-[var(--text-primary)]"
-        >
-          <span>
-            Brand{selectedBrand ? ` · ${selectedBrand}` : ''}
-          </span>
-          <ChevronDown
-            className={`h-4 w-4 shrink-0 text-[var(--text-secondary)] transition-transform duration-150 ${
-              expandedGroups.brand ? 'rotate-180' : ''
-            }`}
-          />
-        </button>
-
-        {expandedGroups.brand && (
-          <div className="mt-2.5 max-h-56 space-y-1 overflow-y-auto pr-1">
-            {availableBrands.map((brand) => {
-              const active = selectedBrand.toLowerCase() === brand.toLowerCase();
-              const count = brandCounts[brand];
-              return (
-                <button
-                  key={brand}
-                  type="button"
-                  onClick={() => {
-                    setSelectedBrand((prev) =>
-                      prev.toLowerCase() === brand.toLowerCase() ? '' : brand
-                    );
-                    setPage(1);
-                  }}
-                  aria-pressed={active}
-                  className={`flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors ${
-                    active
-                      ? 'font-semibold'
-                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)]'
-                  }`}
-                  style={
-                    active
-                      ? {
-                          backgroundColor: 'var(--surface-tint)',
-                          color: 'var(--on-surface-tint)',
-                          borderRadius: 'var(--radius-button)',
-                        }
-                      : { borderRadius: 'var(--radius-button)' }
-                  }
-                >
-                  <span className="inline-flex min-w-0 items-center gap-2">
-                    <span
-                      className={`inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center border ${
-                        active
-                          ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-[var(--on-primary)]'
-                          : 'border-[var(--border-hairline)]'
-                      }`}
-                      style={{ borderRadius: '3px' }}
-                      aria-hidden="true"
-                    >
-                      {active && <Check className="h-2.5 w-2.5" />}
-                    </span>
-                    <span className="truncate">{brand}</span>
-                  </span>
-                  {typeof count === 'number' && (
-                    <span className="font-mono-num shrink-0 text-[11px] opacity-80">
-                      {count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        )}
+        </div>
       </div>
 
       {/* 3. Price Range (Multi-Currency Aware) */}
@@ -647,95 +731,102 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
         >
           <span>Price Range ({currency.code})</span>
           <ChevronDown
-            className={`h-4 w-4 shrink-0 text-[var(--text-secondary)] transition-transform duration-150 ${
+            className={`h-4 w-4 shrink-0 text-[var(--text-secondary)] transition-transform duration-200 ${
               expandedGroups.price ? 'rotate-180' : ''
             }`}
           />
         </button>
 
-        {expandedGroups.price && (
-          <div className="mt-2.5 space-y-2.5">
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label htmlFor={`${idPrefix}-min-price`} className="sr-only">
-                  Minimum price in {currency.code}
-                </label>
-                <div className="relative">
-                  <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 font-mono-num text-[11px] text-[var(--text-secondary)]">
-                    {currency.symbol.trim()}
-                  </span>
-                  <input
-                    id={`${idPrefix}-min-price`}
-                    type="number"
-                    min={0}
-                    value={localMinDisplay}
-                    onChange={(e) => {
-                      setMinPriceUsd(localDisplayToUsdString(e.target.value, currency));
-                      setPage(1);
-                    }}
-                    placeholder="Min"
-                    className="font-mono-num h-9 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] pl-7 pr-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--brand-primary)]"
-                    style={{ borderRadius: 'var(--radius-button)' }}
-                  />
+        <div
+          className="sb-accordion-grid"
+          data-open={expandedGroups.price ? 'true' : 'false'}
+          aria-hidden={!expandedGroups.price}
+          inert={!expandedGroups.price}
+        >
+          <div className="sb-accordion-inner">
+            <div className="mt-2.5 space-y-2.5">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label htmlFor={`${idPrefix}-min-price`} className="sr-only">
+                    Minimum price in {currency.code}
+                  </label>
+                  <div className="relative">
+                    <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 font-mono-num text-[11px] text-[var(--text-secondary)]">
+                      {currency.symbol.trim()}
+                    </span>
+                    <input
+                      id={`${idPrefix}-min-price`}
+                      type="number"
+                      min={0}
+                      value={localMinDisplay}
+                      onChange={(e) => {
+                        setMinPriceUsd(localDisplayToUsdString(e.target.value, currency));
+                        setPage(1);
+                      }}
+                      placeholder="Min"
+                      className="font-mono-num h-9 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] pl-7 pr-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--brand-primary)]"
+                      style={{ borderRadius: 'var(--radius-button)' }}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label htmlFor={`${idPrefix}-max-price`} className="sr-only">
+                    Maximum price in {currency.code}
+                  </label>
+                  <div className="relative">
+                    <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 font-mono-num text-[11px] text-[var(--text-secondary)]">
+                      {currency.symbol.trim()}
+                    </span>
+                    <input
+                      id={`${idPrefix}-max-price`}
+                      type="number"
+                      min={0}
+                      value={localMaxDisplay}
+                      onChange={(e) => {
+                        setMaxPriceUsd(localDisplayToUsdString(e.target.value, currency));
+                        setPage(1);
+                      }}
+                      placeholder="Max"
+                      className="font-mono-num h-9 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] pl-7 pr-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--brand-primary)]"
+                      style={{ borderRadius: 'var(--radius-button)' }}
+                    />
+                  </div>
                 </div>
               </div>
-              <div>
-                <label htmlFor={`${idPrefix}-max-price`} className="sr-only">
-                  Maximum price in {currency.code}
-                </label>
-                <div className="relative">
-                  <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 font-mono-num text-[11px] text-[var(--text-secondary)]">
-                    {currency.symbol.trim()}
-                  </span>
-                  <input
-                    id={`${idPrefix}-max-price`}
-                    type="number"
-                    min={0}
-                    value={localMaxDisplay}
-                    onChange={(e) => {
-                      setMaxPriceUsd(localDisplayToUsdString(e.target.value, currency));
-                      setPage(1);
-                    }}
-                    placeholder="Max"
-                    className="font-mono-num h-9 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] pl-7 pr-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--brand-primary)]"
-                    style={{ borderRadius: 'var(--radius-button)' }}
-                  />
-                </div>
-              </div>
-            </div>
 
-            <div className="flex flex-col gap-1.5">
-              {pricePresets.map((preset) => {
-                const isSelected =
-                  minPriceUsd === preset.minUsd && maxPriceUsd === preset.maxUsd;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => {
-                      if (isSelected) {
-                        setMinPriceUsd('');
-                        setMaxPriceUsd('');
-                      } else {
-                        setMinPriceUsd(preset.minUsd);
-                        setMaxPriceUsd(preset.maxUsd);
-                      }
-                      setPage(1);
-                    }}
-                    className={`flex w-full items-center justify-between border px-2.5 py-1.5 text-left text-xs font-medium transition-colors ${
-                      isSelected
-                        ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] font-semibold text-[var(--on-surface-tint)]'
-                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]'
-                    }`}
-                    style={{ borderRadius: 'var(--radius-button)' }}
-                  >
-                    <span>{preset.label}</span>
-                  </button>
-                );
-              })}
+              <div className="flex flex-col gap-1.5">
+                {pricePresets.map((preset) => {
+                  const isSelected =
+                    minPriceUsd === preset.minUsd && maxPriceUsd === preset.maxUsd;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        if (isSelected) {
+                          setMinPriceUsd('');
+                          setMaxPriceUsd('');
+                        } else {
+                          setMinPriceUsd(preset.minUsd);
+                          setMaxPriceUsd(preset.maxUsd);
+                        }
+                        setPage(1);
+                      }}
+                      className={`flex w-full items-center justify-between border px-2.5 py-1.5 text-left text-xs font-medium transition-colors ${
+                        isSelected
+                          ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] font-semibold text-[var(--on-surface-tint)]'
+                          : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]'
+                      }`}
+                      style={{ borderRadius: 'var(--radius-button)' }}
+                    >
+                      <span>{preset.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
-        )}
+        </div>
       </div>
 
       {/* 4. Availability & Deals */}
@@ -748,58 +839,65 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
         >
           <span>Availability &amp; Deals</span>
           <ChevronDown
-            className={`h-4 w-4 shrink-0 text-[var(--text-secondary)] transition-transform duration-150 ${
+            className={`h-4 w-4 shrink-0 text-[var(--text-secondary)] transition-transform duration-200 ${
               expandedGroups.availability ? 'rotate-180' : ''
             }`}
           />
         </button>
 
-        {expandedGroups.availability && (
-          <div className="mt-2.5 flex flex-col gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setInStockOnly((prev) => !prev);
-                setPage(1);
-              }}
-              aria-pressed={inStockOnly}
-              className={`inline-flex h-9 items-center justify-between border px-2.5 text-xs font-semibold transition-colors ${
-                inStockOnly
-                  ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
-                  : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
-              }`}
-              style={{ borderRadius: 'var(--radius-button)' }}
-            >
-              <span>In Stock Only</span>
-              <span className="font-mono-num text-[11px]">{inStockOnly ? 'On' : 'Off'}</span>
-            </button>
+        <div
+          className="sb-accordion-grid"
+          data-open={expandedGroups.availability ? 'true' : 'false'}
+          aria-hidden={!expandedGroups.availability}
+          inert={!expandedGroups.availability}
+        >
+          <div className="sb-accordion-inner">
+            <div className="mt-2.5 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setInStockOnly((prev) => !prev);
+                  setPage(1);
+                }}
+                aria-pressed={inStockOnly}
+                className={`inline-flex h-9 items-center justify-between border px-2.5 text-xs font-semibold transition-colors ${
+                  inStockOnly
+                    ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
+                }`}
+                style={{ borderRadius: 'var(--radius-button)' }}
+              >
+                <span>In Stock Only</span>
+                <span className="font-mono-num text-[11px]">{inStockOnly ? 'On' : 'Off'}</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setDealsOnly((prev) => !prev);
-                setPage(1);
-              }}
-              aria-pressed={dealsOnly}
-              className={`inline-flex h-9 items-center justify-between border px-2.5 text-xs font-semibold transition-colors ${
-                dealsOnly
-                  ? 'border-transparent'
-                  : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-primary)] hover:border-[var(--status-sale-ink)]'
-              }`}
-              style={{
-                borderRadius: 'var(--radius-button)',
-                backgroundColor: dealsOnly ? 'var(--status-sale-ink)' : undefined,
-                color: dealsOnly ? 'var(--on-status-sale)' : undefined,
-              }}
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <Tag className="h-3.5 w-3.5 shrink-0" />
-                <span>Storefront Deals</span>
-              </span>
-              <span className="font-mono-num text-[11px]">{dealsOnly ? 'On' : 'Off'}</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDealsOnly((prev) => !prev);
+                  setPage(1);
+                }}
+                aria-pressed={dealsOnly}
+                className={`inline-flex h-9 items-center justify-between border px-2.5 text-xs font-semibold transition-colors ${
+                  dealsOnly
+                    ? 'border-transparent'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-primary)] hover:border-[var(--status-sale-ink)]'
+                }`}
+                style={{
+                  borderRadius: 'var(--radius-button)',
+                  backgroundColor: dealsOnly ? 'var(--status-sale-ink)' : undefined,
+                  color: dealsOnly ? 'var(--on-status-sale)' : undefined,
+                }}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Tag className="h-3.5 w-3.5 shrink-0" />
+                  <span>Storefront Deals</span>
+                </span>
+                <span className="font-mono-num text-[11px]">{dealsOnly ? 'On' : 'Off'}</span>
+              </button>
+            </div>
           </div>
-        )}
+        </div>
       </div>
 
       {/* 5. Hardware Spec Highlight (Collapsible) */}
@@ -813,37 +911,44 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           >
             <span>Key Specs</span>
             <ChevronDown
-              className={`h-4 w-4 shrink-0 text-[var(--text-secondary)] transition-transform duration-150 ${
+              className={`h-4 w-4 shrink-0 text-[var(--text-secondary)] transition-transform duration-200 ${
                 expandedGroups.specs ? 'rotate-180' : ''
               }`}
             />
           </button>
 
-          {expandedGroups.specs && (
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {availableSpecs.map((spec) => {
-                const active = selectedSpec === spec;
-                return (
-                  <button
-                    key={spec}
-                    type="button"
-                    onClick={() => {
-                      setSelectedSpec((prev) => (prev === spec ? '' : spec));
-                      setPage(1);
-                    }}
-                    className={`h-7 border px-2.5 text-[11px] font-semibold transition-colors ${
-                      active
-                        ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
-                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]'
-                    }`}
-                    style={{ borderRadius: 'var(--radius-button)' }}
-                  >
-                    {spec}
-                  </button>
-                );
-              })}
+          <div
+            className="sb-accordion-grid"
+            data-open={expandedGroups.specs ? 'true' : 'false'}
+            aria-hidden={!expandedGroups.specs}
+            inert={!expandedGroups.specs}
+          >
+            <div className="sb-accordion-inner">
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {availableSpecs.map((spec) => {
+                  const active = selectedSpec === spec;
+                  return (
+                    <button
+                      key={spec}
+                      type="button"
+                      onClick={() => {
+                        setSelectedSpec((prev) => (prev === spec ? '' : spec));
+                        setPage(1);
+                      }}
+                      className={`h-7 border px-2.5 text-[11px] font-semibold transition-colors ${
+                        active
+                          ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
+                          : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]'
+                      }`}
+                      style={{ borderRadius: 'var(--radius-button)' }}
+                    >
+                      {spec}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          )}
+          </div>
         </div>
       )}
     </div>
@@ -991,7 +1096,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             {/* Mobile & Tablet Slide-Over Drawer Toggle (< lg) */}
             <button
               type="button"
-              onClick={() => setMobileDrawerOpen(true)}
+              onClick={openMobileDrawer}
               aria-expanded={mobileDrawerOpen}
               aria-controls="catalog-mobile-filter-drawer"
               className={`inline-flex h-11 shrink-0 items-center gap-2 border px-3.5 text-xs font-semibold transition-colors lg:hidden ${
@@ -1022,7 +1127,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
         trailingSlot={
           <button
             type="button"
-            onClick={() => setMobileDrawerOpen(true)}
+            onClick={openMobileDrawer}
             aria-expanded={mobileDrawerOpen}
             aria-controls="catalog-mobile-filter-drawer"
             className={`inline-flex h-9 min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap border px-3 text-xs font-semibold transition-colors lg:hidden ${
@@ -1132,58 +1237,73 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           </div>
         )}
 
-        {/* Main Split: Collapsible Left Filter Sidebar (Desktop lg+) + In-Place Arrow Toggle + Product Grid */}
+        {/* Main Split: Animated Collapsible Left Filter Sidebar (Desktop lg+) + In-Place Arrow Toggle + Product Grid */}
         <div
+          ref={splitLayoutRef}
           className={`mt-6 flex flex-col gap-6 lg:flex-row lg:items-start ${
             desktopSidebarOpen ? 'lg:gap-6' : 'lg:gap-4'
           }`}
         >
-          {desktopSidebarOpen ? (
-            <aside
-              id="catalog-desktop-sidebar"
-              aria-label="Catalog filters sidebar"
-              className="no-scrollbar hidden w-[252px] shrink-0 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 transition-all duration-200 lg:sticky lg:top-[calc(var(--header-height,64px)+var(--subnav-height,44px)+1rem)] lg:block lg:max-h-[calc(100vh-var(--header-height,64px)-var(--subnav-height,44px)-2rem)] lg:overflow-y-auto"
-              style={{ borderRadius: 'var(--radius-card)' }}
-            >
-              <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
-                <span className="font-display text-sm font-bold text-[var(--text-primary)]">
-                  Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
-                </span>
-                <div className="flex items-center gap-2">
-                  {activeFilterCount > 0 && (
+          <div
+            id="catalog-desktop-sidebar-shell"
+            data-open={desktopSidebarOpen ? 'true' : 'false'}
+            className="sb-sidebar-shell relative hidden shrink-0 lg:sticky lg:top-[calc(var(--header-height,64px)+var(--subnav-height,44px)+1rem)] lg:block"
+          >
+            <div className="sb-sidebar-clip">
+              <aside
+                id="catalog-desktop-sidebar"
+                aria-label="Catalog filters sidebar"
+                aria-hidden={!desktopSidebarOpen}
+                inert={!desktopSidebarOpen}
+                data-open={desktopSidebarOpen ? 'true' : 'false'}
+                className="sb-sidebar-panel no-scrollbar w-[252px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 lg:max-h-[calc(100vh-var(--header-height,64px)-var(--subnav-height,44px)-2rem)] lg:overflow-y-auto"
+                style={{ borderRadius: 'var(--radius-card)' }}
+              >
+                <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
+                  <span className="font-display text-sm font-bold text-[var(--text-primary)]">
+                    Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {activeFilterCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={clearAllFilters}
+                        className="text-xs font-semibold text-[var(--brand-primary-ink)] hover:underline"
+                      >
+                        Reset all
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={clearAllFilters}
-                      className="text-xs font-semibold text-[var(--brand-primary-ink)] hover:underline"
+                      id="catalog-desktop-sidebar-collapse"
+                      onClick={toggleDesktopSidebar}
+                      aria-expanded={desktopSidebarOpen}
+                      aria-controls="catalog-desktop-sidebar"
+                      aria-label="Hide filters"
+                      title="Hide filters"
+                      data-direction="collapse"
+                      className="sb-filter-arrow-btn h-8 w-8 shrink-0"
                     >
-                      Reset all
+                      <ChevronLeft className="sb-filter-arrow-icon h-4 w-4" />
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    id="catalog-desktop-sidebar-collapse"
-                    onClick={toggleDesktopSidebar}
-                    aria-expanded={true}
-                    aria-controls="catalog-desktop-sidebar"
-                    aria-label="Hide filters"
-                    title="Hide filters"
-                    data-direction="collapse"
-                    className="sb-filter-arrow-btn h-8 w-8 shrink-0"
-                  >
-                    <ChevronLeft className="sb-filter-arrow-icon h-4 w-4" />
-                  </button>
+                  </div>
                 </div>
-              </div>
 
-              {renderFilterGroups('desktop-sidebar')}
-            </aside>
-          ) : (
-            <div className="hidden shrink-0 lg:sticky lg:top-[calc(var(--header-height,64px)+var(--subnav-height,44px)+1rem)] lg:flex lg:flex-col lg:items-center">
+                {renderFilterGroups('desktop-sidebar')}
+              </aside>
+            </div>
+
+            <div
+              className="sb-sidebar-expand-slot"
+              data-open={!desktopSidebarOpen ? 'true' : 'false'}
+              aria-hidden={desktopSidebarOpen}
+            >
               <button
                 type="button"
                 id="catalog-desktop-sidebar-expand"
+                tabIndex={desktopSidebarOpen ? -1 : 0}
                 onClick={toggleDesktopSidebar}
-                aria-expanded={false}
+                aria-expanded={desktopSidebarOpen}
                 aria-controls="catalog-desktop-sidebar"
                 aria-label="Show filters"
                 title="Show filters"
@@ -1204,7 +1324,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                 )}
               </button>
             </div>
-          )}
+          </div>
 
           {/* Product Column */}
           <div className="min-w-0 flex-1 transition-all duration-200">
@@ -1565,7 +1685,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
       </div>
 
       {/* Mobile & Tablet Slide-Over Filter Drawer (< lg) */}
-      {mobileDrawerOpen && (
+      {mobileDrawerMounted && (
         <div
           id="catalog-mobile-filter-drawer"
           role="dialog"
@@ -1574,11 +1694,17 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           className="fixed inset-0 z-50 flex justify-end lg:hidden"
         >
           <div
-            className="fixed inset-0 bg-black/55 backdrop-blur-xs"
-            onClick={() => setMobileDrawerOpen(false)}
+            className={`fixed inset-0 bg-slate-950/60 backdrop-blur-xs ${
+              mobileDrawerClosing ? 'sb-backdrop-out' : 'sb-backdrop-in'
+            }`}
+            onClick={closeMobileDrawer}
             aria-hidden="true"
           />
-          <div className="relative z-10 flex h-full w-full max-w-[340px] flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl">
+          <div
+            className={`relative z-10 flex h-full w-full max-w-[340px] flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl ${
+              mobileDrawerClosing ? 'sb-drawer-out' : 'sb-drawer-in sb-drawer-stagger'
+            }`}
+          >
             <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-4 py-3.5">
               <div className="flex items-center gap-2.5">
                 <h2 className="font-display text-base font-bold text-[var(--text-primary)]">
@@ -1596,7 +1722,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setMobileDrawerOpen(false)}
+                onClick={closeMobileDrawer}
                 aria-label="Close filters drawer"
                 className="inline-flex h-10 w-10 items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               >
@@ -1611,7 +1737,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             <div className="sticky bottom-0 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3">
               <button
                 type="button"
-                onClick={() => setMobileDrawerOpen(false)}
+                onClick={closeMobileDrawer}
                 className="inline-flex h-11 w-full items-center justify-center text-sm font-semibold transition-opacity hover:opacity-90"
                 style={{
                   backgroundColor: 'var(--brand-primary)',

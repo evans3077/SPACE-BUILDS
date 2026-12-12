@@ -416,7 +416,7 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
       {/* Mobile Drawer Nav */}
       {mobileMenuOpen && (
         <nav
-          className="border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 md:hidden"
+          className="sb-panel-reveal border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 md:hidden"
           aria-label="Mobile Navigation"
         >
           <div className="flex flex-col gap-1">
@@ -450,43 +450,50 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
                         className="inline-flex h-11 w-11 shrink-0 items-center justify-center"
                       >
                         <ChevronDown
-                          className={`h-4 w-4 transition-transform duration-150 ${
+                          className={`h-4 w-4 transition-transform duration-200 ${
                             mobileShopOpen ? 'rotate-180' : ''
                           }`}
                         />
                       </button>
                     </div>
 
-                    {mobileShopOpen && (
-                      <div className="ml-3 mt-1 flex flex-col gap-0.5 border-l border-[var(--border-hairline)] pl-3">
-                        <button
-                          type="button"
-                          onClick={() => handleNav('/shop')}
-                          className="flex min-h-[44px] items-center text-left text-xs font-semibold text-[var(--text-primary)]"
-                        >
-                          {storeConfig.terminology.allItemsLabel}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleNav('/shop?deals=true')}
-                          className="flex min-h-[44px] items-center text-left text-xs font-semibold"
-                          style={{ color: 'var(--status-sale-ink)' }}
-                        >
-                          Storefront Sales
-                        </button>
-                        {categories.map((cat) => (
+                    <div
+                      className="sb-accordion-grid"
+                      data-open={mobileShopOpen ? 'true' : 'false'}
+                      aria-hidden={!mobileShopOpen}
+                      inert={!mobileShopOpen}
+                    >
+                      <div className="sb-accordion-inner">
+                        <div className="ml-3 mt-1 flex flex-col gap-0.5 border-l border-[var(--border-hairline)] pl-3">
                           <button
-                            key={cat.slug}
                             type="button"
-                            onClick={() => handleNav(`/categories/${cat.slug}`)}
-                            className="flex min-h-[44px] items-center justify-between text-left text-xs text-[var(--text-secondary)]"
+                            onClick={() => handleNav('/shop')}
+                            className="flex min-h-[44px] items-center text-left text-xs font-semibold text-[var(--text-primary)]"
                           >
-                            <span>{cat.name}</span>
-                            <span className="font-mono-num">{cat.productCount}</span>
+                            {storeConfig.terminology.allItemsLabel}
                           </button>
-                        ))}
+                          <button
+                            type="button"
+                            onClick={() => handleNav('/shop?deals=true')}
+                            className="flex min-h-[44px] items-center text-left text-xs font-semibold"
+                            style={{ color: 'var(--status-sale-ink)' }}
+                          >
+                            Storefront Sales
+                          </button>
+                          {categories.map((cat) => (
+                            <button
+                              key={cat.slug}
+                              type="button"
+                              onClick={() => handleNav(`/categories/${cat.slug}`)}
+                              className="flex min-h-[44px] items-center justify-between text-left text-xs text-[var(--text-secondary)]"
+                            >
+                              <span>{cat.name}</span>
+                              <span className="font-mono-num">{cat.productCount}</span>
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                    )}
+                    </div>
                   </div>
                 );
               }

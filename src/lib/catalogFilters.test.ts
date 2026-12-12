@@ -5,6 +5,7 @@ import {
   buildActiveFilterChips,
   getCurrencyPricePresets,
   localDisplayToUsdString,
+  shouldAutoCollapseSidebarOnScroll,
   usdStringToLocalDisplay,
 } from './catalogFilters';
 
@@ -83,3 +84,88 @@ test('buildActiveFilterChips emits concise removable chip descriptors including 
   );
   assert.ok(chips.find((c) => c.field === 'price')?.label.includes('£'));
 });
+
+test('shouldAutoCollapseSidebarOnScroll keeps sidebar open on load and collapses cleanly on downward catalog scroll', () => {
+  const base = {
+    scrollY: 120,
+    prevScrollY: 0,
+    splitTopViewport: 190,
+    stickyPinTopPx: 124,
+    isStandalonePage: true,
+    isDesktopViewport: true,
+    sidebarOpen: true,
+    manualLock: false,
+  };
+
+  // Near top of /shop: stays open on initial arrival
+  assert.equal(shouldAutoCollapseSidebarOnScroll(base), false);
+
+  // Scrolled downward past /shop catalog header: collapses
+  assert.equal(
+    shouldAutoCollapseSidebarOnScroll({
+      ...base,
+      scrollY: 230,
+      prevScrollY: 180,
+      splitTopViewport: 80,
+    }),
+    true
+  );
+
+  // Scrolling upward does not trigger auto-collapse
+  assert.equal(
+    shouldAutoCollapseSidebarOnScroll({
+      ...base,
+      scrollY: 230,
+      prevScrollY: 280,
+      splitTopViewport: 80,
+    }),
+    false
+  );
+
+  // Manual user click lock prevents surprise scroll auto-collapse
+  assert.equal(
+    shouldAutoCollapseSidebarOnScroll({
+      ...base,
+      scrollY: 360,
+      prevScrollY: 260,
+      splitTopViewport: -40,
+      manualLock: true,
+    }),
+    false
+  );
+
+  // Home page: stays open while user first arrives at Hardware Catalog, collapses deeper down
+  assert.equal(
+    shouldAutoCollapseSidebarOnScroll({
+      ...base,
+      isStandalonePage: false,
+      scrollY: 980,
+      prevScrollY: 880,
+      splitTopViewport: 200,
+    }),
+    false
+  );
+  assert.equal(
+    shouldAutoCollapseSidebarOnScroll({
+      ...base,
+      isStandalonePage: false,
+      scrollY: 1300,
+      prevScrollY: 1200,
+      splitTopViewport: -20,
+    }),
+    true
+  );
+
+  // Mobile viewports (< lg) ignore desktop sidebar auto-collapse
+  assert.equal(
+    shouldAutoCollapseSidebarOnScroll({
+      ...base,
+      isDesktopViewport: false,
+      scrollY: 400,
+      prevScrollY: 250,
+      splitTopViewport: -50,
+    }),
+    false
+  );
+});
+

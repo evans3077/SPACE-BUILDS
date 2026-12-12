@@ -223,7 +223,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       <div
         ref={drawerRef}
         className={`flex h-full w-full max-w-lg flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl ${
-          isClosing ? 'sb-drawer-out' : 'sb-drawer-in'
+          isClosing ? 'sb-drawer-out' : 'sb-drawer-in sb-drawer-stagger'
         }`}
       >
         <div className="sr-only" aria-live="polite" aria-atomic="true">
