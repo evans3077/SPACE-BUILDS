@@ -56,7 +56,11 @@ export const HardwareVisual: React.FC<HardwareVisualProps> = ({
   className = '',
 }) => {
   const kind = resolveStudioVisualKind(swapGroup, category, subcategory, name);
-  const cleanProductSrc = imageUrl?.trim() || '';
+  const rawProductSrc = imageUrl?.trim() || '';
+  const cleanProductSrc = rawProductSrc.replace(
+    /^(\/assets\/products\/sb-[a-z0-9-]+)\.(?:png|jpe?g|avif)$/i,
+    '$1.webp'
+  );
   const fallbackStudioSrc = STUDIO_MEDIA_IMAGES[kind];
 
   const [productImgFailed, setProductImgFailed] = React.useState(false);

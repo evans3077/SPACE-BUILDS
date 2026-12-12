@@ -349,7 +349,12 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
           </div>
         )}
 
-        <form onSubmit={handleLookup} className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-12">
+        <form
+          onSubmit={handleLookup}
+          toolname="track_customer_order"
+          tooldescription="Look up real-time Space Builds order fulfillment status, bench verification notes, and delivery milestones by order number."
+          className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-12"
+        >
           <div className="sm:col-span-5">
             <label htmlFor="track-order-num" className="block text-xs font-semibold text-[var(--text-primary)]">
               Order Number
@@ -357,10 +362,12 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
             <input
               ref={orderInputRef}
               id="track-order-num"
+              name="orderNumber"
               type="text"
               value={orderNumber}
               onChange={(e) => setOrderNumber(e.target.value)}
               placeholder="SB-2026-1042"
+              toolparamdescription="Customer order reference number, for example SB-2026-1042."
               className="mt-1 h-11 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-sm text-[var(--text-primary)]"
               style={{ borderRadius: 'var(--radius-button)' }}
               required
@@ -373,10 +380,12 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
             </label>
             <input
               id="track-order-email"
+              name="email"
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="alex.creator@example.com"
+              toolparamdescription="Optional customer email address associated with the order for verification."
               className="mt-1 h-11 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-sm text-[var(--text-primary)]"
               style={{ borderRadius: 'var(--radius-button)' }}
             />

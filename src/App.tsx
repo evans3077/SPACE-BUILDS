@@ -13,7 +13,6 @@ import type {
 import { apiRequest } from './lib/api';
 import { detectDefaultCurrency } from './lib/currency';
 import { getThemePreset } from './theme';
-import { CartDrawer } from './components/CartDrawer';
 import { CatalogView } from './components/CatalogView';
 import { ClientSeoAndAnalytics, trackEcommerceEvent } from './components/ClientSeoAndAnalytics';
 import { ComparisonTray } from './components/ComparisonTray';
@@ -24,6 +23,9 @@ import { SecondaryEcosystemSection } from './components/SecondaryEcosystemSectio
 import { StorefrontFaqSection } from './components/StorefrontFaqSection';
 import { StoreHeader } from './components/StoreHeader';
 
+const CartDrawer = React.lazy(() =>
+  import('./components/CartDrawer').then((m) => ({ default: m.CartDrawer }))
+);
 const AdminDashboardView = React.lazy(() =>
   import('./components/AdminDashboardView').then((m) => ({ default: m.AdminDashboardView }))
 );
@@ -162,11 +164,39 @@ export const App: React.FC = () => {
       window.scrollTo({ top: 0, behavior: 'auto' });
     };
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+
+    let cancelled = false;
+    const registerTools = () => {
+      if (cancelled) return;
+      import('./lib/webmcp')
+        .then((m) => m.registerStorefrontWebMcpTools())
+        .catch(() => {});
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    const idleId =
+      typeof w.requestIdleCallback === 'function'
+        ? w.requestIdleCallback(registerTools, { timeout: 1500 })
+        : window.setTimeout(registerTools, 120);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('popstate', onPopState);
+      if (typeof w.requestIdleCallback === 'function' && typeof w.cancelIdleCallback === 'function') {
+        w.cancelIdleCallback(idleId);
+      } else {
+        window.clearTimeout(idleId);
+      }
+    };
   }, [fetchBootstrapAndHome]);
+
+  const hasNavigatedRef = React.useRef(false);
 
   const navigate = React.useCallback((path: string) => {
     if (path !== locationKey) {
+      hasNavigatedRef.current = true;
       window.history.pushState({}, '', path);
       setLocationKey(path);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -383,7 +413,7 @@ export const App: React.FC = () => {
         onOpenCart={() => setCartOpen(true)}
       />
 
-      <main key={locationKey} className="sb-view-enter flex-1">
+      <main key={locationKey} className={hasNavigatedRef.current ? 'sb-view-enter flex-1' : 'flex-1'}>
         <React.Suspense
           fallback={
             <div className="mx-auto max-w-7xl px-4 py-16 text-sm text-[var(--text-secondary)] sm:px-6 lg:px-8">
@@ -599,30 +629,34 @@ export const App: React.FC = () => {
         noTopMargin={showStorefrontFaq}
       />
 
-      <CartDrawer
-        isOpen={cartOpen}
-        onClose={() => setCartOpen(false)}
-        currency={activeCurrency}
-        paymentCapabilities={bootstrap.paymentCapabilities}
-        standaloneItems={standaloneItems}
-        buildGroups={buildGroups}
-        customerToken={customerToken}
-        customerEmail={customer?.email}
-        customerName={customer?.fullName}
-        capturedReferralCode={capturedReferralCode}
-        onUpdateStandaloneQty={handleUpdateStandaloneQty}
-        onRemoveBuildGroup={handleRemoveBuildGroup}
-        onClearCartAfterOrder={() => {
-          setStandaloneItems([]);
-          setBuildGroups([]);
-          fetchBootstrapAndHome().catch(() => {});
-        }}
-        onViewOrderTracking={(num) => {
-          setTrackOrderParam(num);
-          navigate(`/track?order=${encodeURIComponent(num)}`);
-        }}
-        onOpenPolicy={(policySlug) => navigate(`/policies/${policySlug}`)}
-      />
+      {(cartOpen || totalBagCount > 0) && (
+        <React.Suspense fallback={null}>
+          <CartDrawer
+            isOpen={cartOpen}
+            onClose={() => setCartOpen(false)}
+            currency={activeCurrency}
+            paymentCapabilities={bootstrap.paymentCapabilities}
+            standaloneItems={standaloneItems}
+            buildGroups={buildGroups}
+            customerToken={customerToken}
+            customerEmail={customer?.email}
+            customerName={customer?.fullName}
+            capturedReferralCode={capturedReferralCode}
+            onUpdateStandaloneQty={handleUpdateStandaloneQty}
+            onRemoveBuildGroup={handleRemoveBuildGroup}
+            onClearCartAfterOrder={() => {
+              setStandaloneItems([]);
+              setBuildGroups([]);
+              fetchBootstrapAndHome().catch(() => {});
+            }}
+            onViewOrderTracking={(num) => {
+              setTrackOrderParam(num);
+              navigate(`/track?order=${encodeURIComponent(num)}`);
+            }}
+            onOpenPolicy={(policySlug) => navigate(`/policies/${policySlug}`)}
+          />
+        </React.Suspense>
+      )}
 
       {!cartOpen && !compareModalOpen && !currentPath.startsWith('/admin') && !buildMatch && (
         <ComparisonTray

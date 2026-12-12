@@ -12,7 +12,7 @@ export const spaceHardwareConfig: StoreConfig = {
     physicalAddress: '480 Townsend St, Suite 210',
     city: 'San Francisco',
     country: 'United States',
-    logoUrl: '/assets/products/sb-sys-001.png',
+    logoUrl: '/assets/products/sb-sys-001.webp',
   },
   terminology: {
     bundleSingular: 'Custom Build',
@@ -97,7 +97,7 @@ export const spaceHardwareConfig: StoreConfig = {
     defaultTitleSuffix: 'Space Builds',
     defaultDescription:
       'Configure custom workstations, AI labs, creator studios, and modular electronics bundles with live compatibility locks and multi-currency pricing.',
-    defaultOgImagePath: '/assets/products/sb-sys-001.png',
+    defaultOgImagePath: '/assets/products/sb-sys-001.webp',
     sampleOrderNumber: 'SB-2026-1042',
     sameAsUrls: [],
   },

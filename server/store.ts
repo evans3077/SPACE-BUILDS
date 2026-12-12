@@ -1486,6 +1486,12 @@ export function normalizeLoadedDatabase(parsed: SpaceBuildsDatabase): SpaceBuild
   }
 
   for (const prod of parsed.products || []) {
+    if (prod.imageUrl) {
+      prod.imageUrl = prod.imageUrl.replace(
+        /^(\/assets\/products\/sb-[a-z0-9-]+)\.(?:png|jpe?g|avif)$/i,
+        '$1.webp'
+      );
+    }
     if (prod.brand && prod.brand[0] !== prod.brand[0].toUpperCase()) {
       prod.brand = prod.brand.charAt(0).toUpperCase() + prod.brand.slice(1);
     }

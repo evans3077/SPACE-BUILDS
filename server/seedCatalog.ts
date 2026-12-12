@@ -24,7 +24,7 @@ export const SEED_CATALOG = {
       "related_add_ons": "SB-PWR-001;SB-STR-001;SB-MON-005;SB-PER-001",
       "key_specs": "24GB GDDR6X RTX 4090, 64GB DDR5-5600, 2TB PCIe Gen4 NVMe, ISV-Certified Chassis",
       "seo_keywords": "HP Z2 Tower G9 workstation RTX 4090 24GB local LLM AI PC",
-      "image_url": "/assets/products/sb-sys-001.png"
+      "image_url": "/assets/products/sb-sys-001.webp"
     },
     {
       "sku": "SB-SYS-002",
@@ -42,7 +42,7 @@ export const SEED_CATALOG = {
       "related_add_ons": "SB-MON-006;SB-CON-001;SB-PER-002;SB-CON-003",
       "key_specs": "64GB DDR5-5600 RAM, 1TB PCIe Gen4 NVMe, 16-inch WQUXGA IPS, Dual Thunderbolt 4",
       "seo_keywords": "Lenovo ThinkPad P16 Gen 2 developer mobile workstation 64GB RAM",
-      "image_url": "/assets/products/sb-sys-002.avif"
+      "image_url": "/assets/products/sb-sys-002.webp"
     },
     {
       "sku": "SB-SYS-003",
@@ -114,7 +114,7 @@ export const SEED_CATALOG = {
       "related_add_ons": "SB-MON-003;SB-PER-006;SB-AUD-001;SB-AUD-002",
       "key_specs": "Core i9-14900, RTX 4070 Ti Super 16GB, 64GB DDR5, Dual 2TB NVMe Tool-Free Chassis",
       "seo_keywords": "ASUS ProArt Station PD5 creator workstation 4K editing graphic design PC",
-      "image_url": "/assets/products/sb-sys-006.png"
+      "image_url": "/assets/products/sb-sys-006.webp"
     },
     {
       "sku": "SB-SYS-007",
@@ -168,7 +168,7 @@ export const SEED_CATALOG = {
       "related_add_ons": "SB-MON-005;SB-CON-001;SB-PER-001;SB-CON-003",
       "key_specs": "Intel Core i7-13700H, 32GB DDR5-4800, 1TB NVMe SSD, 15.6-inch InfinityEdge FHD+",
       "seo_keywords": "Dell XPS 15 9530 developer laptop 32GB DDR5 InfinityEdge display",
-      "image_url": "/assets/products/sb-sys-009.avif"
+      "image_url": "/assets/products/sb-sys-009.webp"
     },
     {
       "sku": "SB-SYS-010",
@@ -186,7 +186,7 @@ export const SEED_CATALOG = {
       "related_add_ons": "SB-MON-001;SB-PER-003;SB-AUD-003;SB-CON-003",
       "key_specs": "RTX 4070 8GB, Core i7-14700HX, 240Hz QHD+ Anti-Glare, 32GB DDR5, 1TB NVMe",
       "seo_keywords": "HP OMEN 16 gaming laptop RTX 4070 240Hz QHD+ HyperX audio",
-      "image_url": "/assets/products/sb-sys-010.avif"
+      "image_url": "/assets/products/sb-sys-010.webp"
     },
     {
       "sku": "SB-GPU-001",
@@ -204,7 +204,7 @@ export const SEED_CATALOG = {
       "related_add_ons": "SB-PWR-001;SB-STR-001",
       "key_specs": "24GB GDDR6X, 16,384 CUDA Cores, 4th-Gen Tensor Cores, Dual-Axial Flow Cooling",
       "seo_keywords": "NVIDIA GeForce RTX 4090 Founders Edition 24GB VRAM AI compute GPU",
-      "image_url": "/assets/products/sb-gpu-001.jpg"
+      "image_url": "/assets/products/sb-gpu-001.webp"
     },
     {
       "sku": "SB-STR-001",
@@ -240,7 +240,7 @@ export const SEED_CATALOG = {
       "related_add_ons": "SB-SYS-001",
       "key_specs": "64GB (2x32GB) DDR5, 5600MT/s CL40, Onboard Voltage Regulation, Intel XMP 3.0",
       "seo_keywords": "Corsair Vengeance DDR5 64GB workstation memory kit AI RAM upgrade",
-      "image_url": "/assets/products/sb-ram-001.avif"
+      "image_url": "/assets/products/sb-ram-001.webp"
     },
     {
       "sku": "SB-MON-001",
@@ -258,7 +258,7 @@ export const SEED_CATALOG = {
       "related_add_ons": "SB-MON-007;SB-CON-004",
       "key_specs": "27-inch QHD 2560x1440 OLED, 240Hz Refresh, 0.03ms GtG, Anti-Glare Low Reflection",
       "seo_keywords": "LG UltraGear 27GS95QE 27 inch 240Hz OLED gaming monitor",
-      "image_url": "/assets/products/sb-mon-001.jpg"
+      "image_url": "/assets/products/sb-mon-001.webp"
     },
     {
       "sku": "SB-MON-002",
@@ -294,7 +294,7 @@ export const SEED_CATALOG = {
       "related_add_ons": "SB-MON-007;SB-CON-004",
       "key_specs": "27-inch 4K UHD IPS, Pantone Validated Delta E <= 3, 95% DCI-P3, 90W USB-C KVM",
       "seo_keywords": "BenQ PD2706U 27 inch 4K creator monitor Pantone calibrated designer display",
-      "image_url": "/assets/products/sb-mon-003.avif"
+      "image_url": "/assets/products/sb-mon-003.webp"
     },
     {
       "sku": "SB-MON-004",
@@ -312,7 +312,7 @@ export const SEED_CATALOG = {
       "related_add_ons": "SB-MON-007;SB-CON-002",
       "key_specs": "23.8-inch FHD 1920x1080 IPS, 100Hz Smooth Refresh, 99% sRGB, HP Eye Ease",
       "seo_keywords": "HP Series 5 24 inch FHD IPS office monitor home office display",
-      "image_url": "/assets/products/sb-mon-004.jpg"
+      "image_url": "/assets/products/sb-mon-004.webp"
     },
     {
       "sku": "SB-MON-005",
@@ -330,7 +330,7 @@ export const SEED_CATALOG = {
       "related_add_ons": "SB-MON-007;SB-CON-004",
       "key_specs": "27-inch 4K IPS Black 3000:1, 120Hz Refresh, Thunderbolt 4 140W PD, Integrated KVM",
       "seo_keywords": "Dell UltraSharp U2725QE 4K Thunderbolt 4 hub workstation monitor",
-      "image_url": "/assets/products/sb-mon-005.png"
+      "image_url": "/assets/products/sb-mon-005.webp"
     },
     {
       "sku": "SB-MON-006",
@@ -348,7 +348,7 @@ export const SEED_CATALOG = {
       "related_add_ons": "SB-SYS-002;SB-SYS-003;SB-CON-003",
       "key_specs": "15.6-inch 1080p IPS Portable Panel, Single-Cable USB-C + Mini HDMI, Slim Kickstand",
       "seo_keywords": "Acer PM161Q portable USB-C laptop extension monitor travel dual display",
-      "image_url": "/assets/products/sb-mon-006.jpg"
+      "image_url": "/assets/products/sb-mon-006.webp"
     },
     {
       "sku": "SB-MON-008",
@@ -366,7 +366,7 @@ export const SEED_CATALOG = {
       "related_add_ons": "SB-MON-007;SB-SYS-004;SB-SYS-005",
       "key_specs": "27-inch 2560x1440 OLED, 240Hz Refresh, 99% DCI-P3, Built-In KVM + 90W USB-C",
       "seo_keywords": "Acer Predator X27U 27 inch OLED 240Hz gaming monitor",
-      "image_url": "/assets/products/sb-mon-008.jpg"
+      "image_url": "/assets/products/sb-mon-008.webp"
     },
     {
       "sku": "SB-MON-007",
@@ -384,7 +384,7 @@ export const SEED_CATALOG = {
       "related_add_ons": "SB-MON-001;SB-MON-002;SB-MON-003",
       "key_specs": "Supports Displays up to 34-inch / 25 lbs, Constant Force Lift, 360-Degree Rotation",
       "seo_keywords": "Ergotron LX monitor arm ergonomic VESA desk mount",
-      "image_url": "/assets/products/sb-mon-007.jpg"
+      "image_url": "/assets/products/sb-mon-007.webp"
     },
     {
       "sku": "SB-PER-001",
@@ -528,7 +528,7 @@ export const SEED_CATALOG = {
       "related_add_ons": "SB-AUD-001;SB-AUD-003",
       "key_specs": "Dual XLR & USB-C Outputs, Voice Isolation Tech, LED Touch Mute Panel, 5/8-in Thread",
       "seo_keywords": "Shure MV7+ XLR USB-C podcast broadcast microphone",
-      "image_url": "/assets/products/sb-aud-002.avif"
+      "image_url": "/assets/products/sb-aud-002.webp"
     },
     {
       "sku": "SB-AUD-003",
@@ -546,7 +546,7 @@ export const SEED_CATALOG = {
       "related_add_ons": "SB-SYS-003;SB-SYS-004",
       "key_specs": "53mm Angled Drivers, 120-Hour Battery Life, Ultra-Clear 10mm Boom Mic, USB-C Dongle",
       "seo_keywords": "HP HyperX Cloud III wireless headset gaming home office audio",
-      "image_url": "/assets/products/sb-aud-003.avif"
+      "image_url": "/assets/products/sb-aud-003.webp"
     },
     {
       "sku": "SB-AUD-004",
@@ -564,7 +564,7 @@ export const SEED_CATALOG = {
       "related_add_ons": "SB-AUD-001;SB-AUD-002",
       "key_specs": "2,500 Lumens Edge-Lit Osram LEDs, 2900–7000K Bi-Color, Desk Clamp & Ball Mount",
       "seo_keywords": "Elgato Ring Light CRI 96 streaming creator studio LED lighting",
-      "image_url": "/assets/products/sb-aud-004.avif"
+      "image_url": "/assets/products/sb-aud-004.webp"
     },
     {
       "sku": "SB-CON-001",
@@ -600,7 +600,7 @@ export const SEED_CATALOG = {
       "related_add_ons": "SB-SYS-003;SB-MON-004",
       "key_specs": "13-in-1 Port Array, 85W Upstream Laptop PD + 18W Phone USB-C, SD 4.0 Reader, GbE",
       "seo_keywords": "Anker 577 13-in-1 Thunderbolt dock home office laptop hub",
-      "image_url": "/assets/products/sb-con-002.avif"
+      "image_url": "/assets/products/sb-con-002.webp"
     },
     {
       "sku": "SB-CON-003",
@@ -618,7 +618,7 @@ export const SEED_CATALOG = {
       "related_add_ons": "SB-SYS-002;SB-SYS-003;SB-SYS-007",
       "key_specs": "CornerArmor Military Protection, Fits 14–16-inch Laptops, Spill-Resistant Cordura",
       "seo_keywords": "Tomtoc 360 laptop bag 16 inch padded messenger sleeve",
-      "image_url": "/assets/products/sb-con-003.avif"
+      "image_url": "/assets/products/sb-con-003.webp"
     },
     {
       "sku": "SB-CON-004",
@@ -762,7 +762,7 @@ export const SEED_CATALOG = {
       "related_add_ons": "SB-MOB-002;SB-MOB-004;SB-MOB-005",
       "key_specs": "6.8-inch QHD+ AMOLED 120Hz, 200MP Quad Telephoto, Built-In S Pen, Titanium Frame",
       "seo_keywords": "Samsung Galaxy S24 Ultra 256GB 5G smartphone S Pen",
-      "image_url": "/assets/products/sb-mob-006.jpg"
+      "image_url": "/assets/products/sb-mob-006.webp"
     }
   ]
 };

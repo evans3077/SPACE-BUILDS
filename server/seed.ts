@@ -65,7 +65,7 @@ function buildVerticalOverlayProducts(verticalId: StoreVerticalId): {
         stockQty: 14,
         relatedAddOnSkus: ['OF-MON-001'],
         keySpecs: ['Constant f/2.8 Aperture', 'Linear XD Focus', '695g Magnesium Barrel'],
-        imageUrl: '/assets/products/sb-con-002.avif',
+        imageUrl: '/assets/products/sb-con-002.webp',
         isActive: true,
         seo: {
           title: `24-70mm f/2.8 GM II Standard Zoom | ${cfg.identity.storeName}`,
@@ -94,7 +94,7 @@ function buildVerticalOverlayProducts(verticalId: StoreVerticalId): {
         stockQty: 18,
         relatedAddOnSkus: ['OF-PWR-001'],
         keySpecs: ['2200-Nit Daylight Readable', '12G-SDI & HDMI', 'False Color & LUTs'],
-        imageUrl: '/assets/products/sb-mon-001.jpg',
+        imageUrl: '/assets/products/sb-mon-001.webp',
         isActive: true,
         seo: {
           title: `7-Inch 2200-Nit HDR Field Monitor | ${cfg.identity.storeName}`,
@@ -324,7 +324,7 @@ function buildVerticalOverlayProducts(verticalId: StoreVerticalId): {
       stockQty: 26,
       relatedAddOnSkus: ['HG-INV-001'],
       keySpecs: ['51.2V 100Ah Grade-A LFP', '6000+ Cycles @ 80% DoD', 'CAN/RS485 BMS Sync'],
-      imageUrl: '/assets/products/sb-sys-001.png',
+      imageUrl: '/assets/products/sb-sys-001.webp',
       isActive: true,
       seo: {
         title: `5.12kWh 48V LiFePO4 Server-Rack Battery | ${cfg.identity.storeName}`,

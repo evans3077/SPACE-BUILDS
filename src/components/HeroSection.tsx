@@ -609,8 +609,8 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                       <img
                         src={imgSrc}
                         alt={isClone ? '' : `${build.name} custom workstation hardware`}
-                        width={1600}
-                        height={1000}
+                        width={1376}
+                        height={768}
                         referrerPolicy="no-referrer"
                         loading={isCardVisible ? 'eager' : 'lazy'}
                         fetchPriority={isCardVisible ? 'high' : 'low'}

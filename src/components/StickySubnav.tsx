@@ -146,7 +146,7 @@ export const StickySubnav: React.FC<StickySubnavProps> = ({
     };
   }, [updateEdges, items]);
 
-  // Auto-center active tab inside horizontal rail without moving vertical scroll
+  // Auto-center active tab inside horizontal rail without moving vertical page scroll
   React.useEffect(() => {
     const rail = railRef.current;
     const activeEl = itemRefs.current.get(activeId);
@@ -154,11 +154,16 @@ export const StickySubnav: React.FC<StickySubnavProps> = ({
     if (rail.scrollWidth <= rail.clientWidth + 4) return;
 
     const raf = window.requestAnimationFrame(() => {
-      activeEl.scrollIntoView({
-        inline: 'center',
-        block: 'nearest',
-        behavior: 'smooth',
-      });
+      const railRect = rail.getBoundingClientRect();
+      const activeRect = activeEl.getBoundingClientRect();
+      const delta =
+        activeRect.left - railRect.left - railRect.width / 2 + activeRect.width / 2;
+      if (Math.abs(delta) > 2) {
+        rail.scrollTo({
+          left: Math.max(0, rail.scrollLeft + delta),
+          behavior: 'smooth',
+        });
+      }
     });
     return () => window.cancelAnimationFrame(raf);
   }, [activeId, items.length]);

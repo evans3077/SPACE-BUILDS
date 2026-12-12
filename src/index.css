@@ -314,23 +314,9 @@ html[data-theme="esports-rig-lab"] {
   color-scheme: dark;
 }
 
-/* Intentional 380-480ms cross-fade & surface remapping on interactive theme switch */
-html[data-theme-switching="true"],
-html[data-theme-switching="true"] body,
-html[data-theme-switching="true"] header,
-html[data-theme-switching="true"] main,
-html[data-theme-switching="true"] footer,
-html[data-theme-switching="true"] section,
-html[data-theme-switching="true"] .sb-command-panel,
-html[data-theme-switching="true"] .sb-gallery-card,
-html[data-theme-switching="true"] .sb-visual-frame,
-html[data-theme-switching="true"] .sb-faq-list {
-  transition:
-    background-color var(--motion-slow, 420ms) var(--ease-soft, cubic-bezier(0.33, 1, 0.68, 1)),
-    color var(--motion-base, 240ms) var(--ease-soft, cubic-bezier(0.33, 1, 0.68, 1)),
-    border-color var(--motion-base, 240ms) var(--ease-soft, cubic-bezier(0.33, 1, 0.68, 1)),
-    box-shadow var(--motion-slow, 420ms) var(--ease-soft, cubic-bezier(0.33, 1, 0.68, 1)),
-    border-radius var(--motion-base, 240ms) var(--ease-soft, cubic-bezier(0.33, 1, 0.68, 1));
+/* Intentional GPU-composited cross-fade on interactive theme switch */
+html[data-theme-switching="true"] body {
+  transition: opacity var(--motion-base, 220ms) var(--ease-soft, cubic-bezier(0.33, 1, 0.68, 1));
 }
 
 h1, h2, h3, h4, .font-display {
@@ -359,13 +345,10 @@ h1, h2, h3, h4, .font-display {
   padding-bottom: var(--section-py, 2.75rem);
 }
 
-/* Shared architectural surface & hover elevation */
+/* Shared architectural surface & GPU-composited elevation transition */
 .sb-command-panel {
   box-shadow: var(--card-shadow);
-  transition:
-    transform var(--motion-card, 170ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1)),
-    border-color var(--motion-fast, 130ms) ease,
-    box-shadow var(--motion-card, 170ms) ease;
+  transition: transform var(--motion-card, 170ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1));
 }
 
 /* ============================================================================
@@ -397,10 +380,7 @@ html:not([data-theme]) .sb-gallery-card {
   background-color: var(--bg-surface);
   padding: var(--card-pad, 0.875rem);
   box-shadow: var(--card-shadow);
-  transition:
-    transform var(--motion-card, 170ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1)),
-    border-color var(--motion-fast, 130ms) ease,
-    box-shadow var(--motion-card, 170ms) ease;
+  transition: transform var(--motion-card, 170ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1));
 }
 
 html[data-theme="orbital-command"] .sb-gallery-card:hover,
@@ -502,10 +482,7 @@ html[data-theme="esports-rig-lab"] .sb-gallery-card {
   background-color: var(--bg-surface);
   padding: var(--card-pad, 0.875rem);
   box-shadow: var(--card-shadow);
-  transition:
-    transform var(--motion-card, 145ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1)),
-    border-color var(--motion-fast, 120ms) ease,
-    box-shadow var(--motion-card, 145ms) ease;
+  transition: transform var(--motion-card, 145ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1));
 }
 
 html[data-theme="esports-rig-lab"] .sb-gallery-card:hover {
@@ -574,10 +551,7 @@ html[data-theme="modular-blueprint"] .sb-gallery-card {
   background-color: var(--bg-surface);
   padding: var(--card-pad, 0.875rem);
   box-shadow: var(--card-shadow);
-  transition:
-    transform var(--motion-card, 175ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1)),
-    border-color var(--motion-fast, 140ms) ease,
-    box-shadow var(--motion-card, 175ms) ease;
+  transition: transform var(--motion-card, 175ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1));
 }
 
 html[data-theme="modular-blueprint"] .sb-gallery-card:hover {
@@ -626,10 +600,7 @@ html[data-theme="warm-creator"] .sb-gallery-card {
   background-color: var(--bg-surface);
   padding: var(--card-pad, 0.875rem);
   box-shadow: var(--card-shadow);
-  transition:
-    transform var(--motion-card, 280ms) var(--ease-soft, cubic-bezier(0.33, 1, 0.68, 1)),
-    border-color var(--motion-fast, 170ms) ease,
-    box-shadow var(--motion-card, 280ms) ease;
+  transition: transform var(--motion-card, 280ms) var(--ease-soft, cubic-bezier(0.33, 1, 0.68, 1));
 }
 
 html[data-theme="warm-creator"] .sb-gallery-card:hover {
@@ -674,10 +645,7 @@ html[data-theme="mobile-express"] .sb-gallery-card {
   background-color: var(--bg-surface);
   padding: var(--card-pad, 0.5rem);
   box-shadow: var(--card-shadow);
-  transition:
-    transform var(--motion-card, 140ms) var(--motion-ease, cubic-bezier(0.16, 1, 0.3, 1)),
-    border-color var(--motion-fast, 120ms) ease,
-    box-shadow var(--motion-card, 140ms) ease;
+  transition: transform var(--motion-card, 140ms) var(--motion-ease, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
 html[data-theme="mobile-express"] .sb-gallery-card:hover {
@@ -733,10 +701,7 @@ html[data-theme="mobile-express"] .sb-faq-list button[aria-expanded] {
 /* Performance-safe GPU compositor transitions only */
 .sb-card-hover {
   box-shadow: var(--card-shadow);
-  transition:
-    transform var(--motion-card, 170ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1)),
-    border-color var(--motion-fast, 130ms) ease,
-    box-shadow var(--motion-card, 170ms) ease;
+  transition: transform var(--motion-card, 170ms) var(--motion-ease, cubic-bezier(0.2, 0, 0, 1));
 }
 
 .sb-card-hover:hover {
@@ -772,18 +737,18 @@ html[data-theme="mobile-express"] .sb-faq-list button[aria-expanded] {
 }
 
 .sb-hero-progress-bar {
+  display: block;
   transform-origin: left center;
   animation: sb-hero-progress 4200ms linear forwards;
+  will-change: transform;
 }
 
-/* Smooth collapsible dropdown / accordion drawer */
+/* Smooth collapsible dropdown / accordion drawer (composited opacity, zero layout animation) */
 .sb-accordion-grid {
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
-  transition:
-    grid-template-rows var(--motion-carousel, 260ms) var(--motion-ease, cubic-bezier(0.16, 1, 0.3, 1)),
-    opacity var(--motion-card, 200ms) ease;
+  transition: opacity var(--motion-card, 200ms) ease;
 }
 
 .sb-accordion-grid[data-open="true"] {
@@ -1039,27 +1004,23 @@ html[data-theme="mobile-express"] {
   animation-delay: 70ms;
 }
 
-/* Smooth Collapsible Desktop Filter Sidebar Drawer */
+/* Collapsible Desktop Filter Sidebar Drawer (GPU-composited transform/opacity only, zero layout width/height animation) */
 .sb-sidebar-shell {
   width: 252px;
-  transition: width var(--drawer-in-duration) var(--drawer-in-ease);
 }
 
 .sb-sidebar-shell[data-open="false"] {
   width: 44px;
-  transition: width var(--drawer-out-duration) var(--drawer-in-ease);
 }
 
 .sb-sidebar-clip {
   overflow: hidden;
   width: 100%;
   max-height: 1100px;
-  transition: max-height var(--drawer-in-duration) var(--drawer-in-ease);
 }
 
 .sb-sidebar-shell[data-open="false"] .sb-sidebar-clip {
   max-height: 44px;
-  transition: max-height var(--drawer-out-duration) var(--drawer-in-ease);
 }
 
 .sb-sidebar-panel {
@@ -1068,10 +1029,10 @@ html[data-theme="mobile-express"] {
   transform-origin: left top;
   visibility: visible;
   pointer-events: auto;
+  will-change: transform, opacity;
   transition:
     transform var(--drawer-in-duration) var(--drawer-in-ease),
-    opacity 220ms ease,
-    visibility 0s linear 0s;
+    opacity 220ms ease;
 }
 
 .sb-sidebar-panel[data-open="false"] {
@@ -1081,8 +1042,7 @@ html[data-theme="mobile-express"] {
   pointer-events: none;
   transition:
     transform var(--drawer-out-duration) var(--drawer-out-ease),
-    opacity 160ms ease,
-    visibility 0s linear var(--drawer-out-duration);
+    opacity 160ms ease;
 }
 
 .sb-sidebar-expand-slot {
@@ -1094,10 +1054,10 @@ html[data-theme="mobile-express"] {
   transform: translate3d(-10px, 0, 0) scale(0.88);
   visibility: hidden;
   pointer-events: none;
+  will-change: transform, opacity;
   transition:
     transform 150ms ease,
-    opacity 120ms ease,
-    visibility 0s linear 150ms;
+    opacity 120ms ease;
 }
 
 .sb-sidebar-expand-slot[data-open="true"] {
@@ -1107,8 +1067,7 @@ html[data-theme="mobile-express"] {
   pointer-events: auto;
   transition:
     transform var(--drawer-in-duration) var(--drawer-in-ease) 75ms,
-    opacity 200ms ease 75ms,
-    visibility 0s linear 0s;
+    opacity 200ms ease 75ms;
 }
 
 .sb-qty-pop {
@@ -1127,12 +1086,7 @@ html[data-theme="mobile-express"] {
   background-color: var(--bg-surface-muted);
   color: var(--text-primary);
   border-radius: var(--radius-button);
-  transition:
-    transform var(--motion-fast, 150ms) var(--motion-ease, cubic-bezier(0.22, 1, 0.36, 1)),
-    background-color var(--motion-fast, 150ms) ease,
-    border-color var(--motion-fast, 150ms) ease,
-    color var(--motion-fast, 150ms) ease,
-    box-shadow var(--motion-fast, 150ms) ease;
+  transition: transform var(--motion-fast, 150ms) var(--motion-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .sb-filter-arrow-btn .sb-filter-arrow-icon {
@@ -1244,12 +1198,7 @@ html[data-theme="mobile-express"] .sb-filter-arrow-btn {
 
 .sb-setup-pill {
   border-radius: var(--radius-button);
-  transition:
-    transform var(--motion-fast, 150ms) var(--motion-ease, cubic-bezier(0.22, 1, 0.36, 1)),
-    background-color var(--motion-fast, 150ms) ease,
-    border-color var(--motion-fast, 150ms) ease,
-    color var(--motion-fast, 150ms) ease,
-    box-shadow var(--motion-fast, 150ms) ease;
+  transition: transform var(--motion-fast, 150ms) var(--motion-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .sb-setup-pill:hover {

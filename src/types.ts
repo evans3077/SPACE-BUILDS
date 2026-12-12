@@ -1,3 +1,15 @@
+declare module 'react' {
+  interface HTMLAttributes<T> {
+    toolname?: string;
+    tooldescription?: string;
+    toolparamdescription?: string;
+  }
+  interface FormHTMLAttributes<T> {
+    toolname?: string;
+    tooldescription?: string;
+  }
+}
+
 export type ThemeKey =
   | 'orbital-command'
   | 'studio-minimalist'

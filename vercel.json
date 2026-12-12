@@ -11,6 +11,8 @@
     { "src": "/api/(.*)", "dest": "/api/index" },
     { "src": "/sitemap.xml", "dest": "/api/index" },
     { "src": "/robots.txt", "dest": "/api/index" },
+    { "src": "/llms.txt", "dest": "/api/index" },
+    { "src": "/\\.well-known/ard\\.json", "dest": "/api/index" },
     { "src": "/", "dest": "/api/index" },
     { "handle": "filesystem" },
     { "src": "/((?!assets/).*)", "dest": "/api/index" }

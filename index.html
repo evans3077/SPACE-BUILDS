@@ -21,13 +21,23 @@
       name="twitter:description"
       content="Shop custom-curated AI workstations, developer setups, gaming rigs, graphic design displays, creator studios, and electronics with tiered bundle savings."
     />
+    <link rel="ard" type="application/json" href="/.well-known/ard.json" />
+    <link rel="llms-txt" type="text/plain" href="/llms.txt" />
     <!--SSR_HEAD-->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
       rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
     />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
   </head>
   <body>
     <div id="root"></div>

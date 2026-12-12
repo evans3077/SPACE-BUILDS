@@ -29,8 +29,14 @@ function sanitizeRuntimeError(err: unknown): string {
 }
 
 function wantsHtmlResponse(req: IncomingMessage): boolean {
-  const url = req.url || '/';
-  if (url.startsWith('/api/') || url === '/sitemap.xml' || url === '/robots.txt') {
+  const url = (req.url || '/').split('?')[0];
+  if (
+    url.startsWith('/api/') ||
+    url === '/sitemap.xml' ||
+    url === '/robots.txt' ||
+    url === '/llms.txt' ||
+    url === '/.well-known/ard.json'
+  ) {
     return false;
   }
   const accept = String(req.headers.accept || '');

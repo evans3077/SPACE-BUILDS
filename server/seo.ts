@@ -22,7 +22,13 @@ export function resolveTrustedBaseUrl(req: Request): string {
     return configuredAppUrl;
   }
 
-  const trustedHosts = new Set<string>(['localhost', '127.0.0.1', 'localhost:3000', '127.0.0.1:3000']);
+  const trustedHosts = new Set<string>([
+    'localhost',
+    '127.0.0.1',
+    'localhost:3000',
+    '127.0.0.1:3000',
+    'spacebuilds.vercel.app',
+  ]);
   const vercelUrl = (process.env.VERCEL_URL || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
   if (vercelUrl && isValidHostnameWithOptionalPort(vercelUrl)) {
     trustedHosts.add(vercelUrl.toLowerCase());
@@ -254,6 +260,8 @@ function buildRouteHeadModel(req: Request, db: SpaceBuildsDatabase) {
 
   const tags: string[] = [
     `<link rel="canonical" href="${escapeHtml(canonical)}" />`,
+    `<link rel="ard" type="application/json" href="/.well-known/ard.json" />`,
+    `<link rel="llms-txt" type="text/plain" href="/llms.txt" />`,
     `<meta property="og:url" content="${escapeHtml(canonical)}" />`,
     `<meta property="og:image" content="${escapeHtml(ogImage)}" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
@@ -305,6 +313,7 @@ export function applySsrHeadToHtml(template: string, req: Request, db: SpaceBuil
   const safeDesc = escapeHtml(description);
 
   return template
+    .replace(/<link\s+rel="(?:ard|llms-txt)"[^>]*>\s*/gi, '')
     .replace(
       /<html\s+lang="([^"]*)"(?![^>]*data-theme=)/i,
       `<html lang="$1" data-theme="${escapeHtml(themeKey)}" data-theme-mode="${escapeHtml(themeMode)}" data-hero-mode="${escapeHtml(heroMode)}" data-layout-variant="${escapeHtml(layoutVariant)}"`
@@ -356,4 +365,172 @@ export function buildSitemapXml(req: Request, db: SpaceBuildsDatabase): string {
 export function buildRobotsTxt(req: Request): string {
   const baseUrl = getBaseUrl(req);
   return `User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/admin\n\nSitemap: ${baseUrl}/sitemap.xml\n`;
+}
+
+export function buildLlmsTxt(req: Request, db: SpaceBuildsDatabase): string {
+  const baseUrl = getBaseUrl(req);
+  const storeName = db.storeProfile.storeName || storeConfig.identity.storeName;
+  const tagline = db.storeProfile.tagline || storeConfig.identity.tagline;
+  const about = (db.storeProfile.aboutText || storeConfig.seo.defaultDescription).replace(/\s+/g, ' ').trim();
+  const categories = getCategorySummaries(db);
+  const activeBuilds = db.builds
+    .filter((b) => b.isActive)
+    .sort((a, b) => a.displayOrder - b.displayOrder);
+  const currencies = db.currencies.filter((c) => c.isActive).map((c) => c.code);
+
+  const lines: string[] = [
+    `# ${storeName}`,
+    '',
+    `> ${tagline}. ${about} Multi-currency pricing supported (${currencies.join(', ') || 'USD, GBP, KES'}) with category-locked custom workstation builds and live inventory.`,
+    '',
+    '## Storefront Navigation',
+    `- [Storefront Home](${baseUrl}/): Featured custom builds carousel, compatibility highlights, and curated hardware catalog.`,
+    `- [${storeConfig.terminology.catalogTitle}](${baseUrl}/shop): Filterable catalog by category, brand, specs, stock availability, deals, and price range.`,
+    `- [${storeConfig.terminology.communityTitle}](${baseUrl}/community): Browse community-published custom setups and clone any stack into the configurator.`,
+    `- [Track Order](${baseUrl}/track): Live order verification, bench-test status, and courier delivery milestones.`,
+    `- [Member Portal](${baseUrl}/account): Customer sign-in, saved hardware builds, promo codes, and referral tracking.`,
+    '',
+    `## ${storeConfig.terminology.bundlePlural}`,
+    ...activeBuilds.map(
+      (b) =>
+        `- [${b.name}](${baseUrl}/builds/${b.slug}): ${b.personaTag}. ${b.geoSummary || b.heroHeadline}`
+    ),
+    '',
+    '## Hardware Categories',
+    ...categories.map(
+      (c) =>
+        `- [${c.name}](${baseUrl}/categories/${c.slug}): ${c.productCount} products (${c.subcategories.slice(0, 5).join(', ')})`
+    ),
+    '',
+    '## Policies & Trust',
+    ...db.legalDocuments.map(
+      (doc) => `- [${doc.title}](${baseUrl}/policies/${doc.slug}): Official ${storeName} ${doc.title.toLowerCase()}.`
+    ),
+    '',
+    '## Machine-Readable Discovery & APIs',
+    `- [Agentic Resource Discovery (ARD)](${baseUrl}/.well-known/ard.json): JSON manifest of storefront endpoints, schemas, and WebMCP actions.`,
+    `- [XML Sitemap](${baseUrl}/sitemap.xml): Canonical URL index across builds, categories, products, and policies.`,
+    `- [Catalog Search API](${baseUrl}/api/catalog/products): JSON hardware search with category, brand, spec, deals, stock, sort, and price filters.`,
+    `- [Storefront Home API](${baseUrl}/api/storefront/home): Active custom builds, default slot SKUs, and category summaries.`,
+    '',
+  ];
+
+  return lines.join('\n');
+}
+
+export function buildArdManifest(req: Request, db: SpaceBuildsDatabase): Record<string, unknown> {
+  const baseUrl = getBaseUrl(req);
+  const storeName = db.storeProfile.storeName || storeConfig.identity.storeName;
+  const description = (db.storeProfile.aboutText || storeConfig.seo.defaultDescription).trim();
+  const categories = getCategorySummaries(db);
+  const activeBuilds = db.builds
+    .filter((b) => b.isActive)
+    .sort((a, b) => a.displayOrder - b.displayOrder);
+  const activeCurrencies = db.currencies.filter((c) => c.isActive).map((c) => c.code);
+
+  return {
+    schema_version: '1.0',
+    name: storeName,
+    description,
+    url: baseUrl,
+    llms_txt: `${baseUrl}/llms.txt`,
+    sitemap: `${baseUrl}/sitemap.xml`,
+    robots: `${baseUrl}/robots.txt`,
+    capabilities: [
+      'catalog-search',
+      'custom-build-configuration',
+      'order-tracking',
+      'multi-currency-pricing',
+      'webmcp',
+    ],
+    supported_currencies: activeCurrencies.length > 0 ? activeCurrencies : ['USD', 'GBP', 'KES'],
+    endpoints: {
+      storefront_bootstrap: {
+        method: 'GET',
+        url: `${baseUrl}/api/storefront/bootstrap`,
+        content_type: 'application/json',
+      },
+      storefront_home: {
+        method: 'GET',
+        url: `${baseUrl}/api/storefront/home`,
+        content_type: 'application/json',
+      },
+      catalog_search: {
+        method: 'GET',
+        url: `${baseUrl}/api/catalog/products`,
+        content_type: 'application/json',
+        query_parameters: [
+          'search',
+          'category',
+          'subcategory',
+          'brand',
+          'build',
+          'spec',
+          'deals',
+          'inStock',
+          'minPriceUsd',
+          'maxPriceUsd',
+          'sort',
+          'page',
+          'limit',
+        ],
+      },
+      product_detail: {
+        method: 'GET',
+        url: `${baseUrl}/api/catalog/products/{slugOrSku}`,
+        content_type: 'application/json',
+      },
+      custom_build_detail: {
+        method: 'GET',
+        url: `${baseUrl}/api/builds/{slug}`,
+        content_type: 'application/json',
+      },
+      cart_quote: {
+        method: 'POST',
+        url: `${baseUrl}/api/cart/quote`,
+        content_type: 'application/json',
+      },
+      order_tracking: {
+        method: 'GET',
+        url: `${baseUrl}/api/orders/track/{orderNumber}`,
+        content_type: 'application/json',
+        query_parameters: ['email'],
+      },
+    },
+    actions: [
+      {
+        name: 'search_hardware_catalog',
+        description: 'Search and filter workstations, laptops, GPUs, monitors, and peripherals.',
+        method: 'GET',
+        endpoint: `${baseUrl}/api/catalog/products`,
+        page_url: `${baseUrl}/shop`,
+      },
+      {
+        name: 'inspect_custom_build',
+        description: 'Inspect slot hardware, compatibility swap pools, and tiered bundle discounts for a custom build.',
+        method: 'GET',
+        endpoint: `${baseUrl}/api/builds/{slug}`,
+        page_url: `${baseUrl}/builds/ai-workforce`,
+      },
+      {
+        name: 'track_customer_order',
+        description: 'Look up order fulfillment status, bench verification notes, and delivery milestones by order number.',
+        method: 'GET',
+        endpoint: `${baseUrl}/api/orders/track/{orderNumber}`,
+        page_url: `${baseUrl}/track`,
+      },
+    ],
+    featured_builds: activeBuilds.map((b) => ({
+      slug: b.slug,
+      name: b.name,
+      url: `${baseUrl}/builds/${b.slug}`,
+      api_url: `${baseUrl}/api/builds/${b.slug}`,
+    })),
+    categories: categories.map((c) => ({
+      slug: c.slug,
+      name: c.name,
+      url: `${baseUrl}/categories/${c.slug}`,
+      product_count: c.productCount,
+    })),
+  };
 }

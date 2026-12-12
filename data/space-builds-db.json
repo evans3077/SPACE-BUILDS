@@ -324,7 +324,7 @@
         "2TB PCIe Gen4 NVMe",
         "ISV-Certified Chassis"
       ],
-      "imageUrl": "/assets/products/sb-sys-001.png",
+      "imageUrl": "/assets/products/sb-sys-001.webp",
       "isActive": true,
       "seo": {
         "title": "HP Z2 Tower G9 AI Workstation (Core i9-14900K, RTX 4090 24GB, 64GB DDR5, 2TB NVMe) | Space Builds",
@@ -374,7 +374,7 @@
         "16-inch WQUXGA IPS",
         "Dual Thunderbolt 4"
       ],
-      "imageUrl": "/assets/products/sb-sys-002.avif",
+      "imageUrl": "/assets/products/sb-sys-002.webp",
       "isActive": true,
       "seo": {
         "title": "Lenovo ThinkPad P16 Gen 2 Mobile Workstation (Core i9-14900HX, 64GB DDR5, 1TB NVMe) | Space Builds",
@@ -577,7 +577,7 @@
         "64GB DDR5",
         "Dual 2TB NVMe Tool-Free Chassis"
       ],
-      "imageUrl": "/assets/products/sb-sys-006.png",
+      "imageUrl": "/assets/products/sb-sys-006.webp",
       "isActive": true,
       "seo": {
         "title": "ASUS ProArt Station PD5 Creative Tower (Core i9-14900, RTX 4070 Ti Super, 64GB DDR5, 2TB NVMe) | Space Builds",
@@ -729,7 +729,7 @@
         "1TB NVMe SSD",
         "15.6-inch InfinityEdge FHD+"
       ],
-      "imageUrl": "/assets/products/sb-sys-009.avif",
+      "imageUrl": "/assets/products/sb-sys-009.webp",
       "isActive": true,
       "seo": {
         "title": "Dell XPS 15 9530 Performance Laptop (Core i7-13700H, 32GB DDR5, 1TB NVMe, RTX 4060) | Space Builds",
@@ -780,7 +780,7 @@
         "32GB DDR5",
         "1TB NVMe"
       ],
-      "imageUrl": "/assets/products/sb-sys-010.avif",
+      "imageUrl": "/assets/products/sb-sys-010.webp",
       "isActive": true,
       "seo": {
         "title": "HP OMEN 16 Transcend Gaming Laptop (Core i7-14700HX, RTX 4070 8GB, 240Hz QHD+, 32GB) | Space Builds",
@@ -828,7 +828,7 @@
         "4th-Gen Tensor Cores",
         "Dual-Axial Flow Cooling"
       ],
-      "imageUrl": "/assets/products/sb-gpu-001.jpg",
+      "imageUrl": "/assets/products/sb-gpu-001.webp",
       "isActive": true,
       "seo": {
         "title": "NVIDIA GeForce RTX 4090 Founders Edition (24GB GDDR6X, Ada Lovelace, PCIe 4.0 x16) | Space Builds",
@@ -924,7 +924,7 @@
         "Onboard Voltage Regulation",
         "Intel XMP 3.0"
       ],
-      "imageUrl": "/assets/products/sb-ram-001.avif",
+      "imageUrl": "/assets/products/sb-ram-001.webp",
       "isActive": true,
       "seo": {
         "title": "Corsair Vengeance DDR5 64GB (2x32GB) 5600MHz Workstation Memory Kit | Space Builds",
@@ -972,7 +972,7 @@
         "0.03ms GtG",
         "Anti-Glare Low Reflection"
       ],
-      "imageUrl": "/assets/products/sb-mon-001.jpg",
+      "imageUrl": "/assets/products/sb-mon-001.webp",
       "isActive": true,
       "seo": {
         "title": "LG UltraGear 27GS95QE 27\" QHD 240Hz OLED Gaming Monitor (0.03ms, G-Sync) | Space Builds",
@@ -1071,7 +1071,7 @@
         "95% DCI-P3",
         "90W USB-C KVM"
       ],
-      "imageUrl": "/assets/products/sb-mon-003.avif",
+      "imageUrl": "/assets/products/sb-mon-003.webp",
       "isActive": true,
       "seo": {
         "title": "BenQ DesignVue PD2706U 27\" 4K UHD IPS Creator Monitor (95% P3, 90W USB-C) | Space Builds",
@@ -1119,7 +1119,7 @@
         "99% sRGB",
         "HP Eye Ease"
       ],
-      "imageUrl": "/assets/products/sb-mon-004.jpg",
+      "imageUrl": "/assets/products/sb-mon-004.webp",
       "isActive": true,
       "seo": {
         "title": "HP Series 5 24\" FHD IPS Ergonomic Office Monitor (100Hz, Anti-Glare) | Space Builds",
@@ -1168,7 +1168,7 @@
         "Thunderbolt 4 140W PD",
         "Integrated KVM"
       ],
-      "imageUrl": "/assets/products/sb-mon-005.png",
+      "imageUrl": "/assets/products/sb-mon-005.webp",
       "isActive": true,
       "seo": {
         "title": "Dell UltraSharp U2725QE 27\" 4K UHD Thunderbolt 4 Hub Monitor (IPS Black, 140W PD) | Space Builds",
@@ -1217,7 +1217,7 @@
         "Single-Cable USB-C + Mini HDMI",
         "Slim Kickstand"
       ],
-      "imageUrl": "/assets/products/sb-mon-006.jpg",
+      "imageUrl": "/assets/products/sb-mon-006.webp",
       "isActive": true,
       "seo": {
         "title": "Acer PM161Q 15.6\" Full HD IPS Portable Dual-Display Monitor (USB-C) | Space Builds",
@@ -1266,7 +1266,7 @@
         "99% DCI-P3",
         "Built-In KVM + 90W USB-C"
       ],
-      "imageUrl": "/assets/products/sb-mon-008.jpg",
+      "imageUrl": "/assets/products/sb-mon-008.webp",
       "isActive": true,
       "seo": {
         "title": "Acer Predator X27U 27\" WQHD 240Hz OLED Gaming Monitor (0.03ms, KVM USB-C 90W) | Space Builds",
@@ -1315,7 +1315,7 @@
         "Constant Force Lift",
         "360-Degree Rotation"
       ],
-      "imageUrl": "/assets/products/sb-mon-007.jpg",
+      "imageUrl": "/assets/products/sb-mon-007.webp",
       "isActive": true,
       "seo": {
         "title": "Ergotron LX Single Monitor Arm Desk Mount (Aluminum, VESA 75/100) | Space Builds",
@@ -1699,7 +1699,7 @@
         "LED Touch Mute Panel",
         "5/8-in Thread"
       ],
-      "imageUrl": "/assets/products/sb-aud-002.avif",
+      "imageUrl": "/assets/products/sb-aud-002.webp",
       "isActive": true,
       "seo": {
         "title": "Shure MV7+ Podcast XLR/USB-C Dynamic Microphone (Auto Level Mode, Real-Time Denoiser) | Space Builds",
@@ -1748,7 +1748,7 @@
         "Ultra-Clear 10mm Boom Mic",
         "USB-C Dongle"
       ],
-      "imageUrl": "/assets/products/sb-aud-003.avif",
+      "imageUrl": "/assets/products/sb-aud-003.webp",
       "isActive": true,
       "seo": {
         "title": "HP HyperX Cloud III Wireless Gaming & Studio Headset (120h Battery, DTS Headphone:X) | Space Builds",
@@ -1795,7 +1795,7 @@
         "2900–7000K Bi-Color",
         "Desk Clamp & Ball Mount"
       ],
-      "imageUrl": "/assets/products/sb-aud-004.avif",
+      "imageUrl": "/assets/products/sb-aud-004.webp",
       "isActive": true,
       "seo": {
         "title": "Elgato Ring Light Wi-Fi Bi-Color Studio LED Light (2500 Lumens, CRI 96+) | Space Builds",
@@ -1891,7 +1891,7 @@
         "SD 4.0 Reader",
         "GbE"
       ],
-      "imageUrl": "/assets/products/sb-con-002.avif",
+      "imageUrl": "/assets/products/sb-con-002.webp",
       "isActive": true,
       "seo": {
         "title": "Anker 577 Thunderbolt Docking Station (13-in-1, 85W Charging, Dual 4K Display) | Space Builds",
@@ -1940,7 +1940,7 @@
         "Fits 14–16-inch Laptops",
         "Spill-Resistant Cordura"
       ],
-      "imageUrl": "/assets/products/sb-con-003.avif",
+      "imageUrl": "/assets/products/sb-con-003.webp",
       "isActive": true,
       "seo": {
         "title": "Tomtoc 360 Protective 16\" Laptop Shoulder Sleeve & Accessory Organizer | Space Builds",
@@ -2323,7 +2323,7 @@
         "Built-In S Pen",
         "Titanium Frame"
       ],
-      "imageUrl": "/assets/products/sb-mob-006.jpg",
+      "imageUrl": "/assets/products/sb-mob-006.webp",
       "isActive": true,
       "seo": {
         "title": "Samsung Galaxy S24 Ultra 256GB 5G Smartphone (Titanium, Integrated S Pen) | Space Builds",

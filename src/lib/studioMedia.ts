@@ -1,13 +1,13 @@
-import studioWorkstationImg from '../assets/images/studio_workstation_pc_1796472561397.jpg';
-import studioComponentsImg from '../assets/images/studio_pc_components_1796472587629.jpg';
-import studioLaptopImg from '../assets/images/studio_pro_laptop_1796472564107.jpg';
-import studioMonitorImg from '../assets/images/studio_ultrawide_monitor_1796472563674.jpg';
-import studioKeyboardImg from '../assets/images/studio_mechanical_keyboard_1796472564152.jpg';
-import studioMouseImg from '../assets/images/studio_ergonomic_mouse_1796472565428.jpg';
-import studioPenDisplayImg from '../assets/images/studio_pen_display_1796472564308.jpg';
-import studioCreatorAvImg from '../assets/images/studio_creator_av_1796472564637.jpg';
-import studioPowerDockImg from '../assets/images/studio_power_dock_1796472564683.jpg';
-import studioMobileImg from '../assets/images/studio_mobile_ecosystem_1796472565555.jpg';
+import studioWorkstationImg from '../assets/images/studio_workstation_pc_1796472561397.webp';
+import studioComponentsImg from '../assets/images/studio_pc_components_1796472587629.webp';
+import studioLaptopImg from '../assets/images/studio_pro_laptop_1796472564107.webp';
+import studioMonitorImg from '../assets/images/studio_ultrawide_monitor_1796472563674.webp';
+import studioKeyboardImg from '../assets/images/studio_mechanical_keyboard_1796472564152.webp';
+import studioMouseImg from '../assets/images/studio_ergonomic_mouse_1796472565428.webp';
+import studioPenDisplayImg from '../assets/images/studio_pen_display_1796472564308.webp';
+import studioCreatorAvImg from '../assets/images/studio_creator_av_1796472564637.webp';
+import studioPowerDockImg from '../assets/images/studio_power_dock_1796472564683.webp';
+import studioMobileImg from '../assets/images/studio_mobile_ecosystem_1796472565555.webp';
 
 export type StudioVisualKind =
   | 'workstation'

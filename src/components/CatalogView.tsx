@@ -1059,15 +1059,26 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           </div>
 
           {/* Search + Sort + Responsive Filter Toggle */}
-          <div className="flex flex-wrap items-center gap-2.5 sm:flex-nowrap">
+          <form
+            role="search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setPage(1);
+            }}
+            toolname="search_hardware_catalog"
+            tooldescription="Search and sort custom workstations, laptops, monitors, GPUs, and peripherals in the Space Builds catalog."
+            className="flex flex-wrap items-center gap-2.5 sm:flex-nowrap"
+          >
             <div className="relative w-full sm:w-64 sm:flex-none">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-secondary)]" />
               <input
                 type="search"
+                name="search"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder={storeConfig.terminology.searchPlaceholder}
                 aria-label="Search catalog products"
+                toolparamdescription="Keyword search for product name, SKU, manufacturer brand, category, or technical specification."
                 className="h-11 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-9 pr-3 text-sm text-[var(--text-primary)] outline-none transition-colors focus:border-[var(--brand-primary)]"
                 style={{ borderRadius: 'var(--radius-button)' }}
               />
@@ -1078,11 +1089,13 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             </label>
             <select
               id="catalog-sort-select"
+              name="sort"
               value={sortMode}
               onChange={(e) => {
                 setSortMode(e.target.value as SortMode);
                 setPage(1);
               }}
+              toolparamdescription="Result sort order: featured, price-asc, price-desc, or stock-desc."
               className="h-11 min-w-0 flex-1 cursor-pointer border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] outline-none transition-colors hover:border-[var(--brand-primary)] focus:border-[var(--brand-primary)] sm:flex-none"
               style={{ borderRadius: 'var(--radius-button)' }}
               aria-label="Sort catalog"
@@ -1112,7 +1125,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                 <span className="font-mono-num">({activeFilterCount})</span>
               )}
             </button>
-          </div>
+          </form>
         </div>
       </div>
 
@@ -1327,7 +1340,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           </div>
 
           {/* Product Column */}
-          <div className="min-w-0 flex-1 transition-all duration-200">
+          <div className="min-w-0 flex-1">
             {/* Removable Active-Filter Chips Above Grid */}
             {activeChips.length > 0 && (
               <div
@@ -1360,7 +1373,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
 
             {/* Gallery-Clean Studio Product Grid */}
             {loading ? (
-              <div className={`grid transition-all duration-200 ${gridColumnClass}`}>
+              <div className={`grid ${gridColumnClass}`}>
                 {[1, 2, 3, 4, 5, 6].map((n) => (
                   <div key={n} className="space-y-3 opacity-60">
                     <div
@@ -1419,7 +1432,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             ) : (
               <>
                 <div
-                  className={`grid transition-all duration-200 ${gridColumnClass}`}
+                  className={`grid ${gridColumnClass}`}
                   style={{ columnGap: layoutVariant === 'express-mobile' ? undefined : 'var(--grid-gap, 1.75rem)' }}
                 >
                   {sortedProducts.map((product) => {
@@ -1499,7 +1512,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                                   e.stopPropagation();
                                   onAddStandaloneItem(product);
                                 }}
-                                className="sb-hover-reveal-cta absolute bottom-3 right-3 h-9 items-center gap-1.5 whitespace-nowrap px-3.5 text-xs font-semibold shadow-sm transition-all duration-200 translate-y-1.5 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100 active:scale-[0.97]"
+                                className="sb-hover-reveal-cta absolute bottom-3 right-3 h-9 items-center gap-1.5 whitespace-nowrap px-3.5 text-xs font-semibold shadow-sm transition-[transform,opacity] duration-200 translate-y-1.5 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100 active:scale-[0.97]"
                                 style={{
                                   backgroundColor: 'var(--brand-primary)',
                                   color: 'var(--on-primary)',

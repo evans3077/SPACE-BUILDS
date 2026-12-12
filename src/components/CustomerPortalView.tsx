@@ -331,7 +331,24 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
             ))}
           </div>
 
-          <form onSubmit={handleAuthSubmit} className="mt-5 space-y-3">
+          <form
+            onSubmit={handleAuthSubmit}
+            toolname={
+              mode === 'login'
+                ? 'sign_in_member_account'
+                : mode === 'register'
+                  ? 'register_member_account'
+                  : 'reset_member_password'
+            }
+            tooldescription={
+              mode === 'login'
+                ? 'Sign in to the Space Builds member portal to access saved custom builds, order tracking, and referral commissions.'
+                : mode === 'register'
+                  ? 'Create a Space Builds member account to save custom builds and unlock member discounts.'
+                  : 'Request or confirm a single-use password recovery code for a Space Builds member account.'
+            }
+            className="mt-5 space-y-3"
+          >
             {mode === 'register' && (
               <div>
                 <label htmlFor="cust-name" className="block text-xs font-semibold text-[var(--text-primary)]">
@@ -339,10 +356,12 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                 </label>
                 <input
                   id="cust-name"
+                  name="fullName"
                   type="text"
                   required
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
+                  toolparamdescription="Customer full name for account creation."
                   className="mt-1 h-10 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-sm"
                   style={{ borderRadius: 'var(--radius-button)' }}
                 />
@@ -355,10 +374,12 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               </label>
               <input
                 id="cust-email"
+                name="email"
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                toolparamdescription="Member email address associated with the Space Builds account."
                 className="mt-1 h-10 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-sm"
                 style={{ borderRadius: 'var(--radius-button)' }}
               />
@@ -386,10 +407,12 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                 </div>
                 <input
                   id="cust-password"
+                  name="password"
                   type="password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
+                  toolparamdescription="Account password (at least 6 characters)."
                   className="mt-1 h-10 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-sm"
                   style={{ borderRadius: 'var(--radius-button)' }}
                 />
@@ -417,11 +440,13 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                   </div>
                   <input
                     id="reset-code"
+                    name="resetToken"
                     type="text"
                     required
                     value={resetTokenInput}
                     onChange={(e) => setResetTokenInput(e.target.value)}
                     placeholder="Paste the code sent to your email"
+                    toolparamdescription="Single-use password recovery token sent to the member email."
                     className="font-mono-num mt-1 h-10 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-xs"
                     style={{ borderRadius: 'var(--radius-button)' }}
                   />
@@ -436,11 +461,13 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                   </label>
                   <input
                     id="reset-new-password"
+                    name="newPassword"
                     type="password"
                     required
                     minLength={6}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
+                    toolparamdescription="New account password with at least 6 characters."
                     className="mt-1 h-10 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-sm"
                     style={{ borderRadius: 'var(--radius-button)' }}
                   />
@@ -455,10 +482,12 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                 </label>
                 <input
                   id="cust-ref"
+                  name="referralCode"
                   type="text"
                   value={referralCode}
                   onChange={(e) => setReferralCode(e.target.value)}
                   placeholder="ALEX-SPACE"
+                  toolparamdescription="Optional member referral code."
                   className="mt-1 h-10 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-sm"
                   style={{ borderRadius: 'var(--radius-button)' }}
                 />

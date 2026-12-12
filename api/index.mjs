@@ -133,7 +133,7 @@ var spaceHardwareConfig = {
     physicalAddress: "480 Townsend St, Suite 210",
     city: "San Francisco",
     country: "United States",
-    logoUrl: "/assets/products/sb-sys-001.png"
+    logoUrl: "/assets/products/sb-sys-001.webp"
   },
   terminology: {
     bundleSingular: "Custom Build",
@@ -216,7 +216,7 @@ var spaceHardwareConfig = {
   seo: {
     defaultTitleSuffix: "Space Builds",
     defaultDescription: "Configure custom workstations, AI labs, creator studios, and modular electronics bundles with live compatibility locks and multi-currency pricing.",
-    defaultOgImagePath: "/assets/products/sb-sys-001.png",
+    defaultOgImagePath: "/assets/products/sb-sys-001.webp",
     sampleOrderNumber: "SB-2026-1042",
     sameAsUrls: []
   },
@@ -1240,7 +1240,7 @@ var SEED_CATALOG = {
       "related_add_ons": "SB-PWR-001;SB-STR-001;SB-MON-005;SB-PER-001",
       "key_specs": "24GB GDDR6X RTX 4090, 64GB DDR5-5600, 2TB PCIe Gen4 NVMe, ISV-Certified Chassis",
       "seo_keywords": "HP Z2 Tower G9 workstation RTX 4090 24GB local LLM AI PC",
-      "image_url": "/assets/products/sb-sys-001.png"
+      "image_url": "/assets/products/sb-sys-001.webp"
     },
     {
       "sku": "SB-SYS-002",
@@ -1258,7 +1258,7 @@ var SEED_CATALOG = {
       "related_add_ons": "SB-MON-006;SB-CON-001;SB-PER-002;SB-CON-003",
       "key_specs": "64GB DDR5-5600 RAM, 1TB PCIe Gen4 NVMe, 16-inch WQUXGA IPS, Dual Thunderbolt 4",
       "seo_keywords": "Lenovo ThinkPad P16 Gen 2 developer mobile workstation 64GB RAM",
-      "image_url": "/assets/products/sb-sys-002.avif"
+      "image_url": "/assets/products/sb-sys-002.webp"
     },
     {
       "sku": "SB-SYS-003",
@@ -1330,7 +1330,7 @@ var SEED_CATALOG = {
       "related_add_ons": "SB-MON-003;SB-PER-006;SB-AUD-001;SB-AUD-002",
       "key_specs": "Core i9-14900, RTX 4070 Ti Super 16GB, 64GB DDR5, Dual 2TB NVMe Tool-Free Chassis",
       "seo_keywords": "ASUS ProArt Station PD5 creator workstation 4K editing graphic design PC",
-      "image_url": "/assets/products/sb-sys-006.png"
+      "image_url": "/assets/products/sb-sys-006.webp"
     },
     {
       "sku": "SB-SYS-007",
@@ -1384,7 +1384,7 @@ var SEED_CATALOG = {
       "related_add_ons": "SB-MON-005;SB-CON-001;SB-PER-001;SB-CON-003",
       "key_specs": "Intel Core i7-13700H, 32GB DDR5-4800, 1TB NVMe SSD, 15.6-inch InfinityEdge FHD+",
       "seo_keywords": "Dell XPS 15 9530 developer laptop 32GB DDR5 InfinityEdge display",
-      "image_url": "/assets/products/sb-sys-009.avif"
+      "image_url": "/assets/products/sb-sys-009.webp"
     },
     {
       "sku": "SB-SYS-010",
@@ -1402,7 +1402,7 @@ var SEED_CATALOG = {
       "related_add_ons": "SB-MON-001;SB-PER-003;SB-AUD-003;SB-CON-003",
       "key_specs": "RTX 4070 8GB, Core i7-14700HX, 240Hz QHD+ Anti-Glare, 32GB DDR5, 1TB NVMe",
       "seo_keywords": "HP OMEN 16 gaming laptop RTX 4070 240Hz QHD+ HyperX audio",
-      "image_url": "/assets/products/sb-sys-010.avif"
+      "image_url": "/assets/products/sb-sys-010.webp"
     },
     {
       "sku": "SB-GPU-001",
@@ -1420,7 +1420,7 @@ var SEED_CATALOG = {
       "related_add_ons": "SB-PWR-001;SB-STR-001",
       "key_specs": "24GB GDDR6X, 16,384 CUDA Cores, 4th-Gen Tensor Cores, Dual-Axial Flow Cooling",
       "seo_keywords": "NVIDIA GeForce RTX 4090 Founders Edition 24GB VRAM AI compute GPU",
-      "image_url": "/assets/products/sb-gpu-001.jpg"
+      "image_url": "/assets/products/sb-gpu-001.webp"
     },
     {
       "sku": "SB-STR-001",
@@ -1456,7 +1456,7 @@ var SEED_CATALOG = {
       "related_add_ons": "SB-SYS-001",
       "key_specs": "64GB (2x32GB) DDR5, 5600MT/s CL40, Onboard Voltage Regulation, Intel XMP 3.0",
       "seo_keywords": "Corsair Vengeance DDR5 64GB workstation memory kit AI RAM upgrade",
-      "image_url": "/assets/products/sb-ram-001.avif"
+      "image_url": "/assets/products/sb-ram-001.webp"
     },
     {
       "sku": "SB-MON-001",
@@ -1474,7 +1474,7 @@ var SEED_CATALOG = {
       "related_add_ons": "SB-MON-007;SB-CON-004",
       "key_specs": "27-inch QHD 2560x1440 OLED, 240Hz Refresh, 0.03ms GtG, Anti-Glare Low Reflection",
       "seo_keywords": "LG UltraGear 27GS95QE 27 inch 240Hz OLED gaming monitor",
-      "image_url": "/assets/products/sb-mon-001.jpg"
+      "image_url": "/assets/products/sb-mon-001.webp"
     },
     {
       "sku": "SB-MON-002",
@@ -1510,7 +1510,7 @@ var SEED_CATALOG = {
       "related_add_ons": "SB-MON-007;SB-CON-004",
       "key_specs": "27-inch 4K UHD IPS, Pantone Validated Delta E <= 3, 95% DCI-P3, 90W USB-C KVM",
       "seo_keywords": "BenQ PD2706U 27 inch 4K creator monitor Pantone calibrated designer display",
-      "image_url": "/assets/products/sb-mon-003.avif"
+      "image_url": "/assets/products/sb-mon-003.webp"
     },
     {
       "sku": "SB-MON-004",
@@ -1528,7 +1528,7 @@ var SEED_CATALOG = {
       "related_add_ons": "SB-MON-007;SB-CON-002",
       "key_specs": "23.8-inch FHD 1920x1080 IPS, 100Hz Smooth Refresh, 99% sRGB, HP Eye Ease",
       "seo_keywords": "HP Series 5 24 inch FHD IPS office monitor home office display",
-      "image_url": "/assets/products/sb-mon-004.jpg"
+      "image_url": "/assets/products/sb-mon-004.webp"
     },
     {
       "sku": "SB-MON-005",
@@ -1546,7 +1546,7 @@ var SEED_CATALOG = {
       "related_add_ons": "SB-MON-007;SB-CON-004",
       "key_specs": "27-inch 4K IPS Black 3000:1, 120Hz Refresh, Thunderbolt 4 140W PD, Integrated KVM",
       "seo_keywords": "Dell UltraSharp U2725QE 4K Thunderbolt 4 hub workstation monitor",
-      "image_url": "/assets/products/sb-mon-005.png"
+      "image_url": "/assets/products/sb-mon-005.webp"
     },
     {
       "sku": "SB-MON-006",
@@ -1564,7 +1564,7 @@ var SEED_CATALOG = {
       "related_add_ons": "SB-SYS-002;SB-SYS-003;SB-CON-003",
       "key_specs": "15.6-inch 1080p IPS Portable Panel, Single-Cable USB-C + Mini HDMI, Slim Kickstand",
       "seo_keywords": "Acer PM161Q portable USB-C laptop extension monitor travel dual display",
-      "image_url": "/assets/products/sb-mon-006.jpg"
+      "image_url": "/assets/products/sb-mon-006.webp"
     },
     {
       "sku": "SB-MON-008",
@@ -1582,7 +1582,7 @@ var SEED_CATALOG = {
       "related_add_ons": "SB-MON-007;SB-SYS-004;SB-SYS-005",
       "key_specs": "27-inch 2560x1440 OLED, 240Hz Refresh, 99% DCI-P3, Built-In KVM + 90W USB-C",
       "seo_keywords": "Acer Predator X27U 27 inch OLED 240Hz gaming monitor",
-      "image_url": "/assets/products/sb-mon-008.jpg"
+      "image_url": "/assets/products/sb-mon-008.webp"
     },
     {
       "sku": "SB-MON-007",
@@ -1600,7 +1600,7 @@ var SEED_CATALOG = {
       "related_add_ons": "SB-MON-001;SB-MON-002;SB-MON-003",
       "key_specs": "Supports Displays up to 34-inch / 25 lbs, Constant Force Lift, 360-Degree Rotation",
       "seo_keywords": "Ergotron LX monitor arm ergonomic VESA desk mount",
-      "image_url": "/assets/products/sb-mon-007.jpg"
+      "image_url": "/assets/products/sb-mon-007.webp"
     },
     {
       "sku": "SB-PER-001",
@@ -1744,7 +1744,7 @@ var SEED_CATALOG = {
       "related_add_ons": "SB-AUD-001;SB-AUD-003",
       "key_specs": "Dual XLR & USB-C Outputs, Voice Isolation Tech, LED Touch Mute Panel, 5/8-in Thread",
       "seo_keywords": "Shure MV7+ XLR USB-C podcast broadcast microphone",
-      "image_url": "/assets/products/sb-aud-002.avif"
+      "image_url": "/assets/products/sb-aud-002.webp"
     },
     {
       "sku": "SB-AUD-003",
@@ -1762,7 +1762,7 @@ var SEED_CATALOG = {
       "related_add_ons": "SB-SYS-003;SB-SYS-004",
       "key_specs": "53mm Angled Drivers, 120-Hour Battery Life, Ultra-Clear 10mm Boom Mic, USB-C Dongle",
       "seo_keywords": "HP HyperX Cloud III wireless headset gaming home office audio",
-      "image_url": "/assets/products/sb-aud-003.avif"
+      "image_url": "/assets/products/sb-aud-003.webp"
     },
     {
       "sku": "SB-AUD-004",
@@ -1780,7 +1780,7 @@ var SEED_CATALOG = {
       "related_add_ons": "SB-AUD-001;SB-AUD-002",
       "key_specs": "2,500 Lumens Edge-Lit Osram LEDs, 2900\u20137000K Bi-Color, Desk Clamp & Ball Mount",
       "seo_keywords": "Elgato Ring Light CRI 96 streaming creator studio LED lighting",
-      "image_url": "/assets/products/sb-aud-004.avif"
+      "image_url": "/assets/products/sb-aud-004.webp"
     },
     {
       "sku": "SB-CON-001",
@@ -1816,7 +1816,7 @@ var SEED_CATALOG = {
       "related_add_ons": "SB-SYS-003;SB-MON-004",
       "key_specs": "13-in-1 Port Array, 85W Upstream Laptop PD + 18W Phone USB-C, SD 4.0 Reader, GbE",
       "seo_keywords": "Anker 577 13-in-1 Thunderbolt dock home office laptop hub",
-      "image_url": "/assets/products/sb-con-002.avif"
+      "image_url": "/assets/products/sb-con-002.webp"
     },
     {
       "sku": "SB-CON-003",
@@ -1834,7 +1834,7 @@ var SEED_CATALOG = {
       "related_add_ons": "SB-SYS-002;SB-SYS-003;SB-SYS-007",
       "key_specs": "CornerArmor Military Protection, Fits 14\u201316-inch Laptops, Spill-Resistant Cordura",
       "seo_keywords": "Tomtoc 360 laptop bag 16 inch padded messenger sleeve",
-      "image_url": "/assets/products/sb-con-003.avif"
+      "image_url": "/assets/products/sb-con-003.webp"
     },
     {
       "sku": "SB-CON-004",
@@ -1978,7 +1978,7 @@ var SEED_CATALOG = {
       "related_add_ons": "SB-MOB-002;SB-MOB-004;SB-MOB-005",
       "key_specs": "6.8-inch QHD+ AMOLED 120Hz, 200MP Quad Telephoto, Built-In S Pen, Titanium Frame",
       "seo_keywords": "Samsung Galaxy S24 Ultra 256GB 5G smartphone S Pen",
-      "image_url": "/assets/products/sb-mob-006.jpg"
+      "image_url": "/assets/products/sb-mob-006.webp"
     }
   ]
 };
@@ -3315,6 +3315,12 @@ function normalizeLoadedDatabase(parsed) {
     return parsed;
   }
   for (const prod of parsed.products || []) {
+    if (prod.imageUrl) {
+      prod.imageUrl = prod.imageUrl.replace(
+        /^(\/assets\/products\/sb-[a-z0-9-]+)\.(?:png|jpe?g|avif)$/i,
+        "$1.webp"
+      );
+    }
     if (prod.brand && prod.brand[0] !== prod.brand[0].toUpperCase()) {
       prod.brand = prod.brand.charAt(0).toUpperCase() + prod.brand.slice(1);
     }
@@ -4363,7 +4369,13 @@ function resolveTrustedBaseUrl(req) {
   if (configuredAppUrl) {
     return configuredAppUrl;
   }
-  const trustedHosts = /* @__PURE__ */ new Set(["localhost", "127.0.0.1", "localhost:3000", "127.0.0.1:3000"]);
+  const trustedHosts = /* @__PURE__ */ new Set([
+    "localhost",
+    "127.0.0.1",
+    "localhost:3000",
+    "127.0.0.1:3000",
+    "spacebuilds.vercel.app"
+  ]);
   const vercelUrl = (process.env.VERCEL_URL || "").trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "");
   if (vercelUrl && isValidHostnameWithOptionalPort(vercelUrl)) {
     trustedHosts.add(vercelUrl.toLowerCase());
@@ -4569,6 +4581,8 @@ function buildRouteHeadModel(req, db) {
   }
   const tags = [
     `<link rel="canonical" href="${escapeHtml(canonical)}" />`,
+    `<link rel="ard" type="application/json" href="/.well-known/ard.json" />`,
+    `<link rel="llms-txt" type="text/plain" href="/llms.txt" />`,
     `<meta property="og:url" content="${escapeHtml(canonical)}" />`,
     `<meta property="og:image" content="${escapeHtml(ogImage)}" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
@@ -4607,7 +4621,7 @@ function applySsrHeadToHtml(template, req, db) {
   const { title, description, themeKey, themeMode, heroMode, layoutVariant, extraHeadTags } = buildRouteHeadModel(req, db);
   const safeTitle = escapeHtml(title);
   const safeDesc = escapeHtml(description);
-  return template.replace(
+  return template.replace(/<link\s+rel="(?:ard|llms-txt)"[^>]*>\s*/gi, "").replace(
     /<html\s+lang="([^"]*)"(?![^>]*data-theme=)/i,
     `<html lang="$1" data-theme="${escapeHtml(themeKey)}" data-theme-mode="${escapeHtml(themeMode)}" data-hero-mode="${escapeHtml(heroMode)}" data-layout-variant="${escapeHtml(layoutVariant)}"`
   ).replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`).replace(
@@ -4654,6 +4668,163 @@ Disallow: /api/admin
 
 Sitemap: ${baseUrl}/sitemap.xml
 `;
+}
+function buildLlmsTxt(req, db) {
+  const baseUrl = getBaseUrl(req);
+  const storeName = db.storeProfile.storeName || storeConfig.identity.storeName;
+  const tagline = db.storeProfile.tagline || storeConfig.identity.tagline;
+  const about = (db.storeProfile.aboutText || storeConfig.seo.defaultDescription).replace(/\s+/g, " ").trim();
+  const categories = getCategorySummaries(db);
+  const activeBuilds = db.builds.filter((b) => b.isActive).sort((a, b) => a.displayOrder - b.displayOrder);
+  const currencies = db.currencies.filter((c) => c.isActive).map((c) => c.code);
+  const lines = [
+    `# ${storeName}`,
+    "",
+    `> ${tagline}. ${about} Multi-currency pricing supported (${currencies.join(", ") || "USD, GBP, KES"}) with category-locked custom workstation builds and live inventory.`,
+    "",
+    "## Storefront Navigation",
+    `- [Storefront Home](${baseUrl}/): Featured custom builds carousel, compatibility highlights, and curated hardware catalog.`,
+    `- [${storeConfig.terminology.catalogTitle}](${baseUrl}/shop): Filterable catalog by category, brand, specs, stock availability, deals, and price range.`,
+    `- [${storeConfig.terminology.communityTitle}](${baseUrl}/community): Browse community-published custom setups and clone any stack into the configurator.`,
+    `- [Track Order](${baseUrl}/track): Live order verification, bench-test status, and courier delivery milestones.`,
+    `- [Member Portal](${baseUrl}/account): Customer sign-in, saved hardware builds, promo codes, and referral tracking.`,
+    "",
+    `## ${storeConfig.terminology.bundlePlural}`,
+    ...activeBuilds.map(
+      (b) => `- [${b.name}](${baseUrl}/builds/${b.slug}): ${b.personaTag}. ${b.geoSummary || b.heroHeadline}`
+    ),
+    "",
+    "## Hardware Categories",
+    ...categories.map(
+      (c) => `- [${c.name}](${baseUrl}/categories/${c.slug}): ${c.productCount} products (${c.subcategories.slice(0, 5).join(", ")})`
+    ),
+    "",
+    "## Policies & Trust",
+    ...db.legalDocuments.map(
+      (doc) => `- [${doc.title}](${baseUrl}/policies/${doc.slug}): Official ${storeName} ${doc.title.toLowerCase()}.`
+    ),
+    "",
+    "## Machine-Readable Discovery & APIs",
+    `- [Agentic Resource Discovery (ARD)](${baseUrl}/.well-known/ard.json): JSON manifest of storefront endpoints, schemas, and WebMCP actions.`,
+    `- [XML Sitemap](${baseUrl}/sitemap.xml): Canonical URL index across builds, categories, products, and policies.`,
+    `- [Catalog Search API](${baseUrl}/api/catalog/products): JSON hardware search with category, brand, spec, deals, stock, sort, and price filters.`,
+    `- [Storefront Home API](${baseUrl}/api/storefront/home): Active custom builds, default slot SKUs, and category summaries.`,
+    ""
+  ];
+  return lines.join("\n");
+}
+function buildArdManifest(req, db) {
+  const baseUrl = getBaseUrl(req);
+  const storeName = db.storeProfile.storeName || storeConfig.identity.storeName;
+  const description = (db.storeProfile.aboutText || storeConfig.seo.defaultDescription).trim();
+  const categories = getCategorySummaries(db);
+  const activeBuilds = db.builds.filter((b) => b.isActive).sort((a, b) => a.displayOrder - b.displayOrder);
+  const activeCurrencies = db.currencies.filter((c) => c.isActive).map((c) => c.code);
+  return {
+    schema_version: "1.0",
+    name: storeName,
+    description,
+    url: baseUrl,
+    llms_txt: `${baseUrl}/llms.txt`,
+    sitemap: `${baseUrl}/sitemap.xml`,
+    robots: `${baseUrl}/robots.txt`,
+    capabilities: [
+      "catalog-search",
+      "custom-build-configuration",
+      "order-tracking",
+      "multi-currency-pricing",
+      "webmcp"
+    ],
+    supported_currencies: activeCurrencies.length > 0 ? activeCurrencies : ["USD", "GBP", "KES"],
+    endpoints: {
+      storefront_bootstrap: {
+        method: "GET",
+        url: `${baseUrl}/api/storefront/bootstrap`,
+        content_type: "application/json"
+      },
+      storefront_home: {
+        method: "GET",
+        url: `${baseUrl}/api/storefront/home`,
+        content_type: "application/json"
+      },
+      catalog_search: {
+        method: "GET",
+        url: `${baseUrl}/api/catalog/products`,
+        content_type: "application/json",
+        query_parameters: [
+          "search",
+          "category",
+          "subcategory",
+          "brand",
+          "build",
+          "spec",
+          "deals",
+          "inStock",
+          "minPriceUsd",
+          "maxPriceUsd",
+          "sort",
+          "page",
+          "limit"
+        ]
+      },
+      product_detail: {
+        method: "GET",
+        url: `${baseUrl}/api/catalog/products/{slugOrSku}`,
+        content_type: "application/json"
+      },
+      custom_build_detail: {
+        method: "GET",
+        url: `${baseUrl}/api/builds/{slug}`,
+        content_type: "application/json"
+      },
+      cart_quote: {
+        method: "POST",
+        url: `${baseUrl}/api/cart/quote`,
+        content_type: "application/json"
+      },
+      order_tracking: {
+        method: "GET",
+        url: `${baseUrl}/api/orders/track/{orderNumber}`,
+        content_type: "application/json",
+        query_parameters: ["email"]
+      }
+    },
+    actions: [
+      {
+        name: "search_hardware_catalog",
+        description: "Search and filter workstations, laptops, GPUs, monitors, and peripherals.",
+        method: "GET",
+        endpoint: `${baseUrl}/api/catalog/products`,
+        page_url: `${baseUrl}/shop`
+      },
+      {
+        name: "inspect_custom_build",
+        description: "Inspect slot hardware, compatibility swap pools, and tiered bundle discounts for a custom build.",
+        method: "GET",
+        endpoint: `${baseUrl}/api/builds/{slug}`,
+        page_url: `${baseUrl}/builds/ai-workforce`
+      },
+      {
+        name: "track_customer_order",
+        description: "Look up order fulfillment status, bench verification notes, and delivery milestones by order number.",
+        method: "GET",
+        endpoint: `${baseUrl}/api/orders/track/{orderNumber}`,
+        page_url: `${baseUrl}/track`
+      }
+    ],
+    featured_builds: activeBuilds.map((b) => ({
+      slug: b.slug,
+      name: b.name,
+      url: `${baseUrl}/builds/${b.slug}`,
+      api_url: `${baseUrl}/api/builds/${b.slug}`
+    })),
+    categories: categories.map((c) => ({
+      slug: c.slug,
+      name: c.name,
+      url: `${baseUrl}/categories/${c.slug}`,
+      product_count: c.productCount
+    }))
+  };
 }
 
 // server/app.ts
@@ -4746,6 +4917,14 @@ function createApiApp(options = {}) {
   });
   app.get("/robots.txt", (req, res) => {
     res.type("text/plain").send(buildRobotsTxt(req));
+  });
+  app.get("/llms.txt", (req, res) => {
+    const db = getDb();
+    res.status(200).set("Access-Control-Allow-Origin", "*").set("Cache-Control", "public, max-age=300").type("text/plain; charset=utf-8").send(buildLlmsTxt(req, db));
+  });
+  app.get("/.well-known/ard.json", (req, res) => {
+    const db = getDb();
+    res.status(200).set("Access-Control-Allow-Origin", "*").set("Cache-Control", "public, max-age=300").type("application/json; charset=utf-8").send(JSON.stringify(buildArdManifest(req, db), null, 2));
   });
   app.get("/api/storefront/bootstrap", (_req, res) => {
     const db = getDb();
@@ -6283,8 +6462,8 @@ function sanitizeRuntimeError(err) {
   return msg.replace(/postgres(?:ql)?:\/\/[^\s'"]+/gi, "postgresql://***");
 }
 function wantsHtmlResponse(req) {
-  const url = req.url || "/";
-  if (url.startsWith("/api/") || url === "/sitemap.xml" || url === "/robots.txt") {
+  const url = (req.url || "/").split("?")[0];
+  if (url.startsWith("/api/") || url === "/sitemap.xml" || url === "/robots.txt" || url === "/llms.txt" || url === "/.well-known/ard.json") {
     return false;
   }
   const accept = String(req.headers.accept || "");

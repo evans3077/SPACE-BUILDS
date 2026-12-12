@@ -97,7 +97,7 @@ export const ComparisonTray: React.FC<ComparisonTrayProps> = ({
               type="button"
               onClick={onOpenCompare}
               disabled={!canCompare}
-              className={`inline-flex h-11 items-center gap-1.5 whitespace-nowrap px-4 text-xs font-semibold transition-all ${
+              className={`inline-flex h-11 items-center gap-1.5 whitespace-nowrap px-4 text-xs font-semibold transition-transform ${
                 canCompare
                   ? 'cursor-pointer active:scale-[0.98]'
                   : 'cursor-not-allowed border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] opacity-80'

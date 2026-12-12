@@ -1017,7 +1017,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onAddStandaloneItem(addon)}
-                    className="sb-hover-reveal-cta absolute bottom-2.5 right-2.5 h-9 items-center gap-1 px-3 text-xs font-semibold shadow-sm transition-all duration-200 translate-y-1 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100"
+                    className="sb-hover-reveal-cta absolute bottom-2.5 right-2.5 h-9 items-center gap-1 px-3 text-xs font-semibold shadow-sm transition-[transform,opacity] duration-200 translate-y-1 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100"
                     style={{
                       backgroundColor: 'var(--brand-primary)',
                       color: 'var(--on-primary)',

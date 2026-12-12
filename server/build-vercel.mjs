@@ -32,6 +32,42 @@ async function main() {
   fs.mkdirSync(path.dirname(VERCEL_OUT_PATH), { recursive: true });
 
   if (fs.existsSync(DIST_HTML_PATH)) {
+    let html = fs.readFileSync(DIST_HTML_PATH, 'utf-8');
+    const distRoot = path.dirname(DIST_HTML_PATH);
+    const inlinedCssParts = [];
+
+    html = html.replace(/<link\b[^>]*>\s*/gi, (fullMatch) => {
+      if (!/\brel=["']stylesheet["']/i.test(fullMatch)) {
+        return fullMatch;
+      }
+      const hrefMatch = fullMatch.match(/\bhref=["'](\/?assets\/[^"']+\.css)["']/i);
+      if (!hrefMatch) {
+        return fullMatch;
+      }
+      const relativeAsset = hrefMatch[1].replace(/^\/+/, '');
+      const resolvedCssPath = path.resolve(distRoot, relativeAsset);
+      if (!resolvedCssPath.startsWith(distRoot) || !fs.existsSync(resolvedCssPath)) {
+        return fullMatch;
+      }
+      const cssText = fs
+        .readFileSync(resolvedCssPath, 'utf-8')
+        .replace(/<\/style>/gi, '<\\/style>');
+      inlinedCssParts.push(cssText);
+      return '';
+    });
+
+    if (inlinedCssParts.length > 0) {
+      const styleBlock = `<style id="sb-bundled-css">${inlinedCssParts.join('\n')}</style>\n    `;
+      if (html.includes('<!--SSR_HEAD-->')) {
+        html = html.replace('<!--SSR_HEAD-->', `${styleBlock}<!--SSR_HEAD-->`);
+      } else if (html.includes('</head>')) {
+        html = html.replace('</head>', `${styleBlock}</head>`);
+      } else {
+        html = `${styleBlock}${html}`;
+      }
+      fs.writeFileSync(DIST_HTML_PATH, html, 'utf-8');
+    }
+
     fs.copyFileSync(DIST_HTML_PATH, API_TEMPLATE_PATH);
   }
 
