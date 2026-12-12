@@ -268,7 +268,13 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     const maxPriceUsd = req.query.maxPriceUsd ? Number(req.query.maxPriceUsd) : undefined;
 
     const activeProducts = db.products.filter((p) => p.isActive);
-    const brands = Array.from(new Set(activeProducts.map((p) => p.brand).filter(Boolean))).sort();
+    const brandCountsMap: Record<string, number> = {};
+    for (const p of activeProducts) {
+      if (p.brand) {
+        brandCountsMap[p.brand] = (brandCountsMap[p.brand] || 0) + 1;
+      }
+    }
+    const brands = Object.keys(brandCountsMap).sort();
     const specKeywords = ['24GB', '64GB', '32GB', '16GB', '4K', '240Hz', 'OLED', 'Thunderbolt 4', 'NVMe'];
     const specFacets = specKeywords.filter((kw) =>
       activeProducts.some(
@@ -363,6 +369,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       limit: limit > 0 ? limit : totalCount,
       categories: getCategorySummaries(db),
       brands,
+      brandCounts: brandCountsMap,
       specFacets,
     });
   });

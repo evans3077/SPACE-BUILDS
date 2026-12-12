@@ -4821,7 +4821,13 @@ function createApiApp(options = {}) {
     const minPriceUsd = req.query.minPriceUsd ? Number(req.query.minPriceUsd) : void 0;
     const maxPriceUsd = req.query.maxPriceUsd ? Number(req.query.maxPriceUsd) : void 0;
     const activeProducts = db.products.filter((p) => p.isActive);
-    const brands = Array.from(new Set(activeProducts.map((p) => p.brand).filter(Boolean))).sort();
+    const brandCountsMap = {};
+    for (const p of activeProducts) {
+      if (p.brand) {
+        brandCountsMap[p.brand] = (brandCountsMap[p.brand] || 0) + 1;
+      }
+    }
+    const brands = Object.keys(brandCountsMap).sort();
     const specKeywords = ["24GB", "64GB", "32GB", "16GB", "4K", "240Hz", "OLED", "Thunderbolt 4", "NVMe"];
     const specFacets = specKeywords.filter(
       (kw) => activeProducts.some(
@@ -4890,6 +4896,7 @@ function createApiApp(options = {}) {
       limit: limit > 0 ? limit : totalCount,
       categories: getCategorySummaries(db),
       brands,
+      brandCounts: brandCountsMap,
       specFacets
     });
   });
