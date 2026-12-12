@@ -55,9 +55,10 @@ import {
 import { copyToClipboard } from '../lib/clipboard';
 import { getViewportBucket, trackEcommerceEvent } from './ClientSeoAndAnalytics';
 import { useFocusTrap } from './AccessibleModal';
+import { resolveActiveSectionId } from '../lib/stickySubnav';
 import { Breadcrumbs } from './Breadcrumbs';
 import { HardwareVisual } from './HardwareVisual';
-import { ScrollRevealSubnav } from './ScrollRevealSubnav';
+import { StickySubnav, scrollElementBelowStickyNav } from './StickySubnav';
 
 function renderConfiguratorPersonaIcon(iconKey: PersonaIconKey, className = 'h-3.5 w-3.5') {
   switch (iconKey) {
@@ -181,12 +182,40 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
   const [copyShareFailed, setCopyShareFailed] = React.useState(false);
   const [slotDefaultsMap, setSlotDefaultsMap] = React.useState<Record<string, Product | undefined>>({});
   const [liveAnnouncement, setLiveAnnouncement] = React.useState('');
+  const [activeSectionId, setActiveSectionId] = React.useState('configurator-overview');
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState('');
   const prevAppliedTierRef = React.useRef<number | null>(null);
   const milestonesLoggedRef = React.useRef<Set<number>>(new Set());
   const draftHydratedRef = React.useRef(false);
   const swapDrawerRef = React.useRef<HTMLDivElement | null>(null);
+
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    setActiveSectionId('configurator-overview');
+    const sectionIds = [
+      'configurator-overview',
+      'configurator-topology',
+      'configurator-slots',
+      'configurator-extras',
+      'configurator-faq',
+    ];
+    const onScroll = () => {
+      const entries = sectionIds
+        .map((id) => {
+          const el = document.getElementById(id);
+          return el ? { id, top: el.getBoundingClientRect().top } : null;
+        })
+        .filter((x): x is { id: string; top: number } => Boolean(x));
+      if (entries.length > 0) {
+        const nextId = resolveActiveSectionId(entries, 148);
+        setActiveSectionId((prev) => (prev === nextId ? prev : nextId));
+      }
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [slug, loading]);
 
   // Fetch build details from server & restore draft / preselected catalog SKU
   React.useEffect(() => {
@@ -592,14 +621,31 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
     slotStates.filter((s) => s.included).reduce((sum, s) => sum + s.qty, 0) +
     extraItems.reduce((sum, x) => sum + x.qty, 0);
 
+  const sectionNavItems = [
+    { id: 'configurator-overview', label: 'Overview' },
+    { id: 'configurator-topology', label: 'Topology' },
+    { id: 'configurator-slots', label: 'Hardware Slots', badge: build.slots.length },
+    { id: 'configurator-extras', label: 'Extra Gear' },
+    { id: 'configurator-faq', label: 'Guide & FAQs' },
+  ].map((sec) => ({
+    id: sec.id,
+    label: sec.label,
+    badge: sec.badge,
+    onSelect: () => {
+      setActiveSectionId(sec.id);
+      scrollElementBelowStickyNav(document.getElementById(sec.id));
+    },
+  }));
+
   return (
-    <div className="mx-auto max-w-7xl px-4 pb-28 pt-6 sm:px-6 lg:px-8 lg:pb-12">
+    <div className="w-full">
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {liveAnnouncement}
       </div>
 
-      {/* Top Breadcrumb & Ownership Name Input */}
-      <Breadcrumbs
+      <div className="mx-auto max-w-7xl px-4 pb-4 pt-6 sm:px-6 lg:px-8">
+        {/* Top Breadcrumb & Ownership Name Input */}
+        <Breadcrumbs
         className="mb-3"
         items={[
           { label: 'Home', href: '/', onClick: onBackHome },
@@ -816,83 +862,63 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
         </div>
       )}
 
-      {/* Quick Persona Switcher Strip + Scroll-Up Subnav */}
+      {/* Static Quick Persona Switcher Strip (Scrolls naturally above sticky section nav) */}
       {allBuilds.length > 1 && onSelectBuildSlug && (
-        <ScrollRevealSubnav
-          ariaLabel="Quick Build Switcher"
-          sectionLabel="Builds"
-          inlineClassName="mt-4"
-          resetKey={slug}
-          floatingSecondaryContent={
-            <div className="flex items-center justify-between gap-2 overflow-x-auto text-[11px]">
-              <div className="flex items-center gap-1.5">
-                <span className="shrink-0 font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                  Sections:
-                </span>
-                {[
-                  { id: 'configurator-overview', label: 'Overview' },
-                  { id: 'configurator-topology', label: 'Topology' },
-                  { id: 'configurator-slots', label: `Hardware Slots (${build.slots.length})` },
-                  { id: 'configurator-extras', label: 'Extra Gear' },
-                  { id: 'configurator-faq', label: 'Guide & FAQs' },
-                ].map((sec) => (
-                  <button
-                    key={sec.id}
-                    type="button"
-                    onClick={() =>
-                      document
-                        .getElementById(sec.id)
-                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                    }
-                    className="inline-flex h-7 shrink-0 items-center whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2.5 font-medium text-[var(--text-primary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary-ink)]"
-                    style={{ borderRadius: 'var(--radius-button)' }}
-                  >
-                    {sec.label}
-                  </button>
-                ))}
-              </div>
-              {buildQuote && (
-                <span className="font-mono-num hidden shrink-0 font-semibold text-[var(--status-success-ink)] md:inline">
-                  {buildQuote.tierCompletionPercent ?? buildQuote.completionPercent}% Complete ·{' '}
-                  {buildQuote.appliedTierPercent}% Off
-                </span>
-              )}
-            </div>
-          }
-          renderContent={(mode) => (
-            <div className={`flex items-center gap-2 overflow-x-auto ${mode === 'inline' ? 'pb-1' : 'py-0.5'}`} aria-label="Switch persona setup">
-              {allBuilds.map((b) => {
-                const isCurrent = b.slug === build.slug;
-                const bPersona = getPersonaProfile(b.slug, b.name);
-                return (
-                  <button
-                    key={`${mode}-${b.id}`}
-                    type="button"
-                    onClick={() => onSelectBuildSlug(b.slug)}
-                    className={`inline-flex shrink-0 items-center whitespace-nowrap border px-3 text-xs font-semibold transition-colors ${
-                      mode === 'floating' ? 'h-9' : 'py-1.5'
-                    } ${
-                      isCurrent
-                        ? 'border-transparent bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
-                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]/60 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
-                    style={{
-                      borderRadius: 'var(--radius-button)',
-                      borderColor: isCurrent ? bPersona.accentColor : undefined,
-                    }}
-                  >
-                    {b.name}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        />
+        <div
+          className="no-scrollbar mt-4 flex items-center gap-2 overflow-x-auto pb-1"
+          aria-label="Switch persona setup"
+        >
+          {allBuilds.map((b) => {
+            const isCurrent = b.slug === build.slug;
+            const bPersona = getPersonaProfile(b.slug, b.name);
+            return (
+              <button
+                key={b.id}
+                type="button"
+                onClick={() => onSelectBuildSlug(b.slug)}
+                className={`inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap border px-3 text-xs font-semibold transition-colors ${
+                  isCurrent
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]/60 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+                style={{
+                  borderRadius: 'var(--radius-button)',
+                  borderColor: isCurrent ? bPersona.accentColor : undefined,
+                }}
+              >
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: bPersona.accentColor }}
+                  aria-hidden="true"
+                />
+                <span>{b.name}</span>
+              </button>
+            );
+          })}
+        </div>
       )}
+      </div>
 
+      {/* Predictable Sticky Section-Jump Sub-Nav */}
+      <StickySubnav
+        ariaLabel="Build configurator sections"
+        sectionLabel="Sections"
+        listRole="group"
+        items={sectionNavItems}
+        activeId={activeSectionId}
+        trailingSlot={
+          buildQuote ? (
+            <span className="font-mono-num hidden shrink-0 whitespace-nowrap text-[11px] font-semibold text-[var(--status-success-ink)] sm:inline">
+              {buildQuote.tierCompletionPercent ?? buildQuote.completionPercent}% · {buildQuote.appliedTierPercent}% Off
+            </span>
+          ) : undefined
+        }
+      />
+
+      <div className="mx-auto max-w-7xl px-4 pb-28 pt-5 sm:px-6 lg:px-8 lg:pb-12">
       {/* Early Mobile Tiered Bundle Progress Meter (Above Component Scroll on Mobile) */}
       <section
-        className="mt-4 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 lg:hidden"
+        className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 lg:hidden"
         style={{ borderRadius: 'var(--radius-card)' }}
         aria-label="Mobile build progress"
       >
@@ -1475,11 +1501,11 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
         {/* Right 4 Columns: Sticky Tiered Discount Progress & Bundle Total */}
         <aside className="lg:col-span-4">
           <div
-            className="sticky border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-sm transition-[top] duration-200 lg:overflow-y-auto"
+            className="sticky border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-sm lg:overflow-y-auto"
             style={{
               borderRadius: 'var(--radius-card)',
-              top: 'calc(var(--sb-header-height, 64px) + var(--sb-floating-subnav-height, 0px) + 1rem)',
-              maxHeight: 'calc(100vh - var(--sb-header-height, 64px) - var(--sb-floating-subnav-height, 0px) - 2rem)',
+              top: 'calc(var(--header-height, 64px) + var(--subnav-height, 44px) + 1rem)',
+              maxHeight: 'calc(100vh - var(--header-height, 64px) - var(--subnav-height, 44px) - 2rem)',
             }}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1838,6 +1864,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };

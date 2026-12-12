@@ -39,7 +39,7 @@ import {
   type PersonaIconKey,
 } from '../lib/personaProfiles';
 import { Breadcrumbs } from './Breadcrumbs';
-import { ScrollRevealSubnav } from './ScrollRevealSubnav';
+import { StickySubnav } from './StickySubnav';
 
 function renderAccountPersonaIcon(iconKey: PersonaIconKey, className = 'h-3.5 w-3.5') {
   switch (iconKey) {
@@ -538,8 +538,9 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
   const activeTabLabel = portalTabs.find((t) => t.id === activeTab)?.label || 'Overview';
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
-      <Breadcrumbs
+    <div className="w-full">
+      <div className="mx-auto max-w-6xl px-4 pb-6 pt-8 sm:px-6 lg:px-8">
+        <Breadcrumbs
         className="mb-4"
         items={[
           { label: 'Home', href: '/', onClick: () => onNavigate?.('/') },
@@ -604,56 +605,26 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
         </div>
       )}
 
-      {/* Navigation Tabs + Scroll-Up Subnav */}
-      <ScrollRevealSubnav
-        ariaLabel="Quick Member Portal Tabs"
+      </div>
+
+      {/* Predictable Sticky Portal Tab Rail */}
+      <StickySubnav
+        ariaLabel="Member portal sections"
         sectionLabel="Account"
-        inlineClassName="mt-6"
-        resetKey={activeTab}
-        renderContent={(mode, { scrollToInline }) => (
-          <div className={`flex gap-2 overflow-x-auto ${mode === 'inline' ? 'flex-wrap' : 'py-0.5'}`}>
-            {portalTabs.map((tab) => {
-              const Icon = tab.icon;
-              const active = activeTab === tab.id;
-              return (
-                <button
-                  key={`${mode}-${tab.id}`}
-                  type="button"
-                  onClick={() => {
-                    setActiveTab(tab.id);
-                    if (mode === 'floating') {
-                      window.requestAnimationFrame(() => scrollToInline(16));
-                    }
-                  }}
-                  className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border px-4 text-xs font-semibold ${
-                    mode === 'floating' ? 'min-h-[38px]' : 'h-10'
-                  } ${
-                    active
-                      ? 'border-transparent'
-                      : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
-                  }`}
-                  style={
-                    active
-                      ? {
-                          backgroundColor: 'var(--brand-primary)',
-                          color: 'var(--on-primary)',
-                          borderRadius: 'var(--radius-button)',
-                        }
-                      : { borderRadius: 'var(--radius-button)' }
-                  }
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
+        maxWidthClass="max-w-6xl"
+        items={portalTabs.map((tab) => ({
+          id: tab.id,
+          label: tab.label,
+          icon: tab.icon,
+          onSelect: () => setActiveTab(tab.id),
+        }))}
+        activeId={activeTab}
+        scrollToContentOnSelect
       />
 
       {/* Tab Content */}
       {overview && (
-        <div className="mt-6">
+        <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
           {activeTab === 'orders' && (
             <div className="space-y-3">
               {overview.orders.length === 0 ? (

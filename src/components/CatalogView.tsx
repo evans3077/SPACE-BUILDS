@@ -20,7 +20,7 @@ import { formatMoney, getDisplayProductPrices } from '../lib/currency';
 import { getPersonaProfile } from '../lib/personaProfiles';
 import { HardwareVisual } from './HardwareVisual';
 import { Breadcrumbs } from './Breadcrumbs';
-import { ScrollRevealSubnav } from './ScrollRevealSubnav';
+import { StickySubnav } from './StickySubnav';
 
 interface CatalogViewProps {
   currency: CurrencyConfig;
@@ -282,10 +282,55 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     activeCategoryObj || activeBuildObj || dealsOnly || selectedSubcategory || selectedBrand
   );
 
+  const subnavItems = React.useMemo(
+    () => [
+      {
+        id: '__all__',
+        label: 'All Hardware',
+        onSelect: () => {
+          setSelectedCategory('');
+          setSelectedSubcategory('');
+          setDealsOnly(false);
+          setPage(1);
+        },
+      },
+      {
+        id: '__deals__',
+        label: 'On Sale',
+        icon: Tag,
+        onSelect: () => {
+          setSelectedCategory('');
+          setSelectedSubcategory('');
+          setDealsOnly((prev) => !prev);
+          setPage(1);
+        },
+      },
+      ...categories.map((cat) => ({
+        id: cat.slug,
+        label: cat.name,
+        badge: cat.productCount,
+        onSelect: () => {
+          setDealsOnly(false);
+          setSelectedSubcategory('');
+          setSelectedCategory((prev) => (prev === cat.slug ? '' : cat.slug));
+          setPage(1);
+        },
+      })),
+    ],
+    [categories]
+  );
+
+  const subnavActiveId = selectedCategory || (dealsOnly ? '__deals__' : '__all__');
+
   return (
-    <section ref={catalogSectionRef} className="sb-section-rhythm scroll-mt-36 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-      {showCatalogBreadcrumbs && (
-        <Breadcrumbs
+    <section ref={catalogSectionRef} className="w-full scroll-mt-24">
+      <div
+        className={`mx-auto max-w-7xl px-4 pb-5 sm:px-6 lg:px-8 ${
+          isStandalonePage ? 'pt-8' : 'pt-10'
+        }`}
+      >
+        {showCatalogBreadcrumbs && (
+          <Breadcrumbs
           className="mb-4"
           items={[
             {
@@ -455,130 +500,90 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           </button>
         </div>
       </div>
+      </div>
 
-      {/* Persona-Aware Quick Strip + Scroll-Up Subnav (Phase 2.1) */}
-      <ScrollRevealSubnav
-        ariaLabel="Quick Catalog Controls"
+      {/* Predictable Single-Row Sticky Catalog Category & Filter Bar */}
+      <StickySubnav
+        ariaLabel="Catalog categories and filters"
         sectionLabel="Catalog"
-        inlineClassName={builds.length > 0 ? 'mt-4 space-y-3' : 'mt-2'}
-        resetKey={`${initialCategorySlug}-${initialBuildName}-${initialDealsOnly}`}
-        renderContent={(mode) => {
-          if (mode === 'inline' && builds.length === 0) {
-            return <div className="h-1" aria-hidden="true" />;
-          }
-          return (
-            <div className={mode === 'floating' ? 'flex items-center justify-between gap-2' : 'space-y-3'}>
-              {builds.length > 0 && (
-                <div
-                  className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-0.5"
-                  role="group"
-                  aria-label="Filter hardware by build persona"
-                >
+        items={subnavItems}
+        activeId={subnavActiveId}
+        scrollToContentOnSelect
+        trailingSlot={
+          <button
+            type="button"
+            onClick={() => setFiltersOpen((prev) => !prev)}
+            aria-expanded={filtersOpen}
+            aria-controls="catalog-filter-drawer"
+            className={`inline-flex h-9 min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap border px-3 text-xs font-semibold transition-colors ${
+              filtersOpen || activeFilterCount > 0
+                ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
+                : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
+            }`}
+            style={{ borderRadius: 'var(--radius-button)' }}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+            <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+          </button>
+        }
+      />
+
+      <div className="mx-auto max-w-7xl px-4 pb-12 pt-5 sm:px-6 lg:px-8">
+        {builds.length > 0 && (
+          <div className="space-y-3">
+            <div
+              className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1"
+              role="group"
+              aria-label="Filter hardware by build persona"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedBuildName('');
+                  setPage(1);
+                }}
+                className={`inline-flex h-9 shrink-0 items-center whitespace-nowrap border px-3 text-xs font-semibold transition-colors ${
+                  selectedBuildName === ''
+                    ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]'
+                }`}
+                style={{ borderRadius: 'var(--radius-button)' }}
+              >
+                All Setups
+              </button>
+              {builds.map((b) => {
+                const active = selectedBuildName.toLowerCase() === b.name.toLowerCase();
+                const persona = getPersonaProfile(b.slug, b.name);
+                return (
                   <button
+                    key={b.id}
                     type="button"
                     onClick={() => {
-                      setSelectedBuildName('');
+                      setSelectedBuildName((prev) =>
+                        prev.toLowerCase() === b.name.toLowerCase() ? '' : b.name
+                      );
                       setPage(1);
-                      if (mode === 'floating') {
-                        window.requestAnimationFrame(() =>
-                          catalogSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                        );
-                      }
                     }}
-                    className={`inline-flex shrink-0 items-center whitespace-nowrap border px-3 text-xs font-semibold transition-colors ${
-                      mode === 'floating' ? 'h-9' : 'h-10'
-                    } ${
-                      selectedBuildName === ''
-                        ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
+                    className={`inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap border px-3 text-xs font-semibold transition-colors ${
+                      active
+                        ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
                         : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]'
                     }`}
-                    style={{ borderRadius: 'var(--radius-button)' }}
-                  >
-                    All Setups
-                  </button>
-                  {builds.map((b) => {
-                    const active = selectedBuildName.toLowerCase() === b.name.toLowerCase();
-                    const persona = getPersonaProfile(b.slug, b.name);
-                    return (
-                      <button
-                        key={`${mode}-${b.id}`}
-                        type="button"
-                        onClick={() => {
-                          setSelectedBuildName((prev) =>
-                            prev.toLowerCase() === b.name.toLowerCase() ? '' : b.name
-                          );
-                          setPage(1);
-                          if (mode === 'floating') {
-                            window.requestAnimationFrame(() =>
-                              catalogSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                            );
-                          }
-                        }}
-                        className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border px-3 text-xs font-semibold transition-colors ${
-                          mode === 'floating' ? 'h-9' : 'h-10'
-                        } ${
-                          active
-                            ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
-                            : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]'
-                        }`}
-                        style={{
-                          borderRadius: 'var(--radius-button)',
-                          borderColor: active ? persona.accentColor : undefined,
-                        }}
-                      >
-                        <span
-                          className="h-2 w-2 shrink-0 rounded-full"
-                          style={{ backgroundColor: persona.accentColor }}
-                          aria-hidden="true"
-                        />
-                        <span>{mode === 'floating' ? b.name : `Used in ${b.name}`}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {mode === 'floating' && (
-                <div className="flex shrink-0 items-center gap-2">
-                  <select
-                    value={sortMode}
-                    onChange={(e) => {
-                      setSortMode(e.target.value as SortMode);
-                      setPage(1);
+                    style={{
+                      borderRadius: 'var(--radius-button)',
+                      borderColor: active ? persona.accentColor : undefined,
                     }}
-                    className="hidden h-9 cursor-pointer border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs font-semibold text-[var(--text-primary)] sm:inline-flex"
-                    style={{ borderRadius: 'var(--radius-button)' }}
-                    aria-label="Quick sort catalog"
                   >
-                    <option value="featured">Featured</option>
-                    <option value="price-asc">Price: Low-High</option>
-                    <option value="price-desc">Price: High-Low</option>
-                    <option value="stock-desc">In Stock</option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFiltersOpen(true);
-                      catalogSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                    }}
-                    className={`inline-flex h-9 shrink-0 items-center gap-1.5 border px-3 text-xs font-semibold ${
-                      activeFilterCount > 0
-                        ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
-                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
-                    }`}
-                    style={{ borderRadius: 'var(--radius-button)' }}
-                  >
-                    <SlidersHorizontal className="h-3.5 w-3.5" />
-                    <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{ backgroundColor: persona.accentColor }}
+                      aria-hidden="true"
+                    />
+                    <span>Used in {b.name}</span>
                   </button>
-                </div>
-              )}
+                );
+              })}
             </div>
-          );
-        }}
-      />
-      {builds.length > 0 && (
-        <div className="mt-3 space-y-3">
 
           {activeBuildObj && onLaunchBuildSlug && (
             <div
@@ -1166,12 +1171,16 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                 </button>
 
                 {((storeConfig.features.enableProductComparison && onToggleCompare) || showPersistentFooterCta) && (
-                  <div className="mt-3 flex items-center gap-2">
+                  <div
+                    className={`mt-3 flex gap-2 ${
+                      showPersistentFooterCta ? 'flex-col sm:flex-row sm:items-center' : 'items-center'
+                    }`}
+                  >
                     {showPersistentFooterCta && (
                       <button
                         type="button"
                         onClick={() => onAddStandaloneItem(product)}
-                        className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 px-3 text-xs font-semibold transition-transform active:scale-[0.98]"
+                        className="inline-flex h-11 w-full items-center justify-center gap-1.5 whitespace-nowrap px-3 text-xs font-semibold transition-transform active:scale-[0.98] sm:flex-1"
                         style={{
                           backgroundColor: 'var(--brand-primary)',
                           color: 'var(--on-primary)',
@@ -1191,8 +1200,8 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                           onClick={() => onToggleCompare(product)}
                           aria-pressed={isCompared}
                           aria-label={isCompared ? `Remove ${product.name} from comparison` : `Compare ${product.name}`}
-                          className={`inline-flex h-11 items-center justify-center gap-1.5 border px-3 text-xs font-semibold transition-colors ${
-                            showPersistentFooterCta ? 'shrink-0' : 'w-full'
+                          className={`inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap border px-3 text-xs font-semibold transition-colors ${
+                            showPersistentFooterCta ? 'w-full sm:w-auto sm:shrink-0' : 'w-full'
                           } ${
                             isCompared
                               ? 'border-[var(--brand-primary)] bg-[var(--surface-tint)] text-[var(--on-surface-tint)]'
@@ -1250,6 +1259,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
         )}
         </>
       )}
+      </div>
     </section>
   );
 };

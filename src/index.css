@@ -5,6 +5,10 @@
   --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   --font-body: 'Manrope', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --header-height: 64px;
+  --sb-header-height: 64px;
+  --subnav-height: 0px;
+  --sb-subnav-height: 0px;
 
   /* Theme 1: Orbital Command (Default Reference Dark) — Precision Aerospace Telemetry Deck */
   --bg-canvas: #0B0F14;
@@ -825,11 +829,9 @@ html[data-theme="mobile-express"] .sb-faq-list button[aria-expanded] {
 @keyframes sb-view-enter {
   from {
     opacity: 0;
-    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -1022,5 +1024,15 @@ html[data-theme="mobile-express"] .sb-faq-list button[aria-expanded] {
 /* Safe-area bottom padding helper for fixed mobile bars and drawer footers */
 .sb-safe-bottom {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+/* Hide native scrollbar while preserving smooth horizontal touch scrolling */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 

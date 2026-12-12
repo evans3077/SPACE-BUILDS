@@ -4,8 +4,9 @@ import { storeConfig } from '../config/store.config';
 import type { CurrencyConfig, LegalDocument, Order } from '../types';
 import { apiRequest } from '../lib/api';
 import { formatMoney } from '../lib/currency';
+import { resolveActiveSectionId } from '../lib/stickySubnav';
 import { Breadcrumbs } from './Breadcrumbs';
-import { ScrollRevealSubnav } from './ScrollRevealSubnav';
+import { StickySubnav, scrollElementBelowStickyNav } from './StickySubnav';
 
 const FALLBACK_POLICY_NAV: Array<{ slug: string; title: string }> = [
   { slug: 'return-policy', title: 'Return & Warranty Policy' },
@@ -61,74 +62,39 @@ export const PolicyView: React.FC<PolicyViewProps> = ({
   };
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:px-8">
-      <Breadcrumbs
-        className="mb-4"
-        items={[
-          { label: 'Home', href: '/', onClick: onBackHome },
-          slug !== defaultPolicySlug && onNavigate
-            ? {
-                label: 'Store Policies',
-                href: `/policies/${defaultPolicySlug}`,
-                onClick: () => openPolicy(defaultPolicySlug),
-              }
-            : { label: 'Store Policies' },
-          { label: policy?.title || slug },
-        ]}
-      />
+    <div className="w-full">
+      <div className="mx-auto max-w-4xl px-4 pb-4 pt-10 sm:px-6 lg:px-8">
+        <Breadcrumbs
+          items={[
+            { label: 'Home', href: '/', onClick: onBackHome },
+            slug !== defaultPolicySlug && onNavigate
+              ? {
+                  label: 'Store Policies',
+                  href: `/policies/${defaultPolicySlug}`,
+                  onClick: () => openPolicy(defaultPolicySlug),
+                }
+              : { label: 'Store Policies' },
+            { label: policy?.title || slug },
+          ]}
+        />
+      </div>
 
       {policyNavItems.length > 1 && (
-        <ScrollRevealSubnav
-          ariaLabel="Store Legal Policies Navigation"
+        <StickySubnav
+          ariaLabel="Store legal policies navigation"
           sectionLabel="Policies"
-          inlineClassName="mb-5"
-          resetKey={slug}
-          renderContent={(mode, { scrollToInline }) => (
-            <div
-              className={`flex gap-2 overflow-x-auto ${mode === 'inline' ? 'flex-wrap' : 'py-0.5'}`}
-              role="tablist"
-              aria-label={mode === 'inline' ? 'Store legal documents' : 'Quick switch legal document'}
-            >
-              {policyNavItems.map((item) => {
-                const active = item.slug === slug;
-                return (
-                  <button
-                    key={`${mode}-${item.slug}`}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => {
-                      openPolicy(item.slug);
-                      if (mode === 'floating') {
-                        window.requestAnimationFrame(() => scrollToInline(16));
-                      }
-                    }}
-                    className={`inline-flex shrink-0 items-center whitespace-nowrap border px-3.5 text-xs font-semibold transition-colors ${
-                      mode === 'floating' ? 'min-h-[38px]' : 'h-10'
-                    } ${
-                      active
-                        ? 'border-transparent'
-                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
-                    }`}
-                    style={
-                      active
-                        ? {
-                            backgroundColor: 'var(--brand-primary)',
-                            color: 'var(--on-primary)',
-                            borderRadius: 'var(--radius-button)',
-                          }
-                        : { borderRadius: 'var(--radius-button)' }
-                    }
-                  >
-                    {item.title}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          maxWidthClass="max-w-4xl"
+          activeId={slug}
+          scrollToContentOnSelect
+          items={policyNavItems.map((item) => ({
+            id: item.slug,
+            label: item.title,
+            onSelect: () => openPolicy(item.slug),
+          }))}
         />
       )}
 
+      <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6 lg:px-8">
       {error && (
         <div className="border border-red-500/30 bg-red-500/10 p-4 text-sm text-[var(--status-danger-ink)]" style={{ borderRadius: 'var(--radius-card)' }}>
           {error}
@@ -160,6 +126,7 @@ export const PolicyView: React.FC<PolicyViewProps> = ({
           </div>
         </article>
       )}
+      </div>
     </div>
   );
 };
@@ -210,7 +177,28 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
   const [actionLoading, setActionLoading] = React.useState(false);
   const [error, setError] = React.useState('');
   const [actionNotice, setActionNotice] = React.useState('');
+  const [activeTrackSection, setActiveTrackSection] = React.useState('track-lookup');
   const orderInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  React.useEffect(() => {
+    if (!order || typeof window === 'undefined') return;
+    const ids = ['track-lookup', 'track-summary', 'track-timeline', 'track-items'];
+    const onScroll = () => {
+      const positions = ids
+        .map((id) => {
+          const el = document.getElementById(id);
+          return el ? { id, top: el.getBoundingClientRect().top } : null;
+        })
+        .filter((x): x is { id: string; top: number } => Boolean(x));
+      if (positions.length > 0) {
+        const nextId = resolveActiveSectionId(positions, 148);
+        setActiveTrackSection((prev) => (prev === nextId ? prev : nextId));
+      }
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [order?.orderNumber]);
 
   const handleLookup = async (e?: React.FormEvent, overrideOrderNum?: string) => {
     if (e) e.preventDefault();
@@ -321,60 +309,18 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
     order?.status !== 'Cancelled';
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:px-8">
-      <Breadcrumbs
-        className="mb-4"
-        items={[
-          { label: 'Home', href: '/', onClick: () => onNavigate?.('/') },
-          order
-            ? { label: 'Track Order', href: '/track', onClick: handleResetTrackSearch }
-            : { label: 'Track Order' },
-          ...(order ? [{ label: order.orderNumber }] : []),
-        ]}
-      />
-
-      {order && (
-        <ScrollRevealSubnav
-          ariaLabel="Quick Order Tracking Sections"
-          sectionLabel={`Order ${order.orderNumber}`}
-          inlineClassName="mb-4"
-          resetKey={order.orderNumber}
-          renderContent={(mode) => {
-            if (mode === 'inline') {
-              return <div className="h-0.5" aria-hidden="true" />;
-            }
-            return (
-              <div className="flex items-center justify-between gap-2 overflow-x-auto py-0.5">
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {[
-                    { id: 'track-lookup', label: 'Order Lookup' },
-                    { id: 'track-summary', label: 'Status Summary' },
-                    { id: 'track-timeline', label: `Timeline (${order.trackingEvents.length})` },
-                    { id: 'track-items', label: `Items (${order.itemsSummary.length})` },
-                  ].map((sec) => (
-                    <button
-                      key={sec.id}
-                      type="button"
-                      onClick={() =>
-                        document
-                          .getElementById(sec.id)
-                          ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                      }
-                      className="inline-flex h-9 shrink-0 items-center border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
-                      style={{ borderRadius: 'var(--radius-button)' }}
-                    >
-                      {sec.label}
-                    </button>
-                  ))}
-                </div>
-                <span className="font-mono-num hidden shrink-0 text-xs font-semibold text-[var(--brand-primary-ink)] sm:inline">
-                  {order.status} · {formatMoney(order.grandTotalDisplay, orderCurrency)}
-                </span>
-              </div>
-            );
-          }}
+    <div className="w-full">
+      <div className="mx-auto max-w-4xl px-4 pb-5 pt-10 sm:px-6 lg:px-8">
+        <Breadcrumbs
+          className="mb-4"
+          items={[
+            { label: 'Home', href: '/', onClick: () => onNavigate?.('/') },
+            order
+              ? { label: 'Track Order', href: '/track', onClick: handleResetTrackSearch }
+              : { label: 'Track Order' },
+            ...(order ? [{ label: order.orderNumber }] : []),
+          ]}
         />
-      )}
 
       <div
         id="track-lookup"
@@ -459,9 +405,41 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
         {actionNotice && (
           <p className="mt-4 text-sm font-medium text-[var(--status-success-ink)]">{actionNotice}</p>
         )}
+      </div>
+      </div>
 
-        {order && (
-          <div id="track-summary" className="mt-8 scroll-mt-36 border-t border-[var(--border-hairline)] pt-6">
+      {order && (
+        <StickySubnav
+          ariaLabel="Order tracking sections"
+          sectionLabel={`Order ${order.orderNumber}`}
+          maxWidthClass="max-w-4xl"
+          listRole="group"
+          activeId={activeTrackSection}
+          items={[
+            { id: 'track-lookup', label: 'Order Lookup' },
+            { id: 'track-summary', label: 'Status Summary' },
+            { id: 'track-timeline', label: 'Timeline', badge: order.trackingEvents.length },
+            { id: 'track-items', label: 'Items', badge: order.itemsSummary.length },
+          ].map((sec) => ({
+            id: sec.id,
+            label: sec.label,
+            badge: sec.badge,
+            onSelect: () => {
+              setActiveTrackSection(sec.id);
+              scrollElementBelowStickyNav(document.getElementById(sec.id));
+            },
+          }))}
+          trailingSlot={
+            <span className="font-mono-num hidden shrink-0 whitespace-nowrap text-xs font-semibold text-[var(--brand-primary-ink)] sm:inline">
+              {order.status} · {formatMoney(order.grandTotalDisplay, orderCurrency)}
+            </span>
+          }
+        />
+      )}
+
+      {order && (
+        <div className="mx-auto max-w-4xl px-4 pb-10 pt-5 sm:px-6 lg:px-8">
+          <div id="track-summary" className="scroll-mt-36 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 sm:p-8" style={{ borderRadius: 'var(--radius-card)' }}>
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold text-[var(--text-secondary)]">
@@ -569,8 +547,8 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
               </ul>
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -31,7 +31,7 @@ import {
 import { trackEcommerceEvent } from './ClientSeoAndAnalytics';
 import { Breadcrumbs } from './Breadcrumbs';
 import { HardwareVisual } from './HardwareVisual';
-import { ScrollRevealSubnav } from './ScrollRevealSubnav';
+import { StickySubnav } from './StickySubnav';
 
 function renderPersonaIcon(iconKey: PersonaIconKey, className = 'h-3.5 w-3.5') {
   switch (iconKey) {
@@ -157,8 +157,9 @@ export const CommunityGalleryView: React.FC<CommunityGalleryViewProps> = ({
   const selectedBuildMeta = allBuilds.find((b) => b.slug === selectedPersona);
 
   return (
-    <div className="sb-section-rhythm mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-      <Breadcrumbs
+    <div className="w-full">
+      <div className="mx-auto max-w-7xl px-4 pb-6 pt-8 sm:px-6 lg:px-8">
+        <Breadcrumbs
         className="mb-4"
         items={[
           { label: 'Home', href: '/', onClick: () => onNavigate?.('/') },
@@ -216,103 +217,49 @@ export const CommunityGalleryView: React.FC<CommunityGalleryViewProps> = ({
           </button>
         </div>
       </div>
+      </div>
 
-      {/* Persona Filter Rail + Scroll-Up Subnav */}
-      <ScrollRevealSubnav
-        ariaLabel="Quick Community Setup Filter"
+      {/* Predictable Sticky Community Persona Filter Bar */}
+      <StickySubnav
+        ariaLabel="Filter community builds by setup type"
         sectionLabel="Community"
-        inlineClassName="mt-6"
-        resetKey={selectedPersona}
-        renderContent={(mode, { scrollToInline }) => (
-          <div className="flex items-center justify-between gap-2">
-            <div
-              className={`flex min-w-0 flex-1 items-center gap-2 overflow-x-auto ${mode === 'inline' ? 'pb-2' : 'py-0.5'}`}
-              role="tablist"
-              aria-label={mode === 'inline' ? 'Filter community builds by setup type' : 'Quick filter community builds'}
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={selectedPersona === ''}
-                onClick={() => {
-                  setSelectedPersona('');
-                  if (mode === 'floating') {
-                    window.requestAnimationFrame(() => scrollToInline(16));
-                  }
-                }}
-                className={`inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap border px-3.5 text-xs font-semibold transition-colors ${
-                  selectedPersona === ''
-                    ? 'border-transparent'
-                    : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-                style={
-                  selectedPersona === ''
-                    ? {
-                        backgroundColor: 'var(--brand-primary)',
-                        color: 'var(--on-primary)',
-                        borderRadius: 'var(--radius-button)',
-                      }
-                    : { borderRadius: 'var(--radius-button)' }
-                }
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>All Setups</span>
-              </button>
-
-              {allBuilds.map((b) => {
-                const isSelected = selectedPersona === b.slug;
-                const bPersona = getPersonaProfile(b.slug, b.name);
-                const bSurface = getPersonaSurfaceStyle(b.slug, b.name);
-                return (
-                  <button
-                    key={`${mode}-${b.id}`}
-                    type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    onClick={() => {
-                      setSelectedPersona((prev) => (prev === b.slug ? '' : b.slug));
-                      if (mode === 'floating') {
-                        window.requestAnimationFrame(() => scrollToInline(16));
-                      }
-                    }}
-                    className={`inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap border px-3.5 text-xs font-semibold transition-colors ${
-                      isSelected
-                        ? 'text-[var(--text-primary)]'
-                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
-                    style={{
-                      borderRadius: 'var(--radius-button)',
-                      borderColor: isSelected ? bSurface.accentColor : undefined,
-                      backgroundColor: isSelected ? bSurface.tintBg : undefined,
-                    }}
-                  >
-                    <span style={{ color: bSurface.inkColor }}>
-                      {renderPersonaIcon(bPersona.iconKey, 'h-3.5 w-3.5')}
-                    </span>
-                    <span>{b.name}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {mode === 'floating' && (
-              <button
-                type="button"
-                onClick={() => onLaunchBuildSlug(selectedPersona || allBuilds[0]?.slug || 'ai-workforce')}
-                className="hidden h-9 shrink-0 items-center gap-1.5 whitespace-nowrap px-3 text-xs font-semibold sm:inline-flex"
-                style={{
-                  backgroundColor: 'var(--brand-primary)',
-                  color: 'var(--on-primary)',
-                  borderRadius: 'var(--radius-button)',
-                }}
-              >
-                <span>Build Your Own</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
-        )}
+        activeId={selectedPersona || '__all__'}
+        scrollToContentOnSelect
+        items={[
+          {
+            id: '__all__',
+            label: 'All Setups',
+            icon: Sparkles,
+            onSelect: () => setSelectedPersona(''),
+          },
+          ...allBuilds.map((b) => {
+            const bPersona = getPersonaProfile(b.slug, b.name);
+            return {
+              id: b.slug,
+              label: b.name,
+              dotColor: bPersona.accentColor,
+              onSelect: () => setSelectedPersona((prev) => (prev === b.slug ? '' : b.slug)),
+            };
+          }),
+        ]}
+        trailingSlot={
+          <button
+            type="button"
+            onClick={() => onLaunchBuildSlug(selectedPersona || allBuilds[0]?.slug || 'ai-workforce')}
+            className="hidden h-9 min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap px-3 text-xs font-semibold sm:inline-flex"
+            style={{
+              backgroundColor: 'var(--brand-primary)',
+              color: 'var(--on-primary)',
+              borderRadius: 'var(--radius-button)',
+            }}
+          >
+            <span>Build Your Own</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        }
       />
+
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
 
       {error && (
         <p className="mt-4 border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs font-semibold text-[var(--status-danger-ink)]" style={{ borderRadius: 'var(--radius-button)' }}>
@@ -520,6 +467,7 @@ export const CommunityGalleryView: React.FC<CommunityGalleryViewProps> = ({
           })}
         </div>
       )}
+      </div>
     </div>
   );
 };

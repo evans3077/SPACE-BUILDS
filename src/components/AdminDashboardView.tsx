@@ -43,7 +43,7 @@ import { AdminOrdersTab } from './admin/AdminOrdersTab';
 import { AdminStoreSetupTab } from './admin/AdminStoreSetupTab';
 import { AdminThemeColorsTab } from './admin/AdminThemeColorsTab';
 import { Breadcrumbs } from './Breadcrumbs';
-import { ScrollRevealSubnav } from './ScrollRevealSubnav';
+import { StickySubnav } from './StickySubnav';
 import type {
   AdminAuthStatus,
   AdminOverviewPayload,
@@ -826,9 +826,22 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
   const activeTabLabel = tabs.find((t) => t.id === activeTab)?.label || 'Overview';
 
+  const subnavItems = [
+    { id: 'colors', label: 'Themes & Brand Colors', icon: Palette, onSelect: () => setActiveTab('colors') },
+    { id: 'store', label: 'Store, Currencies & Socials', icon: Store, onSelect: () => setActiveTab('store') },
+    { id: 'builds', label: 'Builds & Tiers', icon: Layers, onSelect: () => setActiveTab('builds') },
+    { id: 'catalog', label: 'Catalog & Sales', icon: Sliders, onSelect: () => setActiveTab('catalog') },
+    { id: 'orders', label: 'Orders', badge: data.orders.length, icon: Package, onSelect: () => setActiveTab('orders') },
+    { id: 'marketing', label: 'Promos, Referrals & Pixels', icon: Share2, onSelect: () => setActiveTab('marketing') },
+    { id: 'faqs', label: 'Storefront FAQs', badge: data.storefrontFaqs?.length || 0, icon: HelpCircle, onSelect: () => setActiveTab('faqs') },
+    { id: 'legal', label: 'Legal Policies', icon: FileText, onSelect: () => setActiveTab('legal') },
+    { id: 'guide', label: 'Built-In Admin Guide', icon: BookOpen, onSelect: () => setActiveTab('guide') },
+  ];
+
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-      <Breadcrumbs
+    <div className="w-full">
+      <div className="mx-auto max-w-7xl px-4 pb-5 pt-8 sm:px-6 lg:px-8">
+        <Breadcrumbs
         className="mb-4"
         items={[
           { label: 'Home', href: '/', onClick: () => onNavigate?.('/') },
@@ -926,133 +939,18 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         </div>
       )}
 
-      {/* Scrollable Mobile Tab Rail / Desktop Wrap + Scroll-Up Floating Secondary Menu */}
-      <ScrollRevealSubnav
-        ariaLabel="Quick Admin Section Navigation"
+      </div>
+
+      {/* Predictable Single-Row Sticky Admin Workspace Navigation */}
+      <StickySubnav
+        ariaLabel="Admin workspace sections"
         sectionLabel="Admin"
-        inlineClassName="mt-5"
-        resetKey={`${isDemoMode ? 'demo' : 'auth'}-${activeTab}`}
-        floatingSecondaryContent={
-          activeTab === 'builds' ? (
-            <div className="flex items-center gap-1.5 overflow-x-auto text-[11px]">
-              <span className="shrink-0 font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                Jump to Build:
-              </span>
-              {data.builds.map((b) => (
-                <button
-                  key={`jump-${b.slug}`}
-                  type="button"
-                  onClick={() =>
-                    document
-                      .getElementById(`admin-build-${b.slug}`)
-                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                  }
-                  className="inline-flex h-7 shrink-0 items-center whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2.5 font-medium text-[var(--text-primary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary-ink)]"
-                  style={{ borderRadius: 'var(--radius-button)' }}
-                >
-                  {b.name}
-                </button>
-              ))}
-            </div>
-          ) : activeTab === 'catalog' ? (
-            <div className="flex items-center gap-1.5 overflow-x-auto text-[11px]">
-              <span className="shrink-0 font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                Catalog Sections:
-              </span>
-              {[
-                { id: 'admin-catalog-create', label: 'Add New SKU' },
-                { id: 'admin-catalog-rename', label: 'Rename Category' },
-                { id: 'admin-catalog-inventory', label: `Inventory (${filteredProducts.length})` },
-              ].map((sec) => (
-                <button
-                  key={sec.id}
-                  type="button"
-                  onClick={() =>
-                    document
-                      .getElementById(sec.id)
-                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                  }
-                  className="inline-flex h-7 shrink-0 items-center whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2.5 font-medium text-[var(--text-primary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary-ink)]"
-                  style={{ borderRadius: 'var(--radius-button)' }}
-                >
-                  {sec.label}
-                </button>
-              ))}
-            </div>
-          ) : activeTab === 'legal' ? (
-            <div className="flex items-center gap-1.5 overflow-x-auto text-[11px]">
-              <span className="shrink-0 font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                Documents:
-              </span>
-              {Object.values(legalDrafts).map((doc) => (
-                <button
-                  key={`jump-legal-${doc.slug}`}
-                  type="button"
-                  onClick={() =>
-                    document
-                      .getElementById(`admin-legal-${doc.slug}`)
-                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                  }
-                  className="inline-flex h-7 shrink-0 items-center whitespace-nowrap border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2.5 font-medium text-[var(--text-primary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary-ink)]"
-                  style={{ borderRadius: 'var(--radius-button)' }}
-                >
-                  {doc.title}
-                </button>
-              ))}
-            </div>
-          ) : undefined
-        }
-        renderContent={(mode, { scrollToInline }) => (
-          <div
-            className={`flex gap-2 overflow-x-auto ${
-              mode === 'inline'
-                ? 'pb-2 md:flex-wrap md:overflow-visible md:pb-0'
-                : 'py-0.5'
-            }`}
-            role="tablist"
-            aria-label={mode === 'inline' ? 'Admin workspace sections' : 'Admin quick workspace sections'}
-          >
-            {tabs.map((tab) => {
-              const Icon = tab.icon;
-              const active = activeTab === tab.id;
-              return (
-                <button
-                  key={`${mode}-${tab.id}`}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => {
-                    setActiveTab(tab.id);
-                    if (mode === 'floating') {
-                      window.requestAnimationFrame(() => scrollToInline(16));
-                    }
-                  }}
-                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border px-3 text-xs font-semibold ${
-                    mode === 'floating' ? 'min-h-[38px]' : 'min-h-[44px] px-3.5'
-                  } ${
-                    active
-                      ? 'border-transparent'
-                      : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--brand-primary)]'
-                  }`}
-                  style={
-                    active
-                      ? {
-                          backgroundColor: 'var(--brand-primary)',
-                          color: 'var(--on-primary)',
-                          borderRadius: 'var(--radius-button)',
-                        }
-                      : { borderRadius: 'var(--radius-button)' }
-                  }
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
+        items={subnavItems}
+        activeId={activeTab}
+        scrollToContentOnSelect
       />
 
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
       {activeTab === 'colors' && (
         <AdminThemeColorsTab
           themes={data.themes}
@@ -1189,6 +1087,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           onGuideSearchChange={setGuideSearch}
         />
       )}
+      </div>
     </div>
   );
 };

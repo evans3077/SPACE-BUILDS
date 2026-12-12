@@ -23,10 +23,11 @@ import { copyToClipboard } from '../lib/clipboard';
 import { formatMoney, getDisplayProductPrices } from '../lib/currency';
 import { getPersonaProfile, getPersonaSurfaceStyle, STOREFRONT_TRUST_STANDARD } from '../lib/personaProfiles';
 import { buildTechnicalSpecBreakdown } from '../lib/productSpecs';
+import { resolveActiveSectionId } from '../lib/stickySubnav';
 import { trackEcommerceEvent } from './ClientSeoAndAnalytics';
 import { Breadcrumbs } from './Breadcrumbs';
 import { HardwareVisual } from './HardwareVisual';
-import { ScrollRevealSubnav } from './ScrollRevealSubnav';
+import { StickySubnav, scrollElementBelowStickyNav } from './StickySubnav';
 
 interface ProductDetailViewProps {
   slug: string;
@@ -82,10 +83,35 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   const [updatingSavedBuildSlug, setUpdatingSavedBuildSlug] = React.useState<string | null>(null);
   const [openFaqIdx, setOpenFaqIdx] = React.useState<number | null>(0);
   const [error, setError] = React.useState('');
+  const [activeSectionId, setActiveSectionId] = React.useState('overview');
+  const overviewSectionRef = React.useRef<HTMLDivElement | null>(null);
   const buildsSectionRef = React.useRef<HTMLElement | null>(null);
   const specsSectionRef = React.useRef<HTMLElement | null>(null);
   const addonsSectionRef = React.useRef<HTMLElement | null>(null);
   const faqsSectionRef = React.useRef<HTMLElement | null>(null);
+
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onScroll = () => {
+      const candidateRefs: Array<{ id: string; el: HTMLElement | null }> = [
+        { id: 'overview', el: overviewSectionRef.current },
+        { id: 'builds', el: buildsSectionRef.current },
+        { id: 'specs', el: specsSectionRef.current },
+        { id: 'addons', el: addonsSectionRef.current },
+        { id: 'faqs', el: faqsSectionRef.current },
+      ];
+      const positions = candidateRefs
+        .map((c) => (c.el ? { id: c.id, top: c.el.getBoundingClientRect().top } : null))
+        .filter((x): x is { id: string; top: number } => Boolean(x));
+      if (positions.length > 0) {
+        const nextId = resolveActiveSectionId(positions, 148);
+        setActiveSectionId((prev) => (prev === nextId ? prev : nextId));
+      }
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [slug, product?.sku]);
 
   React.useEffect(() => {
     let active = true;
@@ -178,7 +204,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
   const handleOpenFullSpecsAndScroll = () => {
     setAllSpecGroups(true);
-    specsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    scrollElementBelowStickyNav(specsSectionRef.current);
   };
 
   const handleCopySpecSheet = async () => {
@@ -206,116 +232,119 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
     }
   };
 
-  return (
-    <div
-      className={`mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 ${
-        layoutVariant === 'express-mobile' ? 'py-6 sm:py-8' : 'py-10'
-      }`}
-    >
-      <Breadcrumbs
-        className="mb-3"
-        items={[
-          { label: 'Home', href: '/', onClick: () => onNavigate?.('/') },
-          { label: storeConfig.terminology.catalogTitle, href: '/shop', onClick: onBackToShop },
+  const subnavItems = [
+    {
+      id: 'overview',
+      label: 'Overview',
+      onSelect: () => {
+        setActiveSectionId('overview');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      },
+    },
+    ...(buildMatches.length > 0
+      ? [
           {
-            label: product.category,
-            href: `/categories/${product.categorySlug}`,
-            onClick: () =>
-              onNavigate ? onNavigate(`/categories/${product.categorySlug}`) : onBackToShop(),
+            id: 'builds',
+            label: 'Builds',
+            badge: buildMatches.length,
+            onSelect: () => {
+              setActiveSectionId('builds');
+              scrollElementBelowStickyNav(buildsSectionRef.current);
+            },
           },
-          { label: product.name },
-        ]}
+        ]
+      : []),
+    {
+      id: 'specs',
+      label: 'Specs',
+      onSelect: () => {
+        setActiveSectionId('specs');
+        scrollElementBelowStickyNav(specsSectionRef.current);
+      },
+    },
+    {
+      id: 'addons',
+      label: 'Add-Ons',
+      onSelect: () => {
+        setActiveSectionId('addons');
+        scrollElementBelowStickyNav(addonsSectionRef.current);
+      },
+    },
+    ...(product.aeoFaqs.length > 0
+      ? [
+          {
+            id: 'faqs',
+            label: 'FAQs',
+            onSelect: () => {
+              setActiveSectionId('faqs');
+              scrollElementBelowStickyNav(faqsSectionRef.current);
+            },
+          },
+        ]
+      : []),
+  ];
+
+  return (
+    <div className="w-full">
+      <div
+        className={`mx-auto max-w-7xl px-4 pb-3 sm:px-6 lg:px-8 ${
+          layoutVariant === 'express-mobile' ? 'pt-5 sm:pt-6' : 'pt-8'
+        }`}
+      >
+        <Breadcrumbs
+          items={[
+            { label: 'Home', href: '/', onClick: () => onNavigate?.('/') },
+            { label: storeConfig.terminology.catalogTitle, href: '/shop', onClick: onBackToShop },
+            {
+              label: product.category,
+              href: `/categories/${product.categorySlug}`,
+              onClick: () =>
+                onNavigate ? onNavigate(`/categories/${product.categorySlug}`) : onBackToShop(),
+            },
+            { label: product.name },
+          ]}
+        />
+      </div>
+
+      <StickySubnav
+        ariaLabel="Product detail sections"
+        listRole="group"
+        items={subnavItems}
+        activeId={activeSectionId}
+        leadingSlot={
+          <button
+            type="button"
+            onClick={onBackToShop}
+            className="inline-flex h-10 min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap pr-2 text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+            aria-label="Back to Catalog"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Catalog</span>
+          </button>
+        }
+        trailingSlot={
+          <button
+            type="button"
+            onClick={() => onAddStandaloneItem(product)}
+            className="inline-flex h-9 min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap px-3 text-xs font-semibold"
+            style={{
+              backgroundColor: 'var(--brand-primary)',
+              color: 'var(--on-primary)',
+              borderRadius: 'var(--radius-button)',
+            }}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>Add · {formatMoney(prices.effective, currency)}</span>
+          </button>
+        }
       />
 
-      <ScrollRevealSubnav
-        ariaLabel="Quick Product Section Menu"
-        sectionLabel="Product"
-        inlineClassName="mb-5"
-        resetKey={slug}
-        renderContent={(mode) => {
-          const jumpBar = (
-            <div className="flex items-center justify-between gap-2 overflow-x-auto py-0.5">
-              <div className="flex shrink-0 items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-                  className="inline-flex h-9 shrink-0 items-center border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
-                  style={{ borderRadius: 'var(--radius-button)' }}
-                >
-                  Overview
-                </button>
-                {buildMatches.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => buildsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                    className="inline-flex h-9 shrink-0 items-center border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
-                    style={{ borderRadius: 'var(--radius-button)' }}
-                  >
-                    Builds ({buildMatches.length})
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => specsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                  className="inline-flex h-9 shrink-0 items-center border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
-                  style={{ borderRadius: 'var(--radius-button)' }}
-                >
-                  Specs
-                </button>
-                <button
-                  type="button"
-                  onClick={() => addonsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                  className="inline-flex h-9 shrink-0 items-center border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
-                  style={{ borderRadius: 'var(--radius-button)' }}
-                >
-                  Add-Ons
-                </button>
-                {product.aeoFaqs.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => faqsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                    className="inline-flex h-9 shrink-0 items-center border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
-                    style={{ borderRadius: 'var(--radius-button)' }}
-                  >
-                    FAQs
-                  </button>
-                )}
-              </div>
-              {mode === 'floating' && (
-                <button
-                  type="button"
-                  onClick={() => onAddStandaloneItem(product)}
-                  className="inline-flex h-9 shrink-0 items-center gap-1.5 px-3 text-xs font-semibold"
-                  style={{
-                    backgroundColor: 'var(--brand-primary)',
-                    color: 'var(--on-primary)',
-                    borderRadius: 'var(--radius-button)',
-                  }}
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>Add · {formatMoney(prices.effective, currency)}</span>
-                </button>
-              )}
-            </div>
-          );
-
-          return mode === 'inline' ? (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={onBackToShop}
-                className="inline-flex min-h-[38px] items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                Back to Catalog
-              </button>
-              {jumpBar}
-            </div>
-          ) : (
-            jumpBar
-          );
-        }}
-      />
+      <div
+        ref={overviewSectionRef}
+        className={`mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 ${
+          layoutVariant === 'express-mobile' ? 'py-5 sm:py-7' : 'py-8'
+        }`}
+      >
 
       {layoutVariant === 'performance-lab' && (
         <div
@@ -362,11 +391,11 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
         }`}
       >
         <div
-          className={`transition-[top] duration-200 lg:sticky lg:self-start ${
+          className={`lg:sticky lg:self-start ${
             layoutVariant === 'editorial-gallery' ? 'lg:col-span-7' : 'lg:col-span-6'
           }`}
           style={{
-            top: 'calc(var(--sb-header-height, 64px) + var(--sb-floating-subnav-height, 0px) + 1rem)',
+            top: 'calc(var(--header-height, 64px) + var(--subnav-height, 44px) + 1rem)',
           }}
         >
           <HardwareVisual
@@ -1066,6 +1095,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
           </div>
         </section>
       )}
+      </div>
     </div>
   );
 };
