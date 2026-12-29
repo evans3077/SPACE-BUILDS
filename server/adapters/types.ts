@@ -80,34 +80,172 @@ export interface SpaceBuildsDatabase {
   processedWebhookEvents?: ProcessedWebhookEvent[];
 }
 
+export interface PageQuery {
+  page?: number;
+  pageSize?: number;
+}
+
+export interface PaginatedResult<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+export interface OrderListQuery extends PageQuery {
+  customerId?: string;
+  customerEmail?: string;
+  status?: string;
+  search?: string;
+}
+
+export interface CustomerListQuery extends PageQuery {
+  search?: string;
+}
+
+export interface SavedBuildListQuery extends PageQuery {
+  customerId?: string;
+  isPublic?: boolean;
+  buildSlug?: string;
+}
+
+export interface ReferralLedgerListQuery extends PageQuery {
+  referrerCustomerId?: string;
+  orderNumber?: string;
+  status?: string;
+}
+
+export class ConcurrencyConflictError extends Error {
+  public readonly resource: string;
+  public readonly id: string;
+
+  constructor(resource: string, id: string, message?: string) {
+    super(
+      message ||
+        `Concurrent modification conflict on ${resource} "${id}". Refresh and try again.`
+    );
+    this.name = 'ConcurrencyConflictError';
+    this.resource = resource;
+    this.id = id;
+  }
+}
+
+export interface StoreTransaction {
+  nextOrderNumber(): Promise<string>;
+  findOrderByNumber(orderNumber: string): Promise<Order | null>;
+  findOrderByPaymentSession(sessionId: string): Promise<Order | null>;
+  insertOrder(order: Order): Promise<void>;
+  updateOrder(order: Order, expectedVersion?: number): Promise<void>;
+  findCustomerById(id: string): Promise<CustomerRecord | null>;
+  findCustomerByEmail(email: string): Promise<CustomerRecord | null>;
+  findCustomerByReferralCode(code: string): Promise<CustomerRecord | null>;
+  insertCustomer(record: CustomerRecord): Promise<void>;
+  updateCustomer(record: CustomerRecord, expectedVersion?: number): Promise<void>;
+  consumePasswordResetToken(id: string, consumedAt: string): Promise<boolean>;
+  recordWebhookEvent(event: ProcessedWebhookEvent): Promise<boolean>;
+  insertReferralLedgerEntry(entry: ReferralLedgerEntry): Promise<void>;
+  updateReferralLedgerEntry(entry: ReferralLedgerEntry, expectedVersion?: number): Promise<void>;
+  voidPendingReferralsForOrder(orderNumber: string): Promise<number>;
+}
+
+export function normalizePageQuery(query?: PageQuery, defaultSize = 50, maxSize = 200): {
+  page: number;
+  pageSize: number;
+  offset: number;
+} {
+  const rawPage = Number(query?.page);
+  const rawSize = Number(query?.pageSize);
+  const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
+  const pageSize =
+    Number.isFinite(rawSize) && rawSize >= 1
+      ? Math.min(maxSize, Math.floor(rawSize))
+      : defaultSize;
+  return { page, pageSize, offset: (page - 1) * pageSize };
+}
+
+export function buildPaginatedResult<T>(
+  items: T[],
+  total: number,
+  page: number,
+  pageSize: number
+): PaginatedResult<T> {
+  const safeTotal = Math.max(0, total);
+  return {
+    items,
+    total: safeTotal,
+    page,
+    pageSize,
+    totalPages: Math.max(1, Math.ceil(safeTotal / pageSize)),
+  };
+}
+
 export interface StoreRepository {
   readonly adapterName: 'postgres' | 'local-json' | 'memory';
   readonly isPersistent: boolean;
   init(): Promise<void>;
+  // Returns store configuration snapshot. For PostgreSQL, unbounded collections
+  // (orders, customers, savedBuilds, referralLedger, operational records) are
+  // intentionally NOT cached in memory — use the targeted query methods below.
   getSnapshot(): SpaceBuildsDatabase;
   saveSnapshot(db: SpaceBuildsDatabase): Promise<void>;
   mutate<T>(fn: (db: SpaceBuildsDatabase) => T | Promise<T>): Promise<T>;
+  // Explicit atomic transaction boundary for multi-step related writes.
+  withTransaction<T>(fn: (tx: StoreTransaction) => Promise<T>): Promise<T>;
+
   nextOrderNumber(): Promise<string>;
-  // Granular, table-backed entity writes. Reads continue to flow through
-  // getSnapshot()/getDb(), so these methods exist purely to move high-write,
-  // unbounded data (orders, customers, reset tokens, webhook idempotency)
-  // out of the single config document and into dedicated relational tables.
+
+  // Targeted Order queries & writes
+  findOrderByNumber(orderNumber: string): Promise<Order | null>;
+  findOrderByPaymentSession(sessionId: string): Promise<Order | null>;
+  listOrders(query?: OrderListQuery): Promise<PaginatedResult<Order>>;
+  listOrdersSince(sinceIso: string): Promise<Order[]>;
+  getCustomerOrderInsights(
+    customerId: string,
+    customerEmail: string
+  ): Promise<{ totalOrders: number; totalBundleSavings: number }>;
   insertOrder(order: Order): Promise<void>;
-  updateOrder(order: Order): Promise<void>;
+  updateOrder(order: Order, expectedVersion?: number): Promise<void>;
+
+  // Targeted Customer queries & writes
+  findCustomerById(id: string): Promise<CustomerRecord | null>;
+  findCustomerByEmail(email: string): Promise<CustomerRecord | null>;
+  findCustomerByReferralCode(code: string): Promise<CustomerRecord | null>;
+  listCustomers(query?: CustomerListQuery): Promise<PaginatedResult<CustomerRecord>>;
   insertCustomer(record: CustomerRecord): Promise<void>;
-  updateCustomer(record: CustomerRecord): Promise<void>;
+  updateCustomer(record: CustomerRecord, expectedVersion?: number): Promise<void>;
+
+  // Targeted Password Reset Token queries & writes
   issuePasswordResetToken(record: PasswordResetRecord): Promise<void>;
+  listActivePasswordResetTokens(
+    customerId: string,
+    email: string
+  ): Promise<PasswordResetRecord[]>;
   consumePasswordResetToken(id: string, consumedAt: string): Promise<boolean>;
+
+  // Webhook idempotency
   recordWebhookEvent(event: ProcessedWebhookEvent): Promise<boolean>;
-  // Saved builds & referral ledger are also unbounded, high-write collections,
-  // so they live in dedicated relational tables rather than the config document.
+
+  // Targeted Saved Build queries & writes
+  findSavedBuildById(id: string): Promise<SavedBuild | null>;
+  findSavedBuildByShareToken(token: string): Promise<SavedBuild | null>;
+  findPublicSavedBuildByIdOrToken(idOrToken: string): Promise<SavedBuild | null>;
+  listSavedBuilds(query?: SavedBuildListQuery): Promise<PaginatedResult<SavedBuild>>;
   insertSavedBuild(record: SavedBuild): Promise<void>;
-  updateSavedBuild(record: SavedBuild): Promise<void>;
+  updateSavedBuild(record: SavedBuild, expectedVersion?: number): Promise<void>;
   deleteSavedBuild(id: string): Promise<void>;
+
+  // Targeted Referral Ledger queries & writes
+  findReferralLedgerEntryById(id: string): Promise<ReferralLedgerEntry | null>;
+  listReferralLedger(
+    query?: ReferralLedgerListQuery
+  ): Promise<PaginatedResult<ReferralLedgerEntry>>;
+  getCustomerReferralEarningsUsd(referrerCustomerId: string): Promise<number>;
   insertReferralLedgerEntry(entry: ReferralLedgerEntry): Promise<void>;
-  updateReferralLedgerEntry(entry: ReferralLedgerEntry): Promise<void>;
-  // Server-side sessions. Opaque tokens are hashed (SHA-256) before storage so a
-  // database leak never exposes usable credentials. Revocation = row deletion.
+  updateReferralLedgerEntry(entry: ReferralLedgerEntry, expectedVersion?: number): Promise<void>;
+  voidPendingReferralsForOrder(orderNumber: string): Promise<number>;
+
+  // Server-side sessions (hashed opaque tokens)
   createSession(record: SessionRecord): Promise<void>;
   findSession(tokenHash: string): Promise<SessionRecord | null>;
   deleteSession(tokenHash: string): Promise<void>;

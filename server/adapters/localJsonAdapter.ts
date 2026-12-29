@@ -1,13 +1,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Order, ReferralLedgerEntry, SavedBuild } from '../../src/types';
-import type {
-  CustomerRecord,
-  PasswordResetRecord,
-  ProcessedWebhookEvent,
-  SessionRecord,
-  SpaceBuildsDatabase,
-  StoreRepository,
+import {
+  buildPaginatedResult,
+  normalizePageQuery,
+  type CustomerListQuery,
+  type CustomerRecord,
+  type OrderListQuery,
+  type PaginatedResult,
+  type PasswordResetRecord,
+  type ProcessedWebhookEvent,
+  type ReferralLedgerListQuery,
+  type SavedBuildListQuery,
+  type SessionRecord,
+  type SpaceBuildsDatabase,
+  type StoreRepository,
+  type StoreTransaction,
 } from './types';
 
 export class LocalJsonStoreAdapter implements StoreRepository {
@@ -101,8 +109,106 @@ export class LocalJsonStoreAdapter implements StoreRepository {
     return task;
   }
 
-  async nextOrderNumber(): Promise<string> {
-    const db = this.getSnapshot();
+  async withTransaction<T>(fn: (tx: StoreTransaction) => Promise<T>): Promise<T> {
+    const task = this.writeQueue.then(async () => {
+      const current = this.getSnapshot();
+      const backup = structuredClone(current);
+      const tx: StoreTransaction = {
+        nextOrderNumber: async () => this.computeNextOrderNumber(current),
+        findOrderByNumber: async (orderNumber) => {
+          const target = orderNumber.trim().toLowerCase();
+          return current.orders.find((o) => o.orderNumber.toLowerCase() === target) ?? null;
+        },
+        findOrderByPaymentSession: async (sessionId) => {
+          const target = sessionId.trim();
+          return current.orders.find((o) => o.paymentSessionId === target) ?? null;
+        },
+        insertOrder: async (order) => {
+          current.orders.unshift(order);
+        },
+        updateOrder: async (order) => {
+          const idx = current.orders.findIndex(
+            (o) => o.orderNumber.toLowerCase() === order.orderNumber.toLowerCase()
+          );
+          if (idx >= 0) current.orders[idx] = order;
+        },
+        findCustomerById: async (id) => current.customers.find((c) => c.id === id) ?? null,
+        findCustomerByEmail: async (email) => {
+          const target = email.trim().toLowerCase();
+          return current.customers.find((c) => c.email.toLowerCase() === target) ?? null;
+        },
+        findCustomerByReferralCode: async (code) => {
+          const target = code.trim().toUpperCase();
+          return current.customers.find((c) => c.referralCode.toUpperCase() === target) ?? null;
+        },
+        insertCustomer: async (record) => {
+          current.customers.push(record);
+        },
+        updateCustomer: async (record) => {
+          const idx = current.customers.findIndex((c) => c.id === record.id);
+          if (idx >= 0) current.customers[idx] = record;
+        },
+        consumePasswordResetToken: async (id, consumedAt) => {
+          const rec = (current.passwordResetTokens || []).find((r) => r.id === id);
+          if (rec && !rec.consumedAt) {
+            rec.consumedAt = consumedAt;
+            return true;
+          }
+          return false;
+        },
+        recordWebhookEvent: async (event) => {
+          if (!Array.isArray(current.processedWebhookEvents)) {
+            current.processedWebhookEvents = [];
+          }
+          if (current.processedWebhookEvents.some((e) => e.eventId === event.eventId)) {
+            return false;
+          }
+          current.processedWebhookEvents.push(event);
+          if (current.processedWebhookEvents.length > 500) {
+            current.processedWebhookEvents = current.processedWebhookEvents.slice(-500);
+          }
+          return true;
+        },
+        insertReferralLedgerEntry: async (entry) => {
+          if (!current.referralLedger.some((e) => e.id === entry.id)) {
+            current.referralLedger.unshift(entry);
+          }
+        },
+        updateReferralLedgerEntry: async (entry) => {
+          const idx = current.referralLedger.findIndex((e) => e.id === entry.id);
+          if (idx >= 0) current.referralLedger[idx] = entry;
+        },
+        voidPendingReferralsForOrder: async (orderNumber) => {
+          const target = orderNumber.trim().toLowerCase();
+          let count = 0;
+          for (const entry of current.referralLedger) {
+            if (entry.orderNumber.toLowerCase() === target && entry.status === 'pending_hold') {
+              entry.status = 'voided';
+              count += 1;
+            }
+          }
+          return count;
+        },
+      };
+
+      try {
+        const result = await fn(tx);
+        this.persistSync(current);
+        return result;
+      } catch (err) {
+        this.cache = backup;
+        throw err;
+      }
+    });
+
+    this.writeQueue = task.then(
+      () => undefined,
+      () => undefined
+    );
+    return task;
+  }
+
+  private computeNextOrderNumber(db: SpaceBuildsDatabase): string {
     const year = new Date().getFullYear();
     const existingMax = db.orders.reduce((max, o) => {
       const match = o.orderNumber.match(/^SB-\d{4}-(\d+)$/);
@@ -113,6 +219,81 @@ export class LocalJsonStoreAdapter implements StoreRepository {
     return `SB-${year}-${seq}`;
   }
 
+  async nextOrderNumber(): Promise<string> {
+    const db = this.getSnapshot();
+    return this.computeNextOrderNumber(db);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Targeted Order queries & writes
+  // ---------------------------------------------------------------------------
+  async findOrderByNumber(orderNumber: string): Promise<Order | null> {
+    const target = orderNumber.trim().toLowerCase();
+    return this.getSnapshot().orders.find((o) => o.orderNumber.toLowerCase() === target) ?? null;
+  }
+
+  async findOrderByPaymentSession(sessionId: string): Promise<Order | null> {
+    const target = sessionId.trim();
+    return this.getSnapshot().orders.find((o) => o.paymentSessionId === target) ?? null;
+  }
+
+  async listOrders(query: OrderListQuery = {}): Promise<PaginatedResult<Order>> {
+    const { page, pageSize, offset } = normalizePageQuery(query);
+    let items = [...this.getSnapshot().orders];
+
+    if (query.customerId || query.customerEmail) {
+      const email = query.customerEmail?.trim().toLowerCase();
+      items = items.filter(
+        (o) =>
+          (query.customerId && o.customerId === query.customerId) ||
+          (email && o.customerEmail.toLowerCase() === email)
+      );
+    }
+    if (query.status?.trim()) {
+      const status = query.status.trim();
+      items = items.filter((o) => o.status === status);
+    }
+    if (query.search?.trim()) {
+      const needle = query.search.trim().toLowerCase();
+      items = items.filter(
+        (o) =>
+          o.orderNumber.toLowerCase().includes(needle) ||
+          o.customerEmail.toLowerCase().includes(needle) ||
+          o.customerName.toLowerCase().includes(needle)
+      );
+    }
+
+    items.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    return buildPaginatedResult(items.slice(offset, offset + pageSize), items.length, page, pageSize);
+  }
+
+  async listOrdersSince(sinceIso: string): Promise<Order[]> {
+    const cutoffMs = Date.parse(sinceIso);
+    return this.getSnapshot().orders.filter(
+      (o) => o.status !== 'Cancelled' && Date.parse(o.createdAt) >= cutoffMs
+    );
+  }
+
+  async getCustomerOrderInsights(
+    customerId: string,
+    customerEmail: string
+  ): Promise<{ totalOrders: number; totalBundleSavings: number }> {
+    const email = customerEmail.trim().toLowerCase();
+    const orders = this.getSnapshot().orders.filter(
+      (o) => o.customerId === customerId || o.customerEmail.toLowerCase() === email
+    );
+    return {
+      totalOrders: orders.length,
+      totalBundleSavings:
+        Math.round(
+          orders.reduce(
+            (sum, o) => sum + o.buildTierDiscountDisplay + o.storefrontSaleSavingsDisplay,
+            0
+          ) * 100
+        ) / 100,
+    };
+  }
+
   async insertOrder(order: Order): Promise<void> {
     await this.mutate((db) => {
       db.orders.unshift(order);
@@ -121,9 +302,44 @@ export class LocalJsonStoreAdapter implements StoreRepository {
 
   async updateOrder(order: Order): Promise<void> {
     await this.mutate((db) => {
-      const idx = db.orders.findIndex((o) => o.orderNumber === order.orderNumber);
+      const idx = db.orders.findIndex(
+        (o) => o.orderNumber.toLowerCase() === order.orderNumber.toLowerCase()
+      );
       if (idx >= 0) db.orders[idx] = order;
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Targeted Customer queries & writes
+  // ---------------------------------------------------------------------------
+  async findCustomerById(id: string): Promise<CustomerRecord | null> {
+    return this.getSnapshot().customers.find((c) => c.id === id) ?? null;
+  }
+
+  async findCustomerByEmail(email: string): Promise<CustomerRecord | null> {
+    const target = email.trim().toLowerCase();
+    return this.getSnapshot().customers.find((c) => c.email.toLowerCase() === target) ?? null;
+  }
+
+  async findCustomerByReferralCode(code: string): Promise<CustomerRecord | null> {
+    const target = code.trim().toUpperCase();
+    return this.getSnapshot().customers.find((c) => c.referralCode.toUpperCase() === target) ?? null;
+  }
+
+  async listCustomers(query: CustomerListQuery = {}): Promise<PaginatedResult<CustomerRecord>> {
+    const { page, pageSize, offset } = normalizePageQuery(query);
+    let items = [...this.getSnapshot().customers];
+    if (query.search?.trim()) {
+      const needle = query.search.trim().toLowerCase();
+      items = items.filter(
+        (c) =>
+          c.email.toLowerCase().includes(needle) ||
+          c.referralCode.toLowerCase().includes(needle) ||
+          c.fullName.toLowerCase().includes(needle)
+      );
+    }
+    items.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    return buildPaginatedResult(items.slice(offset, offset + pageSize), items.length, page, pageSize);
   }
 
   async insertCustomer(record: CustomerRecord): Promise<void> {
@@ -139,6 +355,9 @@ export class LocalJsonStoreAdapter implements StoreRepository {
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // Targeted Password Reset Token queries & writes
+  // ---------------------------------------------------------------------------
   async issuePasswordResetToken(record: PasswordResetRecord): Promise<void> {
     await this.mutate((db) => {
       if (!Array.isArray(db.passwordResetTokens)) db.passwordResetTokens = [];
@@ -153,6 +372,21 @@ export class LocalJsonStoreAdapter implements StoreRepository {
         (t) => new Date(t.createdAt).getTime() >= cutoff
       );
     });
+  }
+
+  async listActivePasswordResetTokens(
+    customerId: string,
+    email: string
+  ): Promise<PasswordResetRecord[]> {
+    const cleanEmail = email.trim().toLowerCase();
+    const nowMs = Date.now();
+    return (this.getSnapshot().passwordResetTokens || []).filter(
+      (r) =>
+        r.customerId === customerId &&
+        r.email.toLowerCase() === cleanEmail &&
+        !r.consumedAt &&
+        new Date(r.expiresAt).getTime() > nowMs
+    );
   }
 
   async consumePasswordResetToken(id: string, consumedAt: string): Promise<boolean> {
@@ -182,6 +416,44 @@ export class LocalJsonStoreAdapter implements StoreRepository {
     return isNew;
   }
 
+  // ---------------------------------------------------------------------------
+  // Targeted Saved Build queries & writes
+  // ---------------------------------------------------------------------------
+  async findSavedBuildById(id: string): Promise<SavedBuild | null> {
+    return this.getSnapshot().savedBuilds.find((s) => s.id === id) ?? null;
+  }
+
+  async findSavedBuildByShareToken(token: string): Promise<SavedBuild | null> {
+    const target = token.trim();
+    return this.getSnapshot().savedBuilds.find((s) => s.shareToken === target) ?? null;
+  }
+
+  async findPublicSavedBuildByIdOrToken(idOrToken: string): Promise<SavedBuild | null> {
+    const target = idOrToken.trim();
+    return (
+      this.getSnapshot().savedBuilds.find(
+        (s) => s.isPublic && (s.id === target || s.shareToken === target)
+      ) ?? null
+    );
+  }
+
+  async listSavedBuilds(query: SavedBuildListQuery = {}): Promise<PaginatedResult<SavedBuild>> {
+    const { page, pageSize, offset } = normalizePageQuery(query);
+    let items = [...this.getSnapshot().savedBuilds];
+    if (query.customerId) {
+      items = items.filter((b) => b.customerId === query.customerId);
+    }
+    if (typeof query.isPublic === 'boolean') {
+      items = items.filter((b) => Boolean(b.isPublic) === query.isPublic);
+    }
+    if (query.buildSlug?.trim()) {
+      const slug = query.buildSlug.trim().toLowerCase();
+      items = items.filter((b) => b.buildSlug.toLowerCase() === slug);
+    }
+    items.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+    return buildPaginatedResult(items.slice(offset, offset + pageSize), items.length, page, pageSize);
+  }
+
   async insertSavedBuild(record: SavedBuild): Promise<void> {
     await this.mutate((db) => {
       if (!db.savedBuilds.some((s) => s.id === record.id)) db.savedBuilds.unshift(record);
@@ -202,6 +474,40 @@ export class LocalJsonStoreAdapter implements StoreRepository {
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // Targeted Referral Ledger queries & writes
+  // ---------------------------------------------------------------------------
+  async findReferralLedgerEntryById(id: string): Promise<ReferralLedgerEntry | null> {
+    return this.getSnapshot().referralLedger.find((r) => r.id === id) ?? null;
+  }
+
+  async listReferralLedger(
+    query: ReferralLedgerListQuery = {}
+  ): Promise<PaginatedResult<ReferralLedgerEntry>> {
+    const { page, pageSize, offset } = normalizePageQuery(query);
+    let items = [...this.getSnapshot().referralLedger];
+    if (query.referrerCustomerId) {
+      items = items.filter((r) => r.referrerCustomerId === query.referrerCustomerId);
+    }
+    if (query.orderNumber?.trim()) {
+      const orderNum = query.orderNumber.trim().toLowerCase();
+      items = items.filter((r) => r.orderNumber.toLowerCase() === orderNum);
+    }
+    if (query.status?.trim()) {
+      const status = query.status.trim();
+      items = items.filter((r) => r.status === status);
+    }
+    items.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    return buildPaginatedResult(items.slice(offset, offset + pageSize), items.length, page, pageSize);
+  }
+
+  async getCustomerReferralEarningsUsd(referrerCustomerId: string): Promise<number> {
+    const sum = this.getSnapshot()
+      .referralLedger.filter((r) => r.referrerCustomerId === referrerCustomerId)
+      .reduce((acc, r) => acc + r.commissionUsd, 0);
+    return Math.round(sum * 100) / 100;
+  }
+
   async insertReferralLedgerEntry(entry: ReferralLedgerEntry): Promise<void> {
     await this.mutate((db) => {
       if (!db.referralLedger.some((e) => e.id === entry.id)) db.referralLedger.unshift(entry);
@@ -213,6 +519,20 @@ export class LocalJsonStoreAdapter implements StoreRepository {
       const idx = db.referralLedger.findIndex((e) => e.id === entry.id);
       if (idx >= 0) db.referralLedger[idx] = entry;
     });
+  }
+
+  async voidPendingReferralsForOrder(orderNumber: string): Promise<number> {
+    const target = orderNumber.trim().toLowerCase();
+    let count = 0;
+    await this.mutate((db) => {
+      for (const entry of db.referralLedger) {
+        if (entry.orderNumber.toLowerCase() === target && entry.status === 'pending_hold') {
+          entry.status = 'voided';
+          count += 1;
+        }
+      }
+    });
+    return count;
   }
 
   async createSession(record: SessionRecord): Promise<void> {

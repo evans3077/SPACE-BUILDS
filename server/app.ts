@@ -62,28 +62,40 @@ import {
 } from './seo';
 import {
   activateTheme,
-  consumePasswordResetToken,
+  ConcurrencyConflictError,
   createSession,
   deleteSavedBuild,
   deleteSession,
+  findCustomerByEmail,
+  findCustomerById,
+  findCustomerByReferralCode,
+  findOrderByNumber,
+  findPublicSavedBuildByIdOrToken,
+  findReferralLedgerEntryById,
+  findSavedBuildById,
+  findSavedBuildByShareToken,
   findSession,
   getActiveTheme,
   getCategorySummaries,
+  getCustomerOrderInsights,
+  getCustomerReferralEarningsUsd,
   getDb,
   getRepository,
   insertCustomer,
-  insertOrder,
-  insertReferralLedgerEntry,
   insertSavedBuild,
   issuePasswordResetToken,
+  listActivePasswordResetTokens,
+  listCustomers,
+  listOrders,
+  listOrdersSince,
+  listReferralLedger,
+  listSavedBuilds,
   mutateDb,
-  nextOrderNumber,
-  recordWebhookEvent,
   saveDb,
-  updateCustomer,
   updateOrder,
   updateReferralLedgerEntry,
   updateSavedBuild,
+  withTransaction,
 } from './store';
 
 interface AuthenticatedRequest extends Request {
@@ -393,7 +405,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     });
   });
 
-  app.get('/api/storefront/home', (_req, res) => {
+  app.get('/api/storefront/home', async (_req, res) => {
     const db = getDb();
     const activeBuilds = db.builds
       .filter((b) => b.isActive)
@@ -417,7 +429,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       }
     }
 
-    const monthlyOrdersByBuild = computeMonthlyBuildCounts(db.builds, db.orders);
+    const sinceIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const recentOrders = await listOrdersSince(sinceIso);
+    const monthlyOrdersByBuild = computeMonthlyBuildCounts(db.builds, recentOrders);
 
     res.json({
       primaryHeroBuilds,
@@ -585,7 +599,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     res.json({ product, relatedProducts });
   });
 
-  app.get('/api/builds/:slug', (req, res) => {
+  app.get('/api/builds/:slug', async (req, res) => {
     const db = getDb();
     const build = db.builds.find((b) => b.slug === req.params.slug && b.isActive);
     if (!build) {
@@ -607,7 +621,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       (p) => p.isActive && (allowedGroupSet.has(p.swapGroup) || p.builds.includes(build.name))
     );
 
-    const monthlyOrdersByBuild = computeMonthlyBuildCounts(db.builds, db.orders);
+    const sinceIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const recentOrders = await listOrdersSince(sinceIso);
+    const monthlyOrdersByBuild = computeMonthlyBuildCounts(db.builds, recentOrders);
 
     res.json({
       build,
@@ -641,11 +657,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
   });
 
   app.post('/api/builds/save', async (req: AuthenticatedRequest, res) => {
-    const db = getDb();
     const payload = await resolveSession(req);
-    const customer = payload?.role === 'customer'
-      ? db.customers.find((c) => c.id === payload.sub)
-      : undefined;
+    const customer =
+      payload?.role === 'customer' ? await findCustomerById(payload.sub) : null;
 
     const body = req.body as {
       buildSlug: string;
@@ -679,9 +693,8 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     res.status(201).json({ savedBuild: saved });
   });
 
-  app.get('/api/builds/shared/:token', (req, res) => {
-    const db = getDb();
-    const found = db.savedBuilds.find((s) => s.shareToken === req.params.token);
+  app.get('/api/builds/shared/:token', async (req, res) => {
+    const found = await findSavedBuildByShareToken(String(req.params.token || ''));
     if (!found) {
       res.status(404).json({ error: 'Saved build not found.' });
       return;
@@ -689,20 +702,26 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     res.json({ savedBuild: found });
   });
 
-  app.get('/api/community/builds', (req, res) => {
+  app.get('/api/community/builds', async (req, res) => {
     const db = getDb();
     const buildSlug = String(req.query.build || '').trim() || undefined;
     const currency = (String(req.query.currency || 'USD').trim().toUpperCase() || 'USD') as CurrencyCode;
-    const communityBuilds = buildCommunityBuildSummaries(db, { buildSlug, currency });
-    const monthlyOrdersByBuild = computeMonthlyBuildCounts(db.builds, db.orders);
+    const sinceIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const [publicPage, recentOrders] = await Promise.all([
+      listSavedBuilds({ isPublic: true, buildSlug, page: 1, pageSize: 100 }),
+      listOrdersSince(sinceIso),
+    ]);
+    const communityBuilds = buildCommunityBuildSummaries(db, {
+      buildSlug,
+      currency,
+      savedBuilds: publicPage.items,
+    });
+    const monthlyOrdersByBuild = computeMonthlyBuildCounts(db.builds, recentOrders);
     res.json({ communityBuilds, monthlyOrdersByBuild });
   });
 
   app.post('/api/community/builds/:id/clone', async (req, res) => {
-    const db = getDb();
-    const found = db.savedBuilds.find(
-      (s) => s.isPublic && (s.id === req.params.id || s.shareToken === req.params.id)
-    );
+    const found = await findPublicSavedBuildByIdOrToken(String(req.params.id || ''));
     if (!found) {
       res.status(404).json({ error: 'Public community build not found.' });
       return;
@@ -759,90 +778,93 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
         ),
       ];
 
-      const orderNumber = await nextOrderNumber();
+      const cleanReferralCode = (body.referralCodeUsed || '').trim().toUpperCase();
+      const isDemoMode = paymentAdapter.mode === 'demo_manual';
       const nowIso = new Date().toISOString();
 
-      const cleanReferralCode = (body.referralCodeUsed || '').trim().toUpperCase();
-      let attributedReferrerId: string | undefined;
-      if (cleanReferralCode && db.referralRules.isEnabled) {
-        const referrer = db.customers.find(
-          (c) => c.referralCode.toUpperCase() === cleanReferralCode
-        );
-        if (
-          referrer &&
-          referrer.email.toLowerCase() !== body.customerEmail.trim().toLowerCase() &&
-          referrer.id !== auth?.sub
-        ) {
-          attributedReferrerId = referrer.id;
-        }
-      }
+      // Wrap order sequence, order insert, and optional referral ledger entry in one atomic transaction
+      const order = await withTransaction(async (tx) => {
+        const orderNumber = await tx.nextOrderNumber();
 
-      const isDemoMode = paymentAdapter.mode === 'demo_manual';
-      const order: Order = {
-        orderNumber,
-        customerId: auth?.role === 'customer' ? auth.sub : undefined,
-        customerEmail: body.customerEmail.trim(),
-        customerName: body.customerName.trim(),
-        shippingAddress: body.shippingAddress.trim(),
-        currencyCode: quote.currency.code,
-        subtotalDisplay: quote.subtotalDisplay,
-        storefrontSaleSavingsDisplay: quote.storefrontSaleSavingsDisplay,
-        buildTierDiscountDisplay: quote.buildTierDiscountDisplay,
-        promoDiscountDisplay: quote.promoDiscountDisplay,
-        grandTotalDisplay: quote.grandTotalDisplay,
-        status: 'Pending Payment',
-        paymentStatus: isDemoMode ? 'manual_demo' : 'pending_payment',
-        paymentProvider: paymentAdapter.providerId,
-        referralCodeUsed: attributedReferrerId ? cleanReferralCode : undefined,
-        buildSlugs: Array.from(new Set(quote.buildResults.map((b) => b.buildSlug))),
-        itemsSummary,
-        trackingEvents: [
-          {
-            statusLabel: isDemoMode ? 'Order Recorded (Manual / Demo)' : 'Awaiting Payment',
-            location: `${db.storeProfile.city} Hub`,
-            note: isDemoMode
-              ? 'Order recorded in Manual / Demo mode. No online payment was processed.'
-              : 'Checkout session initiated — awaiting verified payment webhook confirmation.',
-            timestamp: nowIso,
-          },
-        ],
-        createdAt: nowIso,
-      };
-
-      await insertOrder(order);
-
-      if (attributedReferrerId) {
-        const referrerId = attributedReferrerId;
-        const rate = quote.currency.exchangeRateFromUsd || 1;
-        const orderUsd = Math.round((quote.grandTotalDisplay / rate) * 100) / 100;
-        const eligible =
-          db.referralRules.eligibleScope !== 'custom_builds_only' || quote.buildResults.length > 0;
-        if (eligible) {
-          let commissionUsd = 0;
-          if (db.referralRules.commissionModel === 'flat') {
-            commissionUsd = db.referralRules.flatBonusUsd;
-          } else if (db.referralRules.commissionModel === 'tiered_order_value') {
-            const multiplier = orderUsd >= 2000 ? 1.5 : 1;
-            commissionUsd =
-              Math.round(
-                orderUsd * ((db.referralRules.baseRatePercent * multiplier) / 100) * 100
-              ) / 100;
-          } else {
-            commissionUsd =
-              Math.round(orderUsd * (db.referralRules.baseRatePercent / 100) * 100) / 100;
+        let attributedReferrerId: string | undefined;
+        if (cleanReferralCode && db.referralRules.isEnabled) {
+          const referrer = await tx.findCustomerByReferralCode(cleanReferralCode);
+          if (
+            referrer &&
+            referrer.email.toLowerCase() !== body.customerEmail.trim().toLowerCase() &&
+            referrer.id !== auth?.sub
+          ) {
+            attributedReferrerId = referrer.id;
           }
-
-          await insertReferralLedgerEntry({
-            id: `ref-${crypto.randomBytes(4).toString('hex')}`,
-            referrerCustomerId: referrerId,
-            orderNumber,
-            orderTotalUsd: orderUsd,
-            commissionUsd,
-            status: 'pending_hold',
-            createdAt: nowIso,
-          });
         }
-      }
+
+        const nextOrder: Order = {
+          orderNumber,
+          customerId: auth?.role === 'customer' ? auth.sub : undefined,
+          customerEmail: body.customerEmail.trim(),
+          customerName: body.customerName.trim(),
+          shippingAddress: body.shippingAddress.trim(),
+          currencyCode: quote.currency.code,
+          subtotalDisplay: quote.subtotalDisplay,
+          storefrontSaleSavingsDisplay: quote.storefrontSaleSavingsDisplay,
+          buildTierDiscountDisplay: quote.buildTierDiscountDisplay,
+          promoDiscountDisplay: quote.promoDiscountDisplay,
+          grandTotalDisplay: quote.grandTotalDisplay,
+          status: 'Pending Payment',
+          paymentStatus: isDemoMode ? 'manual_demo' : 'pending_payment',
+          paymentProvider: paymentAdapter.providerId,
+          referralCodeUsed: attributedReferrerId ? cleanReferralCode : undefined,
+          buildSlugs: Array.from(new Set(quote.buildResults.map((b) => b.buildSlug))),
+          itemsSummary,
+          trackingEvents: [
+            {
+              statusLabel: isDemoMode ? 'Order Recorded (Manual / Demo)' : 'Awaiting Payment',
+              location: `${db.storeProfile.city} Hub`,
+              note: isDemoMode
+                ? 'Order recorded in Manual / Demo mode. No online payment was processed.'
+                : 'Checkout session initiated — awaiting verified payment webhook confirmation.',
+              timestamp: nowIso,
+            },
+          ],
+          createdAt: nowIso,
+        };
+
+        await tx.insertOrder(nextOrder);
+
+        if (attributedReferrerId) {
+          const rate = quote.currency.exchangeRateFromUsd || 1;
+          const orderUsd = Math.round((quote.grandTotalDisplay / rate) * 100) / 100;
+          const eligible =
+            db.referralRules.eligibleScope !== 'custom_builds_only' || quote.buildResults.length > 0;
+          if (eligible) {
+            let commissionUsd = 0;
+            if (db.referralRules.commissionModel === 'flat') {
+              commissionUsd = db.referralRules.flatBonusUsd;
+            } else if (db.referralRules.commissionModel === 'tiered_order_value') {
+              const multiplier = orderUsd >= 2000 ? 1.5 : 1;
+              commissionUsd =
+                Math.round(
+                  orderUsd * ((db.referralRules.baseRatePercent * multiplier) / 100) * 100
+                ) / 100;
+            } else {
+              commissionUsd =
+                Math.round(orderUsd * (db.referralRules.baseRatePercent / 100) * 100) / 100;
+            }
+
+            await tx.insertReferralLedgerEntry({
+              id: `ref-${crypto.randomBytes(4).toString('hex')}`,
+              referrerCustomerId: attributedReferrerId,
+              orderNumber,
+              orderTotalUsd: orderUsd,
+              commissionUsd,
+              status: 'pending_hold',
+              createdAt: nowIso,
+            });
+          }
+        }
+
+        return nextOrder;
+      });
 
       createdOrder = order;
       computedQuote = quote;
@@ -867,7 +889,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
         cancelUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}&payment=cancelled`,
       });
 
-      const createdTarget = getDb().orders.find((o) => o.orderNumber === order.orderNumber);
+      const createdTarget = await findOrderByNumber(order.orderNumber);
       if (createdTarget) {
         createdTarget.paymentSessionId = payment.sessionId;
         createdTarget.paymentStatus = payment.paymentStatus;
@@ -877,7 +899,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
 
       res.status(201).json({ order: createdOrder, quote, payment });
     } catch (err) {
-      const failedTarget = getDb().orders.find((o) => o.orderNumber === order.orderNumber);
+      const failedTarget = await findOrderByNumber(order.orderNumber);
       if (failedTarget) {
         failedTarget.paymentStatus = 'failed';
         failedTarget.trackingEvents.push({
@@ -903,11 +925,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
 
     const auth = await resolveSession(req);
     const email = String((req.body as { email?: string })?.email || '').trim().toLowerCase();
-    const db = getDb();
-    const targetOrderNumber = String(req.params.orderNumber || '').trim().toLowerCase();
-    const order = db.orders.find(
-      (o) => o.orderNumber.toLowerCase() === targetOrderNumber
-    );
+    const order = await findOrderByNumber(String(req.params.orderNumber || ''));
     if (!order) {
       res.status(404).json({ error: 'Order not found.' });
       return;
@@ -934,7 +952,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       cancelUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}&payment=cancelled`,
     });
 
-    const retryTarget = getDb().orders.find((o) => o.orderNumber === order.orderNumber);
+    const retryTarget = await findOrderByNumber(order.orderNumber);
     if (retryTarget) {
       retryTarget.status = 'Pending Payment';
       retryTarget.paymentStatus = 'pending_payment';
@@ -955,41 +973,34 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     const auth = await resolveSession(req);
     const email = String((req.body as { email?: string })?.email || '').trim().toLowerCase();
 
-    let updatedOrder: Order | null = null;
     try {
       const db = getDb();
-      const targetOrderNumber = String(req.params.orderNumber || '').trim().toLowerCase();
-      const order = db.orders.find(
-        (o) => o.orderNumber.toLowerCase() === targetOrderNumber
-      );
-      if (!order) throw new Error('NOT_FOUND');
+      const targetOrderNumber = String(req.params.orderNumber || '').trim();
+      const updatedOrder = await withTransaction(async (tx) => {
+        const order = await tx.findOrderByNumber(targetOrderNumber);
+        if (!order) throw new Error('NOT_FOUND');
 
-      const ownsOrder =
-        (auth?.role === 'customer' &&
-          (order.customerId === auth.sub || order.customerEmail.toLowerCase() === auth.email.toLowerCase())) ||
-        (email && order.customerEmail.toLowerCase() === email);
-      if (!ownsOrder) throw new Error('FORBIDDEN');
-      if (order.paymentStatus === 'paid' || order.status === 'Shipped' || order.status === 'Delivered') {
-        throw new Error('CANNOT_CANCEL');
-      }
-
-      order.status = 'Cancelled';
-      order.paymentStatus = 'cancelled';
-      order.trackingEvents.push({
-        statusLabel: 'Order Cancelled',
-        location: `${db.storeProfile.city} Hub`,
-        note: 'Order cancelled prior to payment settlement.',
-        timestamp: new Date().toISOString(),
-      });
-      updatedOrder = order;
-      await updateOrder(order);
-
-      for (const entry of db.referralLedger) {
-        if (entry.orderNumber === order.orderNumber && entry.status === 'pending_hold') {
-          entry.status = 'voided';
-          await updateReferralLedgerEntry(entry);
+        const ownsOrder =
+          (auth?.role === 'customer' &&
+            (order.customerId === auth.sub || order.customerEmail.toLowerCase() === auth.email.toLowerCase())) ||
+          (email && order.customerEmail.toLowerCase() === email);
+        if (!ownsOrder) throw new Error('FORBIDDEN');
+        if (order.paymentStatus === 'paid' || order.status === 'Shipped' || order.status === 'Delivered') {
+          throw new Error('CANNOT_CANCEL');
         }
-      }
+
+        order.status = 'Cancelled';
+        order.paymentStatus = 'cancelled';
+        order.trackingEvents.push({
+          statusLabel: 'Order Cancelled',
+          location: `${db.storeProfile.city} Hub`,
+          note: 'Order cancelled prior to payment settlement.',
+          timestamp: new Date().toISOString(),
+        });
+        await tx.updateOrder(order);
+        await tx.voidPendingReferralsForOrder(order.orderNumber);
+        return order;
+      });
 
       res.json({ order: updatedOrder });
     } catch (err) {
@@ -1032,64 +1043,58 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       return;
     }
 
-    const isNew = await recordWebhookEvent({
-      eventId: event.eventId,
-      provider: event.provider,
-      eventType: event.type,
-      orderNumber: event.orderNumber,
-      processedAt: new Date().toISOString(),
-    });
-    if (!isNew) {
-      res.json({ received: true, duplicate: true, orderNumber: event.orderNumber });
-      return;
-    }
-
     const db = getDb();
-    const order = db.orders.find(
-      (o) =>
-        (event.orderNumber && o.orderNumber.toLowerCase() === event.orderNumber.toLowerCase()) ||
-        (event.sessionId && o.paymentSessionId === event.sessionId)
-    );
-
-    if (order) {
-      const nowIso = new Date().toISOString();
-      if (event.type === 'payment_succeeded') {
-        order.paymentStatus = 'paid';
-        order.status = 'Confirmed';
-        order.paymentReference = event.paymentReference;
-        order.trackingEvents.push({
-          statusLabel: 'Payment Confirmed',
-          location: `${db.storeProfile.city} Hub`,
-          note: 'Payment verified via payment provider webhook. Order queued for fulfillment.',
-          timestamp: nowIso,
-        });
-      } else if (event.type === 'payment_failed' || event.type === 'payment_expired') {
-        order.paymentStatus = event.type === 'payment_expired' ? 'cancelled' : 'failed';
-        order.trackingEvents.push({
-          statusLabel: event.type === 'payment_expired' ? 'Checkout Session Expired' : 'Payment Failed',
-          location: `${db.storeProfile.city} Hub`,
-          note: event.reason || 'Payment did not complete.',
-          timestamp: nowIso,
-        });
-        for (const ref of db.referralLedger) {
-          if (ref.orderNumber === order.orderNumber && ref.status === 'pending_hold') {
-            ref.status = 'voided';
-            await updateReferralLedgerEntry(ref);
-          }
-        }
+    // Atomic idempotency + order state transition + referral voiding
+    const outcome = await withTransaction(async (tx) => {
+      const isNew = await tx.recordWebhookEvent({
+        eventId: event.eventId,
+        provider: event.provider,
+        eventType: event.type,
+        orderNumber: event.orderNumber,
+        processedAt: new Date().toISOString(),
+      });
+      if (!isNew) {
+        return { duplicate: true, orderNumber: event.orderNumber };
       }
-      await updateOrder(order);
-    }
 
-    res.json({ received: true, duplicate: false, orderNumber: order?.orderNumber });
+      const order =
+        (event.orderNumber ? await tx.findOrderByNumber(event.orderNumber) : null) ||
+        (event.sessionId ? await tx.findOrderByPaymentSession(event.sessionId) : null);
+
+      if (order) {
+        const nowIso = new Date().toISOString();
+        if (event.type === 'payment_succeeded') {
+          order.paymentStatus = 'paid';
+          order.status = 'Confirmed';
+          order.paymentReference = event.paymentReference;
+          order.trackingEvents.push({
+            statusLabel: 'Payment Confirmed',
+            location: `${db.storeProfile.city} Hub`,
+            note: 'Payment verified via payment provider webhook. Order queued for fulfillment.',
+            timestamp: nowIso,
+          });
+        } else if (event.type === 'payment_failed' || event.type === 'payment_expired') {
+          order.paymentStatus = event.type === 'payment_expired' ? 'cancelled' : 'failed';
+          order.trackingEvents.push({
+            statusLabel: event.type === 'payment_expired' ? 'Checkout Session Expired' : 'Payment Failed',
+            location: `${db.storeProfile.city} Hub`,
+            note: event.reason || 'Payment did not complete.',
+            timestamp: nowIso,
+          });
+          await tx.voidPendingReferralsForOrder(order.orderNumber);
+        }
+        await tx.updateOrder(order);
+      }
+
+      return { duplicate: false, orderNumber: order?.orderNumber };
+    });
+
+    res.json({ received: true, duplicate: outcome.duplicate, orderNumber: outcome.orderNumber });
   });
 
-  app.get('/api/orders/track/:orderNumber', (req, res) => {
-    const db = getDb();
+  app.get('/api/orders/track/:orderNumber', async (req, res) => {
     const email = String(req.query.email || '').trim().toLowerCase();
-    const order = db.orders.find(
-      (o) => o.orderNumber.toLowerCase() === req.params.orderNumber.toLowerCase()
-    );
+    const order = await findOrderByNumber(String(req.params.orderNumber || ''));
     if (!order) {
       res.status(404).json({ error: 'Order not found.' });
       return;
@@ -1128,15 +1133,13 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     const cleanEmail = email.trim().toLowerCase();
 
     try {
-      const db = getDb();
-      if (db.customers.some((c) => c.email.toLowerCase() === cleanEmail)) {
+      const existing = await findCustomerByEmail(cleanEmail);
+      if (existing) {
         throw new Error('EMAIL_EXISTS');
       }
       const referrer = referralCode
-        ? db.customers.find(
-            (c) => c.referralCode.toUpperCase() === referralCode.trim().toUpperCase()
-          )
-        : undefined;
+        ? await findCustomerByReferralCode(referralCode.trim())
+        : null;
 
       const newCustomer = {
         id: `cust-${crypto.randomBytes(5).toString('hex')}`,
@@ -1171,14 +1174,13 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
   });
 
   app.post('/api/auth/login', authLimiter, async (req, res) => {
-    const db = getDb();
     const { email, password } = req.body as { email?: string; password?: string };
     if (!email || !password) {
       res.status(400).json({ error: 'Email and password are required.' });
       return;
     }
     const cleanEmail = email.trim().toLowerCase();
-    const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
+    const customer = await findCustomerByEmail(cleanEmail);
     if (!customer || !verifyPassword(password, customer.passwordHash)) {
       res.status(401).json({ error: 'Invalid email or password.' });
       return;
@@ -1212,7 +1214,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
 
     const db = getDb();
     storeName = db.storeProfile.storeName || 'Space Builds';
-    const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
+    const customer = await findCustomerByEmail(cleanEmail);
     if (customer) {
       const nowIso = new Date().toISOString();
       const rawToken = generatePasswordResetToken();
@@ -1262,21 +1264,12 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     const cleanEmail = email.trim().toLowerCase();
 
     try {
-      const db = getDb();
-      const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
+      const customer = await findCustomerByEmail(cleanEmail);
       if (!customer) {
         throw new Error('INVALID_TOKEN');
       }
 
-      const nowMs = Date.now();
-      const records = (db.passwordResetTokens || []).filter(
-        (r) =>
-          r.customerId === customer.id &&
-          r.email === cleanEmail &&
-          !r.consumedAt &&
-          new Date(r.expiresAt).getTime() > nowMs
-      );
-
+      const records = await listActivePasswordResetTokens(customer.id, cleanEmail);
       const matchedRecord = records.find((r) =>
         verifyPasswordResetHash(resetToken.trim(), r.tokenHash)
       );
@@ -1285,14 +1278,15 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       }
 
       const consumedAt = new Date().toISOString();
-      const consumed = await consumePasswordResetToken(matchedRecord.id, consumedAt);
-      if (!consumed) {
-        throw new Error('INVALID_TOKEN');
-      }
-
-      customer.passwordHash = hashPassword(newPassword);
-      await updateCustomer(customer);
-      const updatedCustomer = customer;
+      const updatedCustomer = await withTransaction(async (tx) => {
+        const consumed = await tx.consumePasswordResetToken(matchedRecord.id, consumedAt);
+        if (!consumed) {
+          throw new Error('INVALID_TOKEN');
+        }
+        const nextCustomer = { ...customer, passwordHash: hashPassword(newPassword) };
+        await tx.updateCustomer(nextCustomer);
+        return nextCustomer;
+      });
 
       const token = await issueSession(
         res,
@@ -1324,7 +1318,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       res.json({ authenticated: false });
       return;
     }
-    const customer = getDb().customers.find((c) => c.id === payload.sub);
+    const customer = await findCustomerById(payload.sub);
     if (!customer) {
       res.json({ authenticated: false });
       return;
@@ -1351,29 +1345,28 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     res.json({ ok: true });
   });
 
-  app.get('/api/account/me', requireCustomer, (req: AuthenticatedRequest, res) => {
+  app.get('/api/account/me', requireCustomer, async (req: AuthenticatedRequest, res) => {
     const db = getDb();
-    const customer = db.customers.find((c) => c.id === req.auth!.sub);
+    const customer = await findCustomerById(req.auth!.sub);
     if (!customer) {
       res.status(404).json({ error: 'Customer not found.' });
       return;
     }
 
-    const orders = db.orders.filter(
-      (o) => o.customerId === customer.id || o.customerEmail.toLowerCase() === customer.email.toLowerCase()
-    );
-    const savedBuilds = db.savedBuilds.filter((b) => b.customerId === customer.id);
-    const referrals = db.referralLedger.filter((r) => r.referrerCustomerId === customer.id);
+    const [ordersPage, savedBuildsPage, referralsPage, orderInsights, referralEarningsUsd] =
+      await Promise.all([
+        listOrders({ customerId: customer.id, customerEmail: customer.email, page: 1, pageSize: 100 }),
+        listSavedBuilds({ customerId: customer.id, page: 1, pageSize: 100 }),
+        listReferralLedger({ referrerCustomerId: customer.id, page: 1, pageSize: 100 }),
+        getCustomerOrderInsights(customer.id, customer.email),
+        getCustomerReferralEarningsUsd(customer.id),
+      ]);
 
     const insights = {
-      totalOrders: orders.length,
-      totalSavedBuilds: savedBuilds.length,
-      totalBundleSavings: Math.round(
-        orders.reduce((sum, o) => sum + o.buildTierDiscountDisplay + o.storefrontSaleSavingsDisplay, 0) * 100
-      ) / 100,
-      totalReferralEarningsUsd: Math.round(
-        referrals.reduce((sum, r) => sum + r.commissionUsd, 0) * 100
-      ) / 100,
+      totalOrders: orderInsights.totalOrders,
+      totalSavedBuilds: savedBuildsPage.total,
+      totalBundleSavings: orderInsights.totalBundleSavings,
+      totalReferralEarningsUsd: referralEarningsUsd,
     };
 
     res.json({
@@ -1384,10 +1377,10 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
         referralCode: customer.referralCode,
         createdAt: customer.createdAt,
       },
-      orders,
-      savedBuilds,
+      orders: ordersPage.items,
+      savedBuilds: savedBuildsPage.items,
       promotions: db.promotions,
-      referrals,
+      referrals: referralsPage.items,
       referralRules: db.referralRules,
       insights,
     });
@@ -1395,15 +1388,13 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
 
   app.patch('/api/account/builds/:id', requireCustomer, async (req: AuthenticatedRequest, res) => {
     const db = getDb();
-    const saved = db.savedBuilds.find(
-      (b) => b.id === req.params.id && b.customerId === req.auth!.sub
-    );
-    if (!saved) {
+    const saved = await findSavedBuildById(String(req.params.id || ''));
+    if (!saved || saved.customerId !== req.auth!.sub) {
       res.status(404).json({ error: 'Saved build not found.' });
       return;
     }
 
-    const customer = db.customers.find((c) => c.id === req.auth!.sub);
+    const customer = await findCustomerById(req.auth!.sub);
     const body = req.body as {
       isPublic?: boolean;
       customName?: string;
@@ -1458,11 +1449,8 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
   });
 
   app.delete('/api/account/builds/:id', requireCustomer, async (req: AuthenticatedRequest, res) => {
-    const db = getDb();
-    const idx = db.savedBuilds.findIndex(
-      (b) => b.id === req.params.id && b.customerId === req.auth!.sub
-    );
-    if (idx === -1) {
+    const saved = await findSavedBuildById(String(req.params.id || ''));
+    if (!saved || saved.customerId !== req.auth!.sub) {
       res.status(404).json({ error: 'Saved build not found.' });
       return;
     }
@@ -1585,12 +1573,16 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     res.json({ ok: true });
   });
 
-  app.get('/api/admin/demo/overview', (_req, res) => {
+  app.get('/api/admin/demo/overview', async (_req, res) => {
     if (env.isProduction || !storeConfig.features.enableAdminDemo) {
       res.status(403).json({ error: 'Read-only admin demo mode is disabled for this storefront.' });
       return;
     }
     const db = getDb();
+    const [ordersPage, referralsPage] = await Promise.all([
+      listOrders({ page: 1, pageSize: 50 }),
+      listReferralLedger({ page: 1, pageSize: 50 }),
+    ]);
     res.json({
       isDemo: true,
       storeProfile: db.storeProfile,
@@ -1608,28 +1600,36 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
         googleAdsId: '',
       },
       referralRules: db.referralRules,
-      referralLedger: db.referralLedger.map((entry, idx) => ({
+      referralLedger: referralsPage.items.map((entry, idx) => ({
         ...entry,
         referrerCustomerId: `demo-partner-${idx + 1}`,
         referralCode: 'DEMO-REF',
       })),
+      referralLedgerTotal: referralsPage.total,
       adminGuide: db.adminGuide,
       storefrontFaqs: (db.storefrontFaqs || []).slice().sort((a, b) => a.displayOrder - b.displayOrder),
       products: db.products,
       builds: db.builds,
-      orders: db.orders.map((o, idx) => ({
+      orders: ordersPage.items.map((o, idx) => ({
         ...o,
         customerId: undefined,
         customerName: `Demo Buyer #${idx + 1}`,
         customerEmail: `buyer${idx + 1}@example.com`,
         shippingAddress: `${db.storeProfile.city || 'Austin'}, ${db.storeProfile.country || 'USA'} (Sample Address)`,
       })),
+      ordersTotal: ordersPage.total,
       promotions: db.promotions,
     });
   });
 
-  app.get('/api/admin/overview', requireAdmin, (_req, res) => {
+  app.get('/api/admin/overview', requireAdmin, async (req, res) => {
     const db = getDb();
+    const page = Number(req.query.page || 1);
+    const pageSize = Number(req.query.pageSize || 100);
+    const [ordersPage, referralsPage] = await Promise.all([
+      listOrders({ page, pageSize }),
+      listReferralLedger({ page, pageSize }),
+    ]);
     res.json({
       storeProfile: db.storeProfile,
       themes: db.themes,
@@ -1639,14 +1639,57 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       legalDocuments: db.legalDocuments,
       analytics: db.analytics,
       referralRules: db.referralRules,
-      referralLedger: db.referralLedger,
+      referralLedger: referralsPage.items,
+      referralLedgerTotal: referralsPage.total,
       adminGuide: db.adminGuide,
       storefrontFaqs: (db.storefrontFaqs || []).slice().sort((a, b) => a.displayOrder - b.displayOrder),
       products: db.products,
       builds: db.builds,
-      orders: db.orders,
+      orders: ordersPage.items,
+      ordersTotal: ordersPage.total,
       promotions: db.promotions,
     });
+  });
+
+  app.get('/api/admin/orders', requireAdmin, async (req, res) => {
+    const result = await listOrders({
+      page: req.query.page ? Number(req.query.page) : undefined,
+      pageSize: req.query.pageSize ? Number(req.query.pageSize) : undefined,
+      status: typeof req.query.status === 'string' ? req.query.status : undefined,
+      search: typeof req.query.search === 'string' ? req.query.search : undefined,
+    });
+    res.json(result);
+  });
+
+  app.get('/api/admin/customers', requireAdmin, async (req, res) => {
+    const result = await listCustomers({
+      page: req.query.page ? Number(req.query.page) : undefined,
+      pageSize: req.query.pageSize ? Number(req.query.pageSize) : undefined,
+      search: typeof req.query.search === 'string' ? req.query.search : undefined,
+    });
+    res.json({
+      ...result,
+      items: result.items.map((c) => ({
+        id: c.id,
+        email: c.email,
+        fullName: c.fullName,
+        referralCode: c.referralCode,
+        referredByCustomerId: c.referredByCustomerId,
+        createdAt: c.createdAt,
+      })),
+    });
+  });
+
+  app.get('/api/admin/referrals/ledger', requireAdmin, async (req, res) => {
+    const result = await listReferralLedger({
+      page: req.query.page ? Number(req.query.page) : undefined,
+      pageSize: req.query.pageSize ? Number(req.query.pageSize) : undefined,
+      status: typeof req.query.status === 'string' ? req.query.status : undefined,
+      orderNumber: typeof req.query.orderNumber === 'string' ? req.query.orderNumber : undefined,
+      referrerCustomerId:
+        typeof req.query.referrerCustomerId === 'string' ? req.query.referrerCustomerId : undefined,
+    });
+    res.json(result);
   });
 
   app.post('/api/admin/themes/activate', requireAdmin, (req, res) => {
@@ -2071,8 +2114,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
 
   app.put('/api/admin/orders/:orderNumber', requireAdmin, async (req, res) => {
     const db = getDb();
-    const orderParam = String(req.params.orderNumber || '').toLowerCase();
-    const order = db.orders.find((o) => o.orderNumber.toLowerCase() === orderParam);
+    const order = await findOrderByNumber(String(req.params.orderNumber || ''));
     if (!order) {
       res.status(404).json({ error: 'Order not found.' });
       return;
@@ -2138,8 +2180,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
   });
 
   app.put('/api/admin/referrals/ledger/:id', requireAdmin, async (req, res) => {
-    const db = getDb();
-    const entry = db.referralLedger.find((r) => r.id === req.params.id);
+    const entry = await findReferralLedgerEntryById(String(req.params.id || ''));
     if (!entry) {
       res.status(404).json({ error: 'Referral ledger entry not found.' });
       return;
@@ -2185,6 +2226,10 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
 
   // Safe global error handler: log full details server-side, never leak internals publicly
   app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof ConcurrencyConflictError) {
+      res.status(409).json({ error: err.message });
+      return;
+    }
     console.error('[SpaceBuilds:server] Unhandled request error:', err);
     if (res.headersSent) return;
     if (req.path.startsWith('/api/')) {

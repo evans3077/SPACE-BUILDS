@@ -87,14 +87,20 @@ export function buildCommunityBuildSummaries(
   options: {
     buildSlug?: string;
     currency?: CurrencyCode;
+    savedBuilds?: SavedBuild[];
   } = {}
 ): CommunityBuildSummary[] {
   const buildBySlug = new Map(db.builds.filter((b) => b.isActive).map((b) => [b.slug, b]));
   const productBySku = new Map(db.products.filter((p) => p.isActive).map((p) => [p.sku, p]));
   const currency = getCurrencyConfig(db, options.currency);
   const filterSlug = (options.buildSlug || '').trim().toLowerCase();
+  const sourceBuilds = Array.isArray(options.savedBuilds)
+    ? options.savedBuilds
+    : Array.isArray(db.savedBuilds)
+      ? db.savedBuilds
+      : [];
 
-  const publicBuilds = db.savedBuilds.filter((sb: SavedBuild) => {
+  const publicBuilds = sourceBuilds.filter((sb: SavedBuild) => {
     if (!sb.isPublic) return false;
     if (!buildBySlug.has(sb.buildSlug)) return false;
     if (filterSlug && sb.buildSlug.toLowerCase() !== filterSlug) return false;

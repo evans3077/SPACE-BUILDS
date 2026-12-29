@@ -25,25 +25,39 @@ import type {
 import { DEFAULT_STOREFRONT_FAQS } from '../src/lib/storefrontFaqs';
 import { LocalJsonStoreAdapter } from './adapters/localJsonAdapter';
 import { PostgresStoreAdapter } from './adapters/postgresAdapter';
-import type {
-  CustomerRecord,
-  PasswordResetRecord,
-  ProcessedWebhookEvent,
-  SessionRecord,
-  SpaceBuildsDatabase,
-  StoreRepository,
+import {
+  ConcurrencyConflictError,
+  type CustomerListQuery,
+  type CustomerRecord,
+  type OrderListQuery,
+  type PaginatedResult,
+  type PasswordResetRecord,
+  type ProcessedWebhookEvent,
+  type ReferralLedgerListQuery,
+  type SavedBuildListQuery,
+  type SessionRecord,
+  type SpaceBuildsDatabase,
+  type StoreRepository,
+  type StoreTransaction,
 } from './adapters/types';
 import { validateEnvConfig, type AppMode } from './env';
 import { buildValidatedColorScheme, hashPassword } from './security';
 import { SEED_CATALOG } from './seedCatalog';
 
+export { ConcurrencyConflictError };
 export type {
+  CustomerListQuery,
   CustomerRecord,
+  OrderListQuery,
+  PaginatedResult,
   PasswordResetRecord,
   ProcessedWebhookEvent,
+  ReferralLedgerListQuery,
+  SavedBuildListQuery,
   SessionRecord,
   SpaceBuildsDatabase,
   StoreRepository,
+  StoreTransaction,
 };
 
 const CURRENT_CATALOG_SEED_VERSION = 2;
@@ -1618,8 +1632,10 @@ function createRepositoryFromEnv(): StoreRepository {
     normalizeLoadedDatabase(raw, { isProduction: env.isProduction });
 
   if (env.storageAdapter === 'postgres') {
+    const runMigrationsOnInit = (process.env.RUN_MIGRATIONS_ON_INIT || '').trim().toLowerCase() !== 'false';
     return new PostgresStoreAdapter({
       connectionString: env.databaseUrl,
+      runMigrationsOnInit,
       createSeed,
       normalizeLoaded,
     });
@@ -1659,35 +1675,89 @@ export function getDb(): SpaceBuildsDatabase {
 }
 
 export function saveDb(db: SpaceBuildsDatabase): void {
-  void getRepository().saveSnapshot(db);
+  getRepository()
+    .saveSnapshot(db)
+    .catch((err) => {
+      console.error('[SpaceBuilds:store] Failed to persist store config:', err);
+    });
 }
 
 export async function mutateDb<T>(fn: (db: SpaceBuildsDatabase) => T | Promise<T>): Promise<T> {
   return getRepository().mutate(fn);
 }
 
+export function withTransaction<T>(fn: (tx: StoreTransaction) => Promise<T>): Promise<T> {
+  return getRepository().withTransaction(fn);
+}
+
 export function nextOrderNumber(): Promise<string> {
   return getRepository().nextOrderNumber();
+}
+
+export function findOrderByNumber(orderNumber: string): Promise<Order | null> {
+  return getRepository().findOrderByNumber(orderNumber);
+}
+
+export function findOrderByPaymentSession(sessionId: string): Promise<Order | null> {
+  return getRepository().findOrderByPaymentSession(sessionId);
+}
+
+export function listOrders(query?: OrderListQuery): Promise<PaginatedResult<Order>> {
+  return getRepository().listOrders(query);
+}
+
+export function listOrdersSince(sinceIso: string): Promise<Order[]> {
+  return getRepository().listOrdersSince(sinceIso);
+}
+
+export function getCustomerOrderInsights(
+  customerId: string,
+  customerEmail: string
+): Promise<{ totalOrders: number; totalBundleSavings: number }> {
+  return getRepository().getCustomerOrderInsights(customerId, customerEmail);
 }
 
 export function insertOrder(order: Order): Promise<void> {
   return getRepository().insertOrder(order);
 }
 
-export function updateOrder(order: Order): Promise<void> {
-  return getRepository().updateOrder(order);
+export function updateOrder(order: Order, expectedVersion?: number): Promise<void> {
+  return getRepository().updateOrder(order, expectedVersion);
+}
+
+export function findCustomerById(id: string): Promise<CustomerRecord | null> {
+  return getRepository().findCustomerById(id);
+}
+
+export function findCustomerByEmail(email: string): Promise<CustomerRecord | null> {
+  return getRepository().findCustomerByEmail(email);
+}
+
+export function findCustomerByReferralCode(code: string): Promise<CustomerRecord | null> {
+  return getRepository().findCustomerByReferralCode(code);
+}
+
+export function listCustomers(query?: CustomerListQuery): Promise<PaginatedResult<CustomerRecord>> {
+  return getRepository().listCustomers(query);
 }
 
 export function insertCustomer(record: CustomerRecord): Promise<void> {
   return getRepository().insertCustomer(record);
 }
 
-export function updateCustomer(record: CustomerRecord): Promise<void> {
-  return getRepository().updateCustomer(record);
+export function updateCustomer(record: CustomerRecord, expectedVersion?: number): Promise<void> {
+  return getRepository().updateCustomer(record, expectedVersion);
 }
 
 export function issuePasswordResetToken(record: PasswordResetRecord): Promise<void> {
   return getRepository().issuePasswordResetToken(record);
+}
+
+export function listActivePasswordResetTokens(
+  customerId: string,
+  email: string
+): Promise<PasswordResetRecord[]> {
+  return getRepository().listActivePasswordResetTokens(customerId, email);
 }
 
 export function consumePasswordResetToken(id: string, consumedAt: string): Promise<boolean> {
@@ -1698,24 +1768,61 @@ export function recordWebhookEvent(event: ProcessedWebhookEvent): Promise<boolea
   return getRepository().recordWebhookEvent(event);
 }
 
+export function findSavedBuildById(id: string): Promise<SavedBuild | null> {
+  return getRepository().findSavedBuildById(id);
+}
+
+export function findSavedBuildByShareToken(token: string): Promise<SavedBuild | null> {
+  return getRepository().findSavedBuildByShareToken(token);
+}
+
+export function findPublicSavedBuildByIdOrToken(idOrToken: string): Promise<SavedBuild | null> {
+  return getRepository().findPublicSavedBuildByIdOrToken(idOrToken);
+}
+
+export function listSavedBuilds(query?: SavedBuildListQuery): Promise<PaginatedResult<SavedBuild>> {
+  return getRepository().listSavedBuilds(query);
+}
+
 export function insertSavedBuild(record: SavedBuild): Promise<void> {
   return getRepository().insertSavedBuild(record);
 }
 
-export function updateSavedBuild(record: SavedBuild): Promise<void> {
-  return getRepository().updateSavedBuild(record);
+export function updateSavedBuild(record: SavedBuild, expectedVersion?: number): Promise<void> {
+  return getRepository().updateSavedBuild(record, expectedVersion);
 }
 
 export function deleteSavedBuild(id: string): Promise<void> {
   return getRepository().deleteSavedBuild(id);
 }
 
+export function findReferralLedgerEntryById(id: string): Promise<ReferralLedgerEntry | null> {
+  return getRepository().findReferralLedgerEntryById(id);
+}
+
+export function listReferralLedger(
+  query?: ReferralLedgerListQuery
+): Promise<PaginatedResult<ReferralLedgerEntry>> {
+  return getRepository().listReferralLedger(query);
+}
+
+export function getCustomerReferralEarningsUsd(referrerCustomerId: string): Promise<number> {
+  return getRepository().getCustomerReferralEarningsUsd(referrerCustomerId);
+}
+
 export function insertReferralLedgerEntry(entry: ReferralLedgerEntry): Promise<void> {
   return getRepository().insertReferralLedgerEntry(entry);
 }
 
-export function updateReferralLedgerEntry(entry: ReferralLedgerEntry): Promise<void> {
-  return getRepository().updateReferralLedgerEntry(entry);
+export function updateReferralLedgerEntry(
+  entry: ReferralLedgerEntry,
+  expectedVersion?: number
+): Promise<void> {
+  return getRepository().updateReferralLedgerEntry(entry, expectedVersion);
+}
+
+export function voidPendingReferralsForOrder(orderNumber: string): Promise<number> {
+  return getRepository().voidPendingReferralsForOrder(orderNumber);
 }
 
 export function createSession(record: SessionRecord): Promise<void> {

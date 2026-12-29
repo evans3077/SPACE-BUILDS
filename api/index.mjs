@@ -1,5 +1,5 @@
 // server/app.ts
-import crypto3 from "node:crypto";
+import crypto4 from "node:crypto";
 import fs4 from "node:fs";
 import path4 from "node:path";
 import express from "express";
@@ -1046,6 +1046,39 @@ import path3 from "node:path";
 // server/adapters/localJsonAdapter.ts
 import fs from "node:fs";
 import path from "node:path";
+
+// server/adapters/types.ts
+var ConcurrencyConflictError = class extends Error {
+  resource;
+  id;
+  constructor(resource, id, message) {
+    super(
+      message || `Concurrent modification conflict on ${resource} "${id}". Refresh and try again.`
+    );
+    this.name = "ConcurrencyConflictError";
+    this.resource = resource;
+    this.id = id;
+  }
+};
+function normalizePageQuery(query, defaultSize = 50, maxSize = 200) {
+  const rawPage = Number(query?.page);
+  const rawSize = Number(query?.pageSize);
+  const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
+  const pageSize = Number.isFinite(rawSize) && rawSize >= 1 ? Math.min(maxSize, Math.floor(rawSize)) : defaultSize;
+  return { page, pageSize, offset: (page - 1) * pageSize };
+}
+function buildPaginatedResult(items, total, page, pageSize) {
+  const safeTotal = Math.max(0, total);
+  return {
+    items,
+    total: safeTotal,
+    page,
+    pageSize,
+    totalPages: Math.max(1, Math.ceil(safeTotal / pageSize))
+  };
+}
+
+// server/adapters/localJsonAdapter.ts
 var LocalJsonStoreAdapter = class {
   adapterName;
   isPersistent;
@@ -1122,8 +1155,103 @@ var LocalJsonStoreAdapter = class {
     );
     return task;
   }
-  async nextOrderNumber() {
-    const db = this.getSnapshot();
+  async withTransaction(fn) {
+    const task = this.writeQueue.then(async () => {
+      const current = this.getSnapshot();
+      const backup = structuredClone(current);
+      const tx = {
+        nextOrderNumber: async () => this.computeNextOrderNumber(current),
+        findOrderByNumber: async (orderNumber) => {
+          const target = orderNumber.trim().toLowerCase();
+          return current.orders.find((o) => o.orderNumber.toLowerCase() === target) ?? null;
+        },
+        findOrderByPaymentSession: async (sessionId) => {
+          const target = sessionId.trim();
+          return current.orders.find((o) => o.paymentSessionId === target) ?? null;
+        },
+        insertOrder: async (order) => {
+          current.orders.unshift(order);
+        },
+        updateOrder: async (order) => {
+          const idx = current.orders.findIndex(
+            (o) => o.orderNumber.toLowerCase() === order.orderNumber.toLowerCase()
+          );
+          if (idx >= 0) current.orders[idx] = order;
+        },
+        findCustomerById: async (id) => current.customers.find((c) => c.id === id) ?? null,
+        findCustomerByEmail: async (email) => {
+          const target = email.trim().toLowerCase();
+          return current.customers.find((c) => c.email.toLowerCase() === target) ?? null;
+        },
+        findCustomerByReferralCode: async (code) => {
+          const target = code.trim().toUpperCase();
+          return current.customers.find((c) => c.referralCode.toUpperCase() === target) ?? null;
+        },
+        insertCustomer: async (record) => {
+          current.customers.push(record);
+        },
+        updateCustomer: async (record) => {
+          const idx = current.customers.findIndex((c) => c.id === record.id);
+          if (idx >= 0) current.customers[idx] = record;
+        },
+        consumePasswordResetToken: async (id, consumedAt) => {
+          const rec = (current.passwordResetTokens || []).find((r) => r.id === id);
+          if (rec && !rec.consumedAt) {
+            rec.consumedAt = consumedAt;
+            return true;
+          }
+          return false;
+        },
+        recordWebhookEvent: async (event) => {
+          if (!Array.isArray(current.processedWebhookEvents)) {
+            current.processedWebhookEvents = [];
+          }
+          if (current.processedWebhookEvents.some((e) => e.eventId === event.eventId)) {
+            return false;
+          }
+          current.processedWebhookEvents.push(event);
+          if (current.processedWebhookEvents.length > 500) {
+            current.processedWebhookEvents = current.processedWebhookEvents.slice(-500);
+          }
+          return true;
+        },
+        insertReferralLedgerEntry: async (entry) => {
+          if (!current.referralLedger.some((e) => e.id === entry.id)) {
+            current.referralLedger.unshift(entry);
+          }
+        },
+        updateReferralLedgerEntry: async (entry) => {
+          const idx = current.referralLedger.findIndex((e) => e.id === entry.id);
+          if (idx >= 0) current.referralLedger[idx] = entry;
+        },
+        voidPendingReferralsForOrder: async (orderNumber) => {
+          const target = orderNumber.trim().toLowerCase();
+          let count = 0;
+          for (const entry of current.referralLedger) {
+            if (entry.orderNumber.toLowerCase() === target && entry.status === "pending_hold") {
+              entry.status = "voided";
+              count += 1;
+            }
+          }
+          return count;
+        }
+      };
+      try {
+        const result = await fn(tx);
+        this.persistSync(current);
+        return result;
+      } catch (err) {
+        this.cache = backup;
+        throw err;
+      }
+    });
+    this.writeQueue = task.then(
+      () => void 0,
+      () => void 0
+    );
+    return task;
+  }
+  computeNextOrderNumber(db) {
     const year = (/* @__PURE__ */ new Date()).getFullYear();
     const existingMax = db.orders.reduce((max, o) => {
       const match = o.orderNumber.match(/^SB-\d{4}-(\d+)$/);
@@ -1133,6 +1261,64 @@ var LocalJsonStoreAdapter = class {
     db.orderSequence = seq;
     return `SB-${year}-${seq}`;
   }
+  async nextOrderNumber() {
+    const db = this.getSnapshot();
+    return this.computeNextOrderNumber(db);
+  }
+  // ---------------------------------------------------------------------------
+  // Targeted Order queries & writes
+  // ---------------------------------------------------------------------------
+  async findOrderByNumber(orderNumber) {
+    const target = orderNumber.trim().toLowerCase();
+    return this.getSnapshot().orders.find((o) => o.orderNumber.toLowerCase() === target) ?? null;
+  }
+  async findOrderByPaymentSession(sessionId) {
+    const target = sessionId.trim();
+    return this.getSnapshot().orders.find((o) => o.paymentSessionId === target) ?? null;
+  }
+  async listOrders(query = {}) {
+    const { page, pageSize, offset } = normalizePageQuery(query);
+    let items = [...this.getSnapshot().orders];
+    if (query.customerId || query.customerEmail) {
+      const email = query.customerEmail?.trim().toLowerCase();
+      items = items.filter(
+        (o) => query.customerId && o.customerId === query.customerId || email && o.customerEmail.toLowerCase() === email
+      );
+    }
+    if (query.status?.trim()) {
+      const status = query.status.trim();
+      items = items.filter((o) => o.status === status);
+    }
+    if (query.search?.trim()) {
+      const needle = query.search.trim().toLowerCase();
+      items = items.filter(
+        (o) => o.orderNumber.toLowerCase().includes(needle) || o.customerEmail.toLowerCase().includes(needle) || o.customerName.toLowerCase().includes(needle)
+      );
+    }
+    items.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    return buildPaginatedResult(items.slice(offset, offset + pageSize), items.length, page, pageSize);
+  }
+  async listOrdersSince(sinceIso) {
+    const cutoffMs = Date.parse(sinceIso);
+    return this.getSnapshot().orders.filter(
+      (o) => o.status !== "Cancelled" && Date.parse(o.createdAt) >= cutoffMs
+    );
+  }
+  async getCustomerOrderInsights(customerId, customerEmail) {
+    const email = customerEmail.trim().toLowerCase();
+    const orders = this.getSnapshot().orders.filter(
+      (o) => o.customerId === customerId || o.customerEmail.toLowerCase() === email
+    );
+    return {
+      totalOrders: orders.length,
+      totalBundleSavings: Math.round(
+        orders.reduce(
+          (sum, o) => sum + o.buildTierDiscountDisplay + o.storefrontSaleSavingsDisplay,
+          0
+        ) * 100
+      ) / 100
+    };
+  }
   async insertOrder(order) {
     await this.mutate((db) => {
       db.orders.unshift(order);
@@ -1140,9 +1326,37 @@ var LocalJsonStoreAdapter = class {
   }
   async updateOrder(order) {
     await this.mutate((db) => {
-      const idx = db.orders.findIndex((o) => o.orderNumber === order.orderNumber);
+      const idx = db.orders.findIndex(
+        (o) => o.orderNumber.toLowerCase() === order.orderNumber.toLowerCase()
+      );
       if (idx >= 0) db.orders[idx] = order;
     });
+  }
+  // ---------------------------------------------------------------------------
+  // Targeted Customer queries & writes
+  // ---------------------------------------------------------------------------
+  async findCustomerById(id) {
+    return this.getSnapshot().customers.find((c) => c.id === id) ?? null;
+  }
+  async findCustomerByEmail(email) {
+    const target = email.trim().toLowerCase();
+    return this.getSnapshot().customers.find((c) => c.email.toLowerCase() === target) ?? null;
+  }
+  async findCustomerByReferralCode(code) {
+    const target = code.trim().toUpperCase();
+    return this.getSnapshot().customers.find((c) => c.referralCode.toUpperCase() === target) ?? null;
+  }
+  async listCustomers(query = {}) {
+    const { page, pageSize, offset } = normalizePageQuery(query);
+    let items = [...this.getSnapshot().customers];
+    if (query.search?.trim()) {
+      const needle = query.search.trim().toLowerCase();
+      items = items.filter(
+        (c) => c.email.toLowerCase().includes(needle) || c.referralCode.toLowerCase().includes(needle) || c.fullName.toLowerCase().includes(needle)
+      );
+    }
+    items.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    return buildPaginatedResult(items.slice(offset, offset + pageSize), items.length, page, pageSize);
   }
   async insertCustomer(record) {
     await this.mutate((db) => {
@@ -1155,6 +1369,9 @@ var LocalJsonStoreAdapter = class {
       if (idx >= 0) db.customers[idx] = record;
     });
   }
+  // ---------------------------------------------------------------------------
+  // Targeted Password Reset Token queries & writes
+  // ---------------------------------------------------------------------------
   async issuePasswordResetToken(record) {
     await this.mutate((db) => {
       if (!Array.isArray(db.passwordResetTokens)) db.passwordResetTokens = [];
@@ -1169,6 +1386,13 @@ var LocalJsonStoreAdapter = class {
         (t) => new Date(t.createdAt).getTime() >= cutoff
       );
     });
+  }
+  async listActivePasswordResetTokens(customerId, email) {
+    const cleanEmail = email.trim().toLowerCase();
+    const nowMs = Date.now();
+    return (this.getSnapshot().passwordResetTokens || []).filter(
+      (r) => r.customerId === customerId && r.email.toLowerCase() === cleanEmail && !r.consumedAt && new Date(r.expiresAt).getTime() > nowMs
+    );
   }
   async consumePasswordResetToken(id, consumedAt) {
     let consumed = false;
@@ -1195,6 +1419,38 @@ var LocalJsonStoreAdapter = class {
     });
     return isNew;
   }
+  // ---------------------------------------------------------------------------
+  // Targeted Saved Build queries & writes
+  // ---------------------------------------------------------------------------
+  async findSavedBuildById(id) {
+    return this.getSnapshot().savedBuilds.find((s) => s.id === id) ?? null;
+  }
+  async findSavedBuildByShareToken(token) {
+    const target = token.trim();
+    return this.getSnapshot().savedBuilds.find((s) => s.shareToken === target) ?? null;
+  }
+  async findPublicSavedBuildByIdOrToken(idOrToken) {
+    const target = idOrToken.trim();
+    return this.getSnapshot().savedBuilds.find(
+      (s) => s.isPublic && (s.id === target || s.shareToken === target)
+    ) ?? null;
+  }
+  async listSavedBuilds(query = {}) {
+    const { page, pageSize, offset } = normalizePageQuery(query);
+    let items = [...this.getSnapshot().savedBuilds];
+    if (query.customerId) {
+      items = items.filter((b) => b.customerId === query.customerId);
+    }
+    if (typeof query.isPublic === "boolean") {
+      items = items.filter((b) => Boolean(b.isPublic) === query.isPublic);
+    }
+    if (query.buildSlug?.trim()) {
+      const slug = query.buildSlug.trim().toLowerCase();
+      items = items.filter((b) => b.buildSlug.toLowerCase() === slug);
+    }
+    items.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+    return buildPaginatedResult(items.slice(offset, offset + pageSize), items.length, page, pageSize);
+  }
   async insertSavedBuild(record) {
     await this.mutate((db) => {
       if (!db.savedBuilds.some((s) => s.id === record.id)) db.savedBuilds.unshift(record);
@@ -1212,6 +1468,33 @@ var LocalJsonStoreAdapter = class {
       if (idx >= 0) db.savedBuilds.splice(idx, 1);
     });
   }
+  // ---------------------------------------------------------------------------
+  // Targeted Referral Ledger queries & writes
+  // ---------------------------------------------------------------------------
+  async findReferralLedgerEntryById(id) {
+    return this.getSnapshot().referralLedger.find((r) => r.id === id) ?? null;
+  }
+  async listReferralLedger(query = {}) {
+    const { page, pageSize, offset } = normalizePageQuery(query);
+    let items = [...this.getSnapshot().referralLedger];
+    if (query.referrerCustomerId) {
+      items = items.filter((r) => r.referrerCustomerId === query.referrerCustomerId);
+    }
+    if (query.orderNumber?.trim()) {
+      const orderNum = query.orderNumber.trim().toLowerCase();
+      items = items.filter((r) => r.orderNumber.toLowerCase() === orderNum);
+    }
+    if (query.status?.trim()) {
+      const status = query.status.trim();
+      items = items.filter((r) => r.status === status);
+    }
+    items.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    return buildPaginatedResult(items.slice(offset, offset + pageSize), items.length, page, pageSize);
+  }
+  async getCustomerReferralEarningsUsd(referrerCustomerId) {
+    const sum = this.getSnapshot().referralLedger.filter((r) => r.referrerCustomerId === referrerCustomerId).reduce((acc, r) => acc + r.commissionUsd, 0);
+    return Math.round(sum * 100) / 100;
+  }
   async insertReferralLedgerEntry(entry) {
     await this.mutate((db) => {
       if (!db.referralLedger.some((e) => e.id === entry.id)) db.referralLedger.unshift(entry);
@@ -1222,6 +1505,19 @@ var LocalJsonStoreAdapter = class {
       const idx = db.referralLedger.findIndex((e) => e.id === entry.id);
       if (idx >= 0) db.referralLedger[idx] = entry;
     });
+  }
+  async voidPendingReferralsForOrder(orderNumber) {
+    const target = orderNumber.trim().toLowerCase();
+    let count = 0;
+    await this.mutate((db) => {
+      for (const entry of db.referralLedger) {
+        if (entry.orderNumber.toLowerCase() === target && entry.status === "pending_hold") {
+          entry.status = "voided";
+          count += 1;
+        }
+      }
+    });
+    return count;
   }
   async createSession(record) {
     const now = Date.now();
@@ -1250,168 +1546,20 @@ var LocalJsonStoreAdapter = class {
 };
 
 // server/adapters/postgresAdapter.ts
+import { Pool as Pool2 } from "pg";
+
+// server/db/migrator.ts
+import crypto3 from "node:crypto";
 import fs2 from "node:fs";
 import path2 from "node:path";
+import { pathToFileURL } from "node:url";
 import { Pool } from "pg";
-var SNAPSHOT_DOC_KEY = "primary_store";
-var TABLE_BACKED_KEYS = [
-  "orders",
-  "customers",
-  "savedBuilds",
-  "referralLedger",
-  "passwordResetTokens",
-  "processedWebhookEvents"
-];
-function extractEntities(db) {
-  return {
-    orders: Array.isArray(db.orders) ? db.orders : [],
-    customers: Array.isArray(db.customers) ? db.customers : [],
-    savedBuilds: Array.isArray(db.savedBuilds) ? db.savedBuilds : [],
-    referralLedger: Array.isArray(db.referralLedger) ? db.referralLedger : [],
-    passwordResetTokens: Array.isArray(db.passwordResetTokens) ? db.passwordResetTokens : [],
-    processedWebhookEvents: Array.isArray(db.processedWebhookEvents) ? db.processedWebhookEvents : []
-  };
-}
-function stripTableBacked(db) {
-  const config = { ...db };
-  for (const key of TABLE_BACKED_KEYS) {
-    delete config[key];
-  }
-  return config;
-}
-function cloneEntities(entities) {
-  return {
-    orders: [...entities.orders],
-    customers: [...entities.customers],
-    savedBuilds: [...entities.savedBuilds],
-    referralLedger: [...entities.referralLedger],
-    passwordResetTokens: [...entities.passwordResetTokens],
-    processedWebhookEvents: [...entities.processedWebhookEvents]
-  };
-}
-function diffByKey(before, after, key) {
-  const beforeMap = new Map(before.map((item) => [key(item), item]));
-  const afterKeys = new Set(after.map((item) => key(item)));
-  const upserts = [];
-  for (const item of after) {
-    const prev = beforeMap.get(key(item));
-    if (!prev || JSON.stringify(prev) !== JSON.stringify(item)) {
-      upserts.push(item);
-    }
-  }
-  const deletes = before.filter((item) => !afterKeys.has(key(item))).map(key);
-  return { upserts, deletes };
-}
-async function upsertOrder(client, order) {
-  await client.query(
-    `INSERT INTO sb_orders (
-       order_number, customer_id, customer_email, status, payment_status,
-       payment_provider, payment_session_id, grand_total_display, currency_code,
-       payload, created_at, updated_at
-     ) VALUES (
-       $1, $2, $3, $4, COALESCE($5, 'pending_payment'), COALESCE($6, 'manual_demo'),
-       $7, $8, $9, $10::jsonb,
-       COALESCE($11::timestamptz, NOW()), NOW()
-     )
-     ON CONFLICT (order_number) DO UPDATE SET
-       customer_id = EXCLUDED.customer_id,
-       customer_email = EXCLUDED.customer_email,
-       status = EXCLUDED.status,
-       payment_status = EXCLUDED.payment_status,
-       payment_provider = EXCLUDED.payment_provider,
-       payment_session_id = EXCLUDED.payment_session_id,
-       grand_total_display = EXCLUDED.grand_total_display,
-       currency_code = EXCLUDED.currency_code,
-       payload = EXCLUDED.payload,
-       updated_at = NOW()`,
-    [
-      order.orderNumber,
-      order.customerId ?? null,
-      order.customerEmail,
-      order.status,
-      order.paymentStatus,
-      order.paymentProvider,
-      order.paymentSessionId ?? null,
-      order.grandTotalDisplay,
-      order.currencyCode,
-      JSON.stringify(order),
-      order.createdAt ?? null
-    ]
-  );
-}
-async function upsertCustomer(client, record) {
-  await client.query(
-    `INSERT INTO sb_customers (id, email, referral_code, payload, created_at, updated_at)
-     VALUES ($1, $2, $3, $4::jsonb, COALESCE($5::timestamptz, NOW()), NOW())
-     ON CONFLICT (id) DO UPDATE SET
-       email = EXCLUDED.email,
-       referral_code = EXCLUDED.referral_code,
-       payload = EXCLUDED.payload,
-       updated_at = NOW()`,
-    [record.id, record.email, record.referralCode, JSON.stringify(record), record.createdAt ?? null]
-  );
-}
-async function insertResetToken(client, record) {
-  await client.query(
-    `INSERT INTO sb_password_reset_tokens
-       (id, customer_id, email, token_hash, expires_at, consumed_at, created_at)
-     VALUES ($1, $2, $3, $4, $5::timestamptz, $6::timestamptz, $7::timestamptz)
-     ON CONFLICT (id) DO NOTHING`,
-    [
-      record.id,
-      record.customerId,
-      record.email,
-      record.tokenHash,
-      record.expiresAt,
-      record.consumedAt ?? null,
-      record.createdAt
-    ]
-  );
-}
-async function insertWebhookEventIgnore(client, event) {
-  await client.query(
-    `INSERT INTO sb_webhook_events (event_id, provider, event_type, order_number, processed_at)
-     VALUES ($1, $2, $3, $4, $5::timestamptz)
-     ON CONFLICT (event_id) DO NOTHING`,
-    [event.eventId, event.provider, event.eventType, event.orderNumber ?? null, event.processedAt]
-  );
-}
-async function upsertSavedBuild(client, record) {
-  await client.query(
-    `INSERT INTO sb_saved_builds (id, customer_id, payload, updated_at)
-     VALUES ($1, $2, $3::jsonb, COALESCE($4::timestamptz, NOW()))
-     ON CONFLICT (id) DO UPDATE SET
-       customer_id = EXCLUDED.customer_id,
-       payload = EXCLUDED.payload,
-       updated_at = EXCLUDED.updated_at`,
-    [record.id, record.customerId ?? null, JSON.stringify(record), record.updatedAt ?? null]
-  );
-}
-async function upsertReferralLedgerEntry(client, record) {
-  await client.query(
-    `INSERT INTO sb_referral_ledger
-       (id, referrer_customer_id, order_number, order_total_usd, commission_usd, status, payload, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, COALESCE($8::timestamptz, NOW()))
-     ON CONFLICT (id) DO UPDATE SET
-       referrer_customer_id = EXCLUDED.referrer_customer_id,
-       order_number = EXCLUDED.order_number,
-       order_total_usd = EXCLUDED.order_total_usd,
-       commission_usd = EXCLUDED.commission_usd,
-       status = EXCLUDED.status,
-       payload = EXCLUDED.payload`,
-    [
-      record.id,
-      record.referrerCustomerId,
-      record.orderNumber,
-      record.orderTotalUsd,
-      record.commissionUsd,
-      record.status,
-      JSON.stringify(record),
-      record.createdAt ?? null
-    ]
-  );
-}
-var EMBEDDED_INIT_SCHEMA_SQL = `
+var MIGRATION_LOCK_KEY = 927410823;
+var EMBEDDED_MIGRATIONS = [
+  {
+    version: "001",
+    name: "001_init.sql",
+    sql: `
 CREATE TABLE IF NOT EXISTS sb_store_documents (
   doc_key TEXT PRIMARY KEY,
   payload JSONB NOT NULL,
@@ -1500,58 +1648,621 @@ CREATE TABLE IF NOT EXISTS sb_sessions (
 CREATE INDEX IF NOT EXISTS idx_sb_sessions_expires ON sb_sessions (expires_at);
 
 CREATE SEQUENCE IF NOT EXISTS sb_order_seq START WITH 2000 INCREMENT BY 1;
-`;
+`
+  },
+  {
+    version: "002",
+    name: "002_phase2_scalability.sql",
+    sql: `
+ALTER TABLE sb_orders ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 1;
+ALTER TABLE sb_customers ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 1;
+ALTER TABLE sb_saved_builds ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 1;
+ALTER TABLE sb_referral_ledger ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 1;
+ALTER TABLE sb_referral_ledger ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+CREATE INDEX IF NOT EXISTS idx_sb_orders_customer_id ON sb_orders (customer_id);
+CREATE INDEX IF NOT EXISTS idx_sb_orders_status_created ON sb_orders (status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sb_orders_created_order ON sb_orders (created_at DESC, order_number DESC);
+CREATE INDEX IF NOT EXISTS idx_sb_orders_number_lower ON sb_orders (LOWER(order_number));
+
+CREATE INDEX IF NOT EXISTS idx_sb_customers_email_lower ON sb_customers (LOWER(email));
+CREATE INDEX IF NOT EXISTS idx_sb_customers_referral_upper ON sb_customers (UPPER(referral_code));
+CREATE INDEX IF NOT EXISTS idx_sb_customers_created ON sb_customers (created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_sb_saved_builds_share_token ON sb_saved_builds ((payload->>'shareToken'));
+CREATE INDEX IF NOT EXISTS idx_sb_saved_builds_public ON sb_saved_builds (updated_at DESC)
+  WHERE COALESCE((payload->>'isPublic')::boolean, false) = true;
+CREATE INDEX IF NOT EXISTS idx_sb_saved_builds_slug ON sb_saved_builds ((payload->>'buildSlug'));
+
+CREATE INDEX IF NOT EXISTS idx_sb_referral_ledger_referrer ON sb_referral_ledger (referrer_customer_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sb_referral_ledger_status_created ON sb_referral_ledger (status, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_sb_reset_customer_active ON sb_password_reset_tokens (customer_id, LOWER(email))
+  WHERE consumed_at IS NULL;
+`
+  }
+];
+function computeChecksum(sql) {
+  return crypto3.createHash("sha256").update(sql.trim(), "utf8").digest("hex");
+}
+function loadMigrationsFromDisk(migrationsDir) {
+  const dir = migrationsDir || path2.resolve(process.cwd(), "server/db/migrations");
+  if (!fs2.existsSync(dir)) {
+    return EMBEDDED_MIGRATIONS.map((m) => ({
+      ...m,
+      checksum: computeChecksum(m.sql)
+    }));
+  }
+  const files = fs2.readdirSync(dir).filter((f) => /^\d+_[a-zA-Z0-9_-]+\.sql$/.test(f)).sort((a, b) => a.localeCompare(b));
+  if (files.length === 0) {
+    return EMBEDDED_MIGRATIONS.map((m) => ({
+      ...m,
+      checksum: computeChecksum(m.sql)
+    }));
+  }
+  return files.map((file) => {
+    const version = file.split("_")[0];
+    const sql = fs2.readFileSync(path2.join(dir, file), "utf-8");
+    return {
+      version,
+      name: file,
+      sql,
+      checksum: computeChecksum(sql)
+    };
+  });
+}
+async function ensureMigrationsTable(client) {
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      checksum TEXT NOT NULL,
+      applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+}
+async function runMigrations(pool, options = {}) {
+  const migrations = options.migrations || loadMigrationsFromDisk(options.migrationsDir);
+  const client = await pool.connect();
+  const applied = [];
+  const skipped = [];
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock($1)", [MIGRATION_LOCK_KEY]);
+    await ensureMigrationsTable(client);
+    const existingRes = await client.query("SELECT version, name, checksum FROM schema_migrations ORDER BY version ASC");
+    const existingByVersion = new Map(existingRes.rows.map((r) => [r.version, r]));
+    for (const migration of migrations) {
+      const existing = existingByVersion.get(migration.version);
+      if (existing) {
+        if (existing.checksum && existing.checksum !== migration.checksum) {
+          console.warn(
+            `[migrations] Warning: applied migration ${migration.name} checksum differs from local file.`
+          );
+        }
+        skipped.push(migration.name);
+        continue;
+      }
+      await client.query(migration.sql);
+      await client.query(
+        `INSERT INTO schema_migrations (version, name, checksum, applied_at)
+         VALUES ($1, $2, $3, NOW())`,
+        [migration.version, migration.name, migration.checksum]
+      );
+      applied.push(migration.name);
+    }
+    await client.query("COMMIT");
+    return { applied, skipped };
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {
+    });
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+async function getMigrationStatus(pool, options = {}) {
+  const migrations = options.migrations || loadMigrationsFromDisk(options.migrationsDir);
+  const client = await pool.connect();
+  try {
+    await ensureMigrationsTable(client);
+    const existingRes = await client.query("SELECT version, name, applied_at FROM schema_migrations ORDER BY version ASC");
+    const appliedSet = new Set(existingRes.rows.map((r) => r.version));
+    return {
+      applied: existingRes.rows.map((r) => ({
+        version: r.version,
+        name: r.name,
+        appliedAt: r.applied_at instanceof Date ? r.applied_at.toISOString() : String(r.applied_at)
+      })),
+      pending: migrations.filter((m) => !appliedSet.has(m.version)).map((m) => m.name)
+    };
+  } finally {
+    client.release();
+  }
+}
+async function runCli() {
+  const connectionString = (process.env.DATABASE_URL || process.env.POSTGRES_URL || "").trim();
+  if (!connectionString) {
+    console.error("[migrations] DATABASE_URL (or POSTGRES_URL) is required to run migrations.");
+    process.exit(1);
+  }
+  const statusOnly = process.argv.includes("--status");
+  const useInsecureSsl = process.env.PGSSL_REJECT_UNAUTHORIZED === "false";
+  const pool = new Pool({
+    connectionString,
+    ...useInsecureSsl ? { ssl: { rejectUnauthorized: false } } : {},
+    max: 2,
+    connectionTimeoutMillis: 1e4
+  });
+  try {
+    if (statusOnly) {
+      const status = await getMigrationStatus(pool);
+      console.log(JSON.stringify(status, null, 2));
+      return;
+    }
+    const result = await runMigrations(pool);
+    console.log(
+      `[migrations] Done. Applied: ${result.applied.length ? result.applied.join(", ") : "none"}. Skipped: ${result.skipped.length}.`
+    );
+  } finally {
+    await pool.end();
+  }
+}
+var invokedDirectly = typeof process !== "undefined" && process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (invokedDirectly) {
+  runCli().catch((err) => {
+    console.error("[migrations] Failed:", err);
+    process.exit(1);
+  });
+}
+
+// server/adapters/postgresAdapter.ts
+var SNAPSHOT_DOC_KEY = "primary_store";
+var TABLE_BACKED_KEYS = [
+  "orders",
+  "customers",
+  "savedBuilds",
+  "referralLedger",
+  "passwordResetTokens",
+  "processedWebhookEvents"
+];
+function stripTableBacked(db) {
+  const config = { ...db };
+  for (const key of TABLE_BACKED_KEYS) {
+    delete config[key];
+  }
+  return config;
+}
+function attachEmptyCollections(config) {
+  return {
+    ...config,
+    orders: [],
+    customers: [],
+    savedBuilds: [],
+    referralLedger: [],
+    passwordResetTokens: [],
+    processedWebhookEvents: []
+  };
+}
+function formatOrderNumber(seq) {
+  const year = (/* @__PURE__ */ new Date()).getFullYear();
+  return `SB-${year}-${Number(seq)}`;
+}
+async function queryNextOrderNumber(client) {
+  const res = await client.query(`SELECT nextval('sb_order_seq') AS seq`);
+  return formatOrderNumber(res.rows[0].seq);
+}
+async function advanceOrderSequenceMonotonically(client) {
+  const seqRes = await client.query(
+    `SELECT last_value, is_called FROM sb_order_seq`
+  );
+  const lastValue = Number(seqRes.rows[0]?.last_value ?? 2e3);
+  const isCalled = Boolean(seqRes.rows[0]?.is_called);
+  const maxRes = await client.query(
+    `SELECT COALESCE(MAX((regexp_match(order_number, '^SB-\\d{4}-(\\d+)$'))[1]::bigint), 0) AS max_num
+     FROM sb_orders`
+  );
+  const maxExisting = Number(maxRes.rows[0]?.max_num ?? 0);
+  if (maxExisting > lastValue || maxExisting === lastValue && !isCalled && maxExisting > 0) {
+    await client.query(`SELECT setval('sb_order_seq', $1::bigint, true)`, [maxExisting]);
+    return { previousSeq: lastValue, maxExisting, advanced: true, currentSeq: maxExisting };
+  }
+  return { previousSeq: lastValue, maxExisting, advanced: false, currentSeq: lastValue };
+}
+async function insertOrderRow(client, order) {
+  await client.query(
+    `INSERT INTO sb_orders (
+       order_number, customer_id, customer_email, status, payment_status,
+       payment_provider, payment_session_id, grand_total_display, currency_code,
+       payload, version, created_at, updated_at
+     ) VALUES (
+       $1, $2, $3, $4, COALESCE($5, 'pending_payment'), COALESCE($6, 'manual_demo'),
+       $7, $8, $9, $10::jsonb, 1,
+       COALESCE($11::timestamptz, NOW()), NOW()
+     )
+     ON CONFLICT (order_number) DO UPDATE SET
+       customer_id = EXCLUDED.customer_id,
+       customer_email = EXCLUDED.customer_email,
+       status = EXCLUDED.status,
+       payment_status = EXCLUDED.payment_status,
+       payment_provider = EXCLUDED.payment_provider,
+       payment_session_id = EXCLUDED.payment_session_id,
+       grand_total_display = EXCLUDED.grand_total_display,
+       currency_code = EXCLUDED.currency_code,
+       payload = EXCLUDED.payload,
+       version = sb_orders.version + 1,
+       updated_at = NOW()`,
+    [
+      order.orderNumber,
+      order.customerId ?? null,
+      order.customerEmail,
+      order.status,
+      order.paymentStatus ?? null,
+      order.paymentProvider ?? null,
+      order.paymentSessionId ?? null,
+      order.grandTotalDisplay,
+      order.currencyCode,
+      JSON.stringify(order),
+      order.createdAt ?? null
+    ]
+  );
+}
+async function updateOrderRow(client, order, expectedVersion) {
+  const params = [
+    order.orderNumber,
+    order.customerId ?? null,
+    order.customerEmail,
+    order.status,
+    order.paymentStatus ?? null,
+    order.paymentProvider ?? null,
+    order.paymentSessionId ?? null,
+    order.grandTotalDisplay,
+    order.currencyCode,
+    JSON.stringify(order)
+  ];
+  let whereClause = `WHERE LOWER(order_number) = LOWER($1)`;
+  if (typeof expectedVersion === "number") {
+    params.push(expectedVersion);
+    whereClause += ` AND version = $${params.length}`;
+  }
+  const res = await client.query(
+    `UPDATE sb_orders SET
+       customer_id = $2,
+       customer_email = $3,
+       status = $4,
+       payment_status = COALESCE($5, payment_status),
+       payment_provider = COALESCE($6, payment_provider),
+       payment_session_id = $7,
+       grand_total_display = $8,
+       currency_code = $9,
+       payload = $10::jsonb,
+       version = version + 1,
+       updated_at = NOW()
+     ${whereClause}`,
+    params
+  );
+  if (typeof expectedVersion === "number" && (res.rowCount ?? 0) === 0) {
+    throw new ConcurrencyConflictError("order", order.orderNumber);
+  }
+}
+async function insertCustomerRow(client, record) {
+  await client.query(
+    `INSERT INTO sb_customers (id, email, referral_code, payload, version, created_at, updated_at)
+     VALUES ($1, $2, $3, $4::jsonb, 1, COALESCE($5::timestamptz, NOW()), NOW())
+     ON CONFLICT (id) DO UPDATE SET
+       email = EXCLUDED.email,
+       referral_code = EXCLUDED.referral_code,
+       payload = EXCLUDED.payload,
+       version = sb_customers.version + 1,
+       updated_at = NOW()`,
+    [record.id, record.email, record.referralCode, JSON.stringify(record), record.createdAt ?? null]
+  );
+}
+async function updateCustomerRow(client, record, expectedVersion) {
+  const params = [record.id, record.email, record.referralCode, JSON.stringify(record)];
+  let whereClause = `WHERE id = $1`;
+  if (typeof expectedVersion === "number") {
+    params.push(expectedVersion);
+    whereClause += ` AND version = $${params.length}`;
+  }
+  const res = await client.query(
+    `UPDATE sb_customers SET
+       email = $2,
+       referral_code = $3,
+       payload = $4::jsonb,
+       version = version + 1,
+       updated_at = NOW()
+     ${whereClause}`,
+    params
+  );
+  if (typeof expectedVersion === "number" && (res.rowCount ?? 0) === 0) {
+    throw new ConcurrencyConflictError("customer", record.id);
+  }
+}
+async function insertResetTokenRow(client, record) {
+  await client.query(
+    `INSERT INTO sb_password_reset_tokens
+       (id, customer_id, email, token_hash, expires_at, consumed_at, created_at)
+     VALUES ($1, $2, $3, $4, $5::timestamptz, $6::timestamptz, $7::timestamptz)
+     ON CONFLICT (id) DO NOTHING`,
+    [
+      record.id,
+      record.customerId,
+      record.email,
+      record.tokenHash,
+      record.expiresAt,
+      record.consumedAt ?? null,
+      record.createdAt
+    ]
+  );
+}
+async function insertWebhookEventRow(client, event) {
+  const res = await client.query(
+    `INSERT INTO sb_webhook_events (event_id, provider, event_type, order_number, processed_at)
+     VALUES ($1, $2, $3, $4, $5::timestamptz)
+     ON CONFLICT (event_id) DO NOTHING`,
+    [event.eventId, event.provider, event.eventType, event.orderNumber ?? null, event.processedAt]
+  );
+  return (res.rowCount ?? 0) > 0;
+}
+async function insertSavedBuildRow(client, record) {
+  await client.query(
+    `INSERT INTO sb_saved_builds (id, customer_id, payload, version, updated_at)
+     VALUES ($1, $2, $3::jsonb, 1, COALESCE($4::timestamptz, NOW()))
+     ON CONFLICT (id) DO UPDATE SET
+       customer_id = EXCLUDED.customer_id,
+       payload = EXCLUDED.payload,
+       version = sb_saved_builds.version + 1,
+       updated_at = EXCLUDED.updated_at`,
+    [record.id, record.customerId ?? null, JSON.stringify(record), record.updatedAt ?? null]
+  );
+}
+async function updateSavedBuildRow(client, record, expectedVersion) {
+  const params = [
+    record.id,
+    record.customerId ?? null,
+    JSON.stringify(record),
+    record.updatedAt ?? null
+  ];
+  let whereClause = `WHERE id = $1`;
+  if (typeof expectedVersion === "number") {
+    params.push(expectedVersion);
+    whereClause += ` AND version = $${params.length}`;
+  }
+  const res = await client.query(
+    `UPDATE sb_saved_builds SET
+       customer_id = $2,
+       payload = $3::jsonb,
+       version = version + 1,
+       updated_at = COALESCE($4::timestamptz, NOW())
+     ${whereClause}`,
+    params
+  );
+  if (typeof expectedVersion === "number" && (res.rowCount ?? 0) === 0) {
+    throw new ConcurrencyConflictError("savedBuild", record.id);
+  }
+}
+async function insertReferralLedgerRow(client, record) {
+  await client.query(
+    `INSERT INTO sb_referral_ledger
+       (id, referrer_customer_id, order_number, order_total_usd, commission_usd, status, payload, version, created_at, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, 1, COALESCE($8::timestamptz, NOW()), NOW())
+     ON CONFLICT (id) DO UPDATE SET
+       referrer_customer_id = EXCLUDED.referrer_customer_id,
+       order_number = EXCLUDED.order_number,
+       order_total_usd = EXCLUDED.order_total_usd,
+       commission_usd = EXCLUDED.commission_usd,
+       status = EXCLUDED.status,
+       payload = EXCLUDED.payload,
+       version = sb_referral_ledger.version + 1,
+       updated_at = NOW()`,
+    [
+      record.id,
+      record.referrerCustomerId,
+      record.orderNumber,
+      record.orderTotalUsd,
+      record.commissionUsd,
+      record.status,
+      JSON.stringify(record),
+      record.createdAt ?? null
+    ]
+  );
+}
+async function updateReferralLedgerRow(client, record, expectedVersion) {
+  const params = [
+    record.id,
+    record.referrerCustomerId,
+    record.orderNumber,
+    record.orderTotalUsd,
+    record.commissionUsd,
+    record.status,
+    JSON.stringify(record)
+  ];
+  let whereClause = `WHERE id = $1`;
+  if (typeof expectedVersion === "number") {
+    params.push(expectedVersion);
+    whereClause += ` AND version = $${params.length}`;
+  }
+  const res = await client.query(
+    `UPDATE sb_referral_ledger SET
+       referrer_customer_id = $2,
+       order_number = $3,
+       order_total_usd = $4,
+       commission_usd = $5,
+       status = $6,
+       payload = $7::jsonb,
+       version = version + 1,
+       updated_at = NOW()
+     ${whereClause}`,
+    params
+  );
+  if (typeof expectedVersion === "number" && (res.rowCount ?? 0) === 0) {
+    throw new ConcurrencyConflictError("referralLedgerEntry", record.id);
+  }
+}
+async function voidPendingReferralsForOrderRows(client, orderNumber) {
+  const res = await client.query(
+    `UPDATE sb_referral_ledger
+     SET status = 'voided',
+         payload = jsonb_set(payload, '{status}', '"voided"'::jsonb, true),
+         version = version + 1,
+         updated_at = NOW()
+     WHERE LOWER(order_number) = LOWER($1) AND status = 'pending_hold'`,
+    [orderNumber]
+  );
+  return res.rowCount ?? 0;
+}
+async function queryOrderByNumber(client, orderNumber) {
+  const res = await client.query(
+    `SELECT payload FROM sb_orders WHERE LOWER(order_number) = LOWER($1) LIMIT 1`,
+    [orderNumber.trim()]
+  );
+  return res.rows[0]?.payload ?? null;
+}
+async function queryOrderByPaymentSession(client, sessionId) {
+  const res = await client.query(
+    `SELECT payload FROM sb_orders WHERE payment_session_id = $1 LIMIT 1`,
+    [sessionId.trim()]
+  );
+  return res.rows[0]?.payload ?? null;
+}
+async function queryCustomerById(client, id) {
+  const res = await client.query(
+    `SELECT payload FROM sb_customers WHERE id = $1 LIMIT 1`,
+    [id]
+  );
+  return res.rows[0]?.payload ?? null;
+}
+async function queryCustomerByEmail(client, email) {
+  const res = await client.query(
+    `SELECT payload FROM sb_customers WHERE LOWER(email) = LOWER($1) LIMIT 1`,
+    [email.trim()]
+  );
+  return res.rows[0]?.payload ?? null;
+}
+async function queryCustomerByReferralCode(client, code) {
+  const res = await client.query(
+    `SELECT payload FROM sb_customers WHERE UPPER(referral_code) = UPPER($1) LIMIT 1`,
+    [code.trim()]
+  );
+  return res.rows[0]?.payload ?? null;
+}
+async function consumeResetTokenRow(client, id, consumedAt) {
+  const res = await client.query(
+    `UPDATE sb_password_reset_tokens
+     SET consumed_at = $1::timestamptz
+     WHERE id = $2 AND consumed_at IS NULL`,
+    [consumedAt, id]
+  );
+  return (res.rowCount ?? 0) > 0;
+}
+function createTxHandle(client) {
+  return {
+    nextOrderNumber: () => queryNextOrderNumber(client),
+    findOrderByNumber: (orderNumber) => queryOrderByNumber(client, orderNumber),
+    findOrderByPaymentSession: (sessionId) => queryOrderByPaymentSession(client, sessionId),
+    insertOrder: (order) => insertOrderRow(client, order),
+    updateOrder: (order, expectedVersion) => updateOrderRow(client, order, expectedVersion),
+    findCustomerById: (id) => queryCustomerById(client, id),
+    findCustomerByEmail: (email) => queryCustomerByEmail(client, email),
+    findCustomerByReferralCode: (code) => queryCustomerByReferralCode(client, code),
+    insertCustomer: (record) => insertCustomerRow(client, record),
+    updateCustomer: (record, expectedVersion) => updateCustomerRow(client, record, expectedVersion),
+    consumePasswordResetToken: (id, consumedAt) => consumeResetTokenRow(client, id, consumedAt),
+    recordWebhookEvent: (event) => insertWebhookEventRow(client, event),
+    insertReferralLedgerEntry: (entry) => insertReferralLedgerRow(client, entry),
+    updateReferralLedgerEntry: (entry, expectedVersion) => updateReferralLedgerRow(client, entry, expectedVersion),
+    voidPendingReferralsForOrder: (orderNumber) => voidPendingReferralsForOrderRows(client, orderNumber)
+  };
+}
 var PostgresStoreAdapter = class {
   adapterName = "postgres";
   isPersistent = true;
   pool;
   createSeed;
   normalizeLoaded;
-  cache = null;
+  runMigrationsOnInit;
+  configCache = null;
+  configVersion = 1;
   initialized = false;
   constructor(options) {
-    const useInsecureSsl = process.env.PGSSL_REJECT_UNAUTHORIZED === "false";
-    this.pool = new Pool({
-      connectionString: options.connectionString,
-      ...useInsecureSsl ? { ssl: { rejectUnauthorized: false } } : {},
-      max: 10,
-      idleTimeoutMillis: 3e4,
-      connectionTimeoutMillis: 1e4
-    });
+    if (options.pool) {
+      this.pool = options.pool;
+    } else {
+      const useInsecureSsl = process.env.PGSSL_REJECT_UNAUTHORIZED === "false";
+      this.pool = new Pool2({
+        connectionString: options.connectionString,
+        ...useInsecureSsl ? { ssl: { rejectUnauthorized: false } } : {},
+        max: 10,
+        idleTimeoutMillis: 3e4,
+        connectionTimeoutMillis: 1e4
+      });
+    }
+    this.runMigrationsOnInit = options.runMigrationsOnInit ?? true;
     this.createSeed = options.createSeed;
     this.normalizeLoaded = options.normalizeLoaded;
   }
   async init() {
     if (this.initialized) return;
-    const migrationPath = path2.resolve(process.cwd(), "server/db/migrations/001_init.sql");
-    const sql = fs2.existsSync(migrationPath) ? fs2.readFileSync(migrationPath, "utf-8") : EMBEDDED_INIT_SCHEMA_SQL;
-    await this.pool.query(sql);
+    if (this.runMigrationsOnInit) {
+      await runMigrations(this.pool);
+    }
     const client = await this.pool.connect();
     let config = null;
+    let version = 1;
     try {
       await client.query("BEGIN");
       const res = await client.query(
-        "SELECT payload FROM sb_store_documents WHERE doc_key = $1",
+        "SELECT payload, version FROM sb_store_documents WHERE doc_key = $1 FOR UPDATE",
         [SNAPSHOT_DOC_KEY]
       );
       if (res.rows.length > 0 && res.rows[0].payload) {
-        const normalized = this.normalizeLoaded(res.rows[0].payload);
-        const entities2 = extractEntities(normalized);
+        const rawPayload = res.rows[0].payload;
+        version = Number(res.rows[0].version ?? 1);
+        const hasLegacyEmbeddedCollections = TABLE_BACKED_KEYS.some((key) => {
+          const val = rawPayload[key];
+          return Array.isArray(val) && val.length > 0;
+        });
+        const normalized = this.normalizeLoaded(rawPayload);
         config = stripTableBacked(normalized);
-        await this.backfillEntities(client, entities2);
-        await this.upsertConfig(client, config);
+        if (hasLegacyEmbeddedCollections) {
+          await this.seedInitialEntities(client, normalized);
+          const updRes = await client.query(
+            `UPDATE sb_store_documents
+             SET payload = $2::jsonb, version = version + 1, updated_at = NOW()
+             WHERE doc_key = $1
+             RETURNING version`,
+            [SNAPSHOT_DOC_KEY, JSON.stringify(config)]
+          );
+          if (updRes.rows[0]?.version !== void 0) {
+            version = Number(updRes.rows[0].version);
+          }
+        }
       } else {
         const seeded = this.normalizeLoaded(this.createSeed());
-        const entities2 = extractEntities(seeded);
         config = stripTableBacked(seeded);
-        await this.backfillEntities(client, entities2);
-        await client.query(
+        await this.seedInitialEntities(client, seeded);
+        const insRes = await client.query(
           `INSERT INTO sb_store_documents (doc_key, payload, version, updated_at)
            VALUES ($1, $2::jsonb, 1, NOW())
-           ON CONFLICT (doc_key) DO NOTHING`,
+           ON CONFLICT (doc_key) DO NOTHING
+           RETURNING version`,
           [SNAPSHOT_DOC_KEY, JSON.stringify(config)]
         );
+        if (insRes.rows[0]?.version !== void 0) {
+          version = Number(insRes.rows[0].version);
+        } else {
+          const refetch = await client.query(
+            "SELECT payload, version FROM sb_store_documents WHERE doc_key = $1",
+            [SNAPSHOT_DOC_KEY]
+          );
+          if (refetch.rows[0]?.payload) {
+            config = stripTableBacked(this.normalizeLoaded(refetch.rows[0].payload));
+            version = Number(refetch.rows[0].version ?? 1);
+          }
+        }
       }
+      await advanceOrderSequenceMonotonically(client);
       await client.query("COMMIT");
     } catch (err) {
       await client.query("ROLLBACK").catch(() => {
@@ -1560,75 +2271,220 @@ var PostgresStoreAdapter = class {
     } finally {
       client.release();
     }
-    const entities = await this.loadEntities(this.pool);
-    this.cache = { ...config, ...entities };
+    this.configCache = config;
+    this.configVersion = version;
     this.initialized = true;
   }
+  /**
+   * Returns only the bounded store configuration snapshot with empty arrays for
+   * table-backed collections. Unbounded entities must be fetched via targeted
+   * SQL methods (`findOrderByNumber`, `listOrders`, `findCustomerByEmail`, etc.).
+   */
   getSnapshot() {
-    if (!this.cache) {
+    if (!this.configCache) {
       throw new Error(
         "PostgresStoreAdapter has not finished initializing. Call await repository.init() at startup."
       );
     }
-    return this.cache;
+    return attachEmptyCollections(this.configCache);
   }
+  /**
+   * Persists store configuration only using optimistic concurrency (`version`).
+   * Never performs full-database diffs or overwrites table-backed entities.
+   */
   async saveSnapshot(db) {
-    const normalizedEntities = extractEntities(db);
-    const safeDb = { ...db, ...normalizedEntities };
-    await this.withTx(async (client) => {
-      const beforeConfig = await this.loadConfigForUpdate(client);
-      const beforeEntities = await this.loadEntities(client);
-      await this.persistChanges(client, beforeConfig, beforeEntities, safeDb);
-      return void 0;
+    const nextConfig = stripTableBacked(db);
+    const updated = await this.withTx(async (client) => {
+      const res = await client.query(
+        `UPDATE sb_store_documents
+         SET payload = $2::jsonb, version = version + 1, updated_at = NOW()
+         WHERE doc_key = $1 AND version = $3
+         RETURNING version`,
+        [SNAPSHOT_DOC_KEY, JSON.stringify(nextConfig), this.configVersion]
+      );
+      if ((res.rowCount ?? 0) === 0) {
+        throw new ConcurrencyConflictError(
+          "storeConfig",
+          SNAPSHOT_DOC_KEY,
+          "Store configuration was updated by another instance. Please reload and save again."
+        );
+      }
+      return Number(res.rows[0].version);
     });
-    this.cache = safeDb;
+    this.configCache = nextConfig;
+    this.configVersion = updated;
   }
+  /**
+   * Atomically mutates the store configuration document using row-level locking
+   * (`FOR UPDATE`). Never loads or diffs orders, customers, or other entity tables.
+   */
   async mutate(fn) {
     return this.withTx(async (client) => {
-      const beforeConfig = await this.loadConfigForUpdate(client);
-      const beforeEntities = await this.loadEntities(client);
-      const beforeEntitiesSnapshot = cloneEntities(beforeEntities);
-      const db = { ...beforeConfig, ...beforeEntities };
-      const result = await fn(db);
-      await this.persistChanges(client, beforeConfig, beforeEntitiesSnapshot, db);
-      this.cache = db;
+      const { config, version } = await this.loadConfigForUpdate(client);
+      const working = attachEmptyCollections(config);
+      const result = await fn(working);
+      const nextConfig = stripTableBacked(working);
+      const updRes = await client.query(
+        `UPDATE sb_store_documents
+         SET payload = $2::jsonb, version = version + 1, updated_at = NOW()
+         WHERE doc_key = $1 AND version = $3
+         RETURNING version`,
+        [SNAPSHOT_DOC_KEY, JSON.stringify(nextConfig), version]
+      );
+      if ((updRes.rowCount ?? 0) === 0) {
+        throw new ConcurrencyConflictError("storeConfig", SNAPSHOT_DOC_KEY);
+      }
+      this.configCache = nextConfig;
+      this.configVersion = Number(updRes.rows[0].version);
       return result;
     });
   }
+  async withTransaction(fn) {
+    return this.withTx(async (client) => fn(createTxHandle(client)));
+  }
   async nextOrderNumber() {
-    const year = (/* @__PURE__ */ new Date()).getFullYear();
-    const res = await this.pool.query(
-      `SELECT nextval('sb_order_seq') AS seq`
+    return queryNextOrderNumber(this.pool);
+  }
+  // ---------------------------------------------------------------------------
+  // Targeted Order queries & writes
+  // ---------------------------------------------------------------------------
+  async findOrderByNumber(orderNumber) {
+    return queryOrderByNumber(this.pool, orderNumber);
+  }
+  async findOrderByPaymentSession(sessionId) {
+    return queryOrderByPaymentSession(this.pool, sessionId);
+  }
+  async listOrders(query = {}) {
+    const { page, pageSize, offset } = normalizePageQuery(query);
+    const clauses = [];
+    const params = [];
+    if (query.customerId || query.customerEmail) {
+      const sub = [];
+      if (query.customerId) {
+        params.push(query.customerId);
+        sub.push(`customer_id = $${params.length}`);
+      }
+      if (query.customerEmail) {
+        params.push(query.customerEmail.trim().toLowerCase());
+        sub.push(`LOWER(customer_email) = $${params.length}`);
+      }
+      clauses.push(`(${sub.join(" OR ")})`);
+    }
+    if (query.status?.trim()) {
+      params.push(query.status.trim());
+      clauses.push(`status = $${params.length}`);
+    }
+    if (query.search?.trim()) {
+      params.push(`%${query.search.trim().toLowerCase()}%`);
+      const idx = params.length;
+      clauses.push(
+        `(LOWER(order_number) LIKE $${idx} OR LOWER(customer_email) LIKE $${idx} OR LOWER(COALESCE(payload->>'customerName', '')) LIKE $${idx})`
+      );
+    }
+    const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+    const countRes = await this.pool.query(
+      `SELECT COUNT(*)::text AS total FROM sb_orders ${whereSql}`,
+      params
     );
-    return `SB-${year}-${Number(res.rows[0].seq)}`;
+    const total = Number(countRes.rows[0]?.total ?? 0);
+    const listParams = [...params, pageSize, offset];
+    const itemsRes = await this.pool.query(
+      `SELECT payload FROM sb_orders ${whereSql}
+       ORDER BY created_at DESC, order_number DESC
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      listParams
+    );
+    return buildPaginatedResult(
+      itemsRes.rows.map((r) => r.payload),
+      total,
+      page,
+      pageSize
+    );
+  }
+  async listOrdersSince(sinceIso) {
+    const res = await this.pool.query(
+      `SELECT payload FROM sb_orders
+       WHERE created_at >= $1::timestamptz AND status <> 'Cancelled'
+       ORDER BY created_at DESC`,
+      [sinceIso]
+    );
+    return res.rows.map((r) => r.payload);
+  }
+  async getCustomerOrderInsights(customerId, customerEmail) {
+    const res = await this.pool.query(
+      `SELECT
+         COUNT(*)::text AS total_orders,
+         COALESCE(SUM(
+           COALESCE((payload->>'buildTierDiscountDisplay')::numeric, 0) +
+           COALESCE((payload->>'storefrontSaleSavingsDisplay')::numeric, 0)
+         ), 0)::text AS total_savings
+       FROM sb_orders
+       WHERE customer_id = $1 OR LOWER(customer_email) = LOWER($2)`,
+      [customerId, customerEmail.trim()]
+    );
+    return {
+      totalOrders: Number(res.rows[0]?.total_orders ?? 0),
+      totalBundleSavings: Math.round(Number(res.rows[0]?.total_savings ?? 0) * 100) / 100
+    };
   }
   async insertOrder(order) {
-    await this.withTx(async (client) => {
-      await upsertOrder(client, order);
-    });
-    this.applyOrderToCache(order, false);
+    await insertOrderRow(this.pool, order);
   }
-  async updateOrder(order) {
-    await this.withTx(async (client) => {
-      await upsertOrder(client, order);
-    });
-    this.applyOrderToCache(order, true);
+  async updateOrder(order, expectedVersion) {
+    await updateOrderRow(this.pool, order, expectedVersion);
+  }
+  // ---------------------------------------------------------------------------
+  // Targeted Customer queries & writes
+  // ---------------------------------------------------------------------------
+  async findCustomerById(id) {
+    return queryCustomerById(this.pool, id);
+  }
+  async findCustomerByEmail(email) {
+    return queryCustomerByEmail(this.pool, email);
+  }
+  async findCustomerByReferralCode(code) {
+    return queryCustomerByReferralCode(this.pool, code);
+  }
+  async listCustomers(query = {}) {
+    const { page, pageSize, offset } = normalizePageQuery(query);
+    const clauses = [];
+    const params = [];
+    if (query.search?.trim()) {
+      params.push(`%${query.search.trim().toLowerCase()}%`);
+      const idx = params.length;
+      clauses.push(
+        `(LOWER(email) LIKE $${idx} OR LOWER(referral_code) LIKE $${idx} OR LOWER(COALESCE(payload->>'fullName', '')) LIKE $${idx})`
+      );
+    }
+    const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+    const countRes = await this.pool.query(
+      `SELECT COUNT(*)::text AS total FROM sb_customers ${whereSql}`,
+      params
+    );
+    const total = Number(countRes.rows[0]?.total ?? 0);
+    const listParams = [...params, pageSize, offset];
+    const itemsRes = await this.pool.query(
+      `SELECT payload FROM sb_customers ${whereSql}
+       ORDER BY created_at DESC
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      listParams
+    );
+    return buildPaginatedResult(
+      itemsRes.rows.map((r) => r.payload),
+      total,
+      page,
+      pageSize
+    );
   }
   async insertCustomer(record) {
-    await this.withTx(async (client) => {
-      await upsertCustomer(client, record);
-    });
-    const db = this.getSnapshot();
-    if (!db.customers.some((c) => c.id === record.id)) db.customers.push(record);
+    await insertCustomerRow(this.pool, record);
   }
-  async updateCustomer(record) {
-    await this.withTx(async (client) => {
-      await upsertCustomer(client, record);
-    });
-    const db = this.getSnapshot();
-    const idx = db.customers.findIndex((c) => c.id === record.id);
-    if (idx >= 0) db.customers[idx] = record;
+  async updateCustomer(record, expectedVersion) {
+    await updateCustomerRow(this.pool, record, expectedVersion);
   }
+  // ---------------------------------------------------------------------------
+  // Targeted Password Reset Token queries & writes
+  // ---------------------------------------------------------------------------
   async issuePasswordResetToken(record) {
     await this.withTx(async (client) => {
       await client.query(
@@ -1637,97 +2493,183 @@ var PostgresStoreAdapter = class {
          WHERE customer_id = $2 AND consumed_at IS NULL`,
         [record.createdAt, record.customerId]
       );
-      await insertResetToken(client, record);
+      await insertResetTokenRow(client, record);
       const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1e3).toISOString();
       await client.query(
         `DELETE FROM sb_password_reset_tokens WHERE created_at < $1::timestamptz`,
         [cutoff]
       );
     });
-    const db = this.getSnapshot();
-    if (!Array.isArray(db.passwordResetTokens)) db.passwordResetTokens = [];
-    for (const existing of db.passwordResetTokens) {
-      if (existing.customerId === record.customerId && !existing.consumedAt) {
-        existing.consumedAt = record.createdAt;
-      }
-    }
-    db.passwordResetTokens.push(record);
-    const cutoffMs = Date.now() - 24 * 60 * 60 * 1e3;
-    db.passwordResetTokens = db.passwordResetTokens.filter(
-      (t) => new Date(t.createdAt).getTime() >= cutoffMs
+  }
+  async listActivePasswordResetTokens(customerId, email) {
+    const res = await this.pool.query(
+      `SELECT id, customer_id, email, token_hash, expires_at, consumed_at, created_at
+       FROM sb_password_reset_tokens
+       WHERE customer_id = $1
+         AND LOWER(email) = LOWER($2)
+         AND consumed_at IS NULL
+         AND expires_at > NOW()
+       ORDER BY created_at DESC`,
+      [customerId, email.trim()]
     );
+    return res.rows.map((r) => ({
+      id: r.id,
+      customerId: r.customer_id,
+      email: r.email,
+      tokenHash: r.token_hash,
+      expiresAt: r.expires_at instanceof Date ? r.expires_at.toISOString() : String(r.expires_at),
+      consumedAt: r.consumed_at ? r.consumed_at instanceof Date ? r.consumed_at.toISOString() : String(r.consumed_at) : void 0,
+      createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at)
+    }));
   }
   async consumePasswordResetToken(id, consumedAt) {
-    const res = await this.pool.query(
-      `UPDATE sb_password_reset_tokens
-       SET consumed_at = $1::timestamptz
-       WHERE id = $2 AND consumed_at IS NULL`,
-      [consumedAt, id]
-    );
-    const consumed = (res.rowCount ?? 0) > 0;
-    if (consumed) {
-      const db = this.getSnapshot();
-      const rec = (db.passwordResetTokens || []).find((r) => r.id === id);
-      if (rec) rec.consumedAt = consumedAt;
-    }
-    return consumed;
+    return consumeResetTokenRow(this.pool, id, consumedAt);
   }
+  // ---------------------------------------------------------------------------
+  // Webhook Idempotency
+  // ---------------------------------------------------------------------------
   async recordWebhookEvent(event) {
+    return insertWebhookEventRow(this.pool, event);
+  }
+  // ---------------------------------------------------------------------------
+  // Targeted Saved Build queries & writes
+  // ---------------------------------------------------------------------------
+  async findSavedBuildById(id) {
     const res = await this.pool.query(
-      `INSERT INTO sb_webhook_events (event_id, provider, event_type, order_number, processed_at)
-       VALUES ($1, $2, $3, $4, $5::timestamptz)
-       ON CONFLICT (event_id) DO NOTHING`,
-      [event.eventId, event.provider, event.eventType, event.orderNumber ?? null, event.processedAt]
+      `SELECT payload FROM sb_saved_builds WHERE id = $1 LIMIT 1`,
+      [id]
     );
-    const isNew = (res.rowCount ?? 0) > 0;
-    if (isNew) {
-      const db = this.getSnapshot();
-      if (!Array.isArray(db.processedWebhookEvents)) db.processedWebhookEvents = [];
-      db.processedWebhookEvents.push(event);
-      if (db.processedWebhookEvents.length > 500) {
-        db.processedWebhookEvents = db.processedWebhookEvents.slice(-500);
-      }
+    return res.rows[0]?.payload ?? null;
+  }
+  async findSavedBuildByShareToken(token) {
+    const res = await this.pool.query(
+      `SELECT payload FROM sb_saved_builds WHERE payload->>'shareToken' = $1 LIMIT 1`,
+      [token.trim()]
+    );
+    return res.rows[0]?.payload ?? null;
+  }
+  async findPublicSavedBuildByIdOrToken(idOrToken) {
+    const res = await this.pool.query(
+      `SELECT payload FROM sb_saved_builds
+       WHERE COALESCE((payload->>'isPublic')::boolean, false) = true
+         AND (id = $1 OR payload->>'shareToken' = $1)
+       LIMIT 1`,
+      [idOrToken.trim()]
+    );
+    return res.rows[0]?.payload ?? null;
+  }
+  async listSavedBuilds(query = {}) {
+    const { page, pageSize, offset } = normalizePageQuery(query);
+    const clauses = [];
+    const params = [];
+    if (query.customerId) {
+      params.push(query.customerId);
+      clauses.push(`customer_id = $${params.length}`);
     }
-    return isNew;
+    if (typeof query.isPublic === "boolean") {
+      params.push(query.isPublic);
+      clauses.push(`COALESCE((payload->>'isPublic')::boolean, false) = $${params.length}`);
+    }
+    if (query.buildSlug?.trim()) {
+      params.push(query.buildSlug.trim().toLowerCase());
+      clauses.push(`LOWER(COALESCE(payload->>'buildSlug', '')) = $${params.length}`);
+    }
+    const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+    const countRes = await this.pool.query(
+      `SELECT COUNT(*)::text AS total FROM sb_saved_builds ${whereSql}`,
+      params
+    );
+    const total = Number(countRes.rows[0]?.total ?? 0);
+    const listParams = [...params, pageSize, offset];
+    const itemsRes = await this.pool.query(
+      `SELECT payload FROM sb_saved_builds ${whereSql}
+       ORDER BY updated_at DESC
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      listParams
+    );
+    return buildPaginatedResult(
+      itemsRes.rows.map((r) => r.payload),
+      total,
+      page,
+      pageSize
+    );
   }
   async insertSavedBuild(record) {
-    await this.withTx(async (client) => {
-      await upsertSavedBuild(client, record);
-    });
-    const db = this.getSnapshot();
-    if (!db.savedBuilds.some((s) => s.id === record.id)) db.savedBuilds.unshift(record);
+    await insertSavedBuildRow(this.pool, record);
   }
-  async updateSavedBuild(record) {
-    await this.withTx(async (client) => {
-      await upsertSavedBuild(client, record);
-    });
-    const db = this.getSnapshot();
-    const idx = db.savedBuilds.findIndex((s) => s.id === record.id);
-    if (idx >= 0) db.savedBuilds[idx] = record;
+  async updateSavedBuild(record, expectedVersion) {
+    await updateSavedBuildRow(this.pool, record, expectedVersion);
   }
   async deleteSavedBuild(id) {
-    await this.withTx(async (client) => {
-      await client.query("DELETE FROM sb_saved_builds WHERE id = $1", [id]);
-    });
-    const db = this.getSnapshot();
-    const idx = db.savedBuilds.findIndex((s) => s.id === id);
-    if (idx >= 0) db.savedBuilds.splice(idx, 1);
+    await this.pool.query("DELETE FROM sb_saved_builds WHERE id = $1", [id]);
+  }
+  // ---------------------------------------------------------------------------
+  // Targeted Referral Ledger queries & writes
+  // ---------------------------------------------------------------------------
+  async findReferralLedgerEntryById(id) {
+    const res = await this.pool.query(
+      `SELECT payload FROM sb_referral_ledger WHERE id = $1 LIMIT 1`,
+      [id]
+    );
+    return res.rows[0]?.payload ?? null;
+  }
+  async listReferralLedger(query = {}) {
+    const { page, pageSize, offset } = normalizePageQuery(query);
+    const clauses = [];
+    const params = [];
+    if (query.referrerCustomerId) {
+      params.push(query.referrerCustomerId);
+      clauses.push(`referrer_customer_id = $${params.length}`);
+    }
+    if (query.orderNumber?.trim()) {
+      params.push(query.orderNumber.trim().toLowerCase());
+      clauses.push(`LOWER(order_number) = $${params.length}`);
+    }
+    if (query.status?.trim()) {
+      params.push(query.status.trim());
+      clauses.push(`status = $${params.length}`);
+    }
+    const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+    const countRes = await this.pool.query(
+      `SELECT COUNT(*)::text AS total FROM sb_referral_ledger ${whereSql}`,
+      params
+    );
+    const total = Number(countRes.rows[0]?.total ?? 0);
+    const listParams = [...params, pageSize, offset];
+    const itemsRes = await this.pool.query(
+      `SELECT payload FROM sb_referral_ledger ${whereSql}
+       ORDER BY created_at DESC
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      listParams
+    );
+    return buildPaginatedResult(
+      itemsRes.rows.map((r) => r.payload),
+      total,
+      page,
+      pageSize
+    );
+  }
+  async getCustomerReferralEarningsUsd(referrerCustomerId) {
+    const res = await this.pool.query(
+      `SELECT COALESCE(SUM(commission_usd), 0)::text AS total_usd
+       FROM sb_referral_ledger
+       WHERE referrer_customer_id = $1`,
+      [referrerCustomerId]
+    );
+    return Math.round(Number(res.rows[0]?.total_usd ?? 0) * 100) / 100;
   }
   async insertReferralLedgerEntry(entry) {
-    await this.withTx(async (client) => {
-      await upsertReferralLedgerEntry(client, entry);
-    });
-    const db = this.getSnapshot();
-    if (!db.referralLedger.some((e) => e.id === entry.id)) db.referralLedger.unshift(entry);
+    await insertReferralLedgerRow(this.pool, entry);
   }
-  async updateReferralLedgerEntry(entry) {
-    await this.withTx(async (client) => {
-      await upsertReferralLedgerEntry(client, entry);
-    });
-    const db = this.getSnapshot();
-    const idx = db.referralLedger.findIndex((e) => e.id === entry.id);
-    if (idx >= 0) db.referralLedger[idx] = entry;
+  async updateReferralLedgerEntry(entry, expectedVersion) {
+    await updateReferralLedgerRow(this.pool, entry, expectedVersion);
   }
+  async voidPendingReferralsForOrder(orderNumber) {
+    return voidPendingReferralsForOrderRows(this.pool, orderNumber);
+  }
+  // ---------------------------------------------------------------------------
+  // Server-side Sessions
+  // ---------------------------------------------------------------------------
   async createSession(record) {
     await this.pool.query(
       `INSERT INTO sb_sessions (token_hash, sub, role, email, expires_at, created_at)
@@ -1759,7 +2701,7 @@ var PostgresStoreAdapter = class {
     await this.pool.query(`DELETE FROM sb_sessions WHERE token_hash = $1`, [tokenHash]);
   }
   async checkHealth() {
-    if (!this.initialized || !this.cache) return false;
+    if (!this.initialized || !this.configCache) return false;
     try {
       await this.pool.query("SELECT 1");
       return true;
@@ -1785,153 +2727,33 @@ var PostgresStoreAdapter = class {
       client.release();
     }
   }
-  async upsertConfig(client, config) {
-    await client.query(
-      `INSERT INTO sb_store_documents (doc_key, payload, version, updated_at)
-       VALUES ($1, $2::jsonb, 1, NOW())
-       ON CONFLICT (doc_key) DO UPDATE
-       SET payload = EXCLUDED.payload,
-           version = sb_store_documents.version + 1,
-           updated_at = NOW()`,
-      [SNAPSHOT_DOC_KEY, JSON.stringify(config)]
-    );
-  }
   async loadConfigForUpdate(client) {
     const res = await client.query(
-      "SELECT payload FROM sb_store_documents WHERE doc_key = $1 FOR UPDATE",
+      "SELECT payload, version FROM sb_store_documents WHERE doc_key = $1 FOR UPDATE",
       [SNAPSHOT_DOC_KEY]
     );
-    const raw = res.rows[0]?.payload ?? this.createSeed();
-    return stripTableBacked(this.normalizeLoaded(raw));
+    if (res.rows[0]?.payload) {
+      return {
+        config: stripTableBacked(this.normalizeLoaded(res.rows[0].payload)),
+        version: Number(res.rows[0].version ?? 1)
+      };
+    }
+    const seeded = stripTableBacked(this.normalizeLoaded(this.createSeed()));
+    return { config: seeded, version: this.configVersion };
   }
-  async loadEntities(client) {
-    const orders = await client.query(
-      "SELECT payload FROM sb_orders ORDER BY created_at DESC, order_number DESC"
-    );
-    const customers = await client.query(
-      "SELECT payload FROM sb_customers ORDER BY created_at ASC"
-    );
-    const tokens = await client.query(
-      `SELECT id, customer_id, email, token_hash, expires_at, consumed_at, created_at
-       FROM sb_password_reset_tokens ORDER BY created_at ASC`
-    );
-    const events = await client.query(
-      `SELECT event_id, provider, event_type, order_number, processed_at
-       FROM sb_webhook_events ORDER BY processed_at ASC`
-    );
-    const savedBuilds = await client.query(
-      "SELECT payload FROM sb_saved_builds ORDER BY updated_at DESC"
-    );
-    const referralLedger = await client.query(
-      "SELECT payload FROM sb_referral_ledger ORDER BY created_at DESC"
-    );
-    return {
-      orders: orders.rows.map((r) => r.payload),
-      customers: customers.rows.map((r) => r.payload),
-      savedBuilds: savedBuilds.rows.map((r) => r.payload),
-      referralLedger: referralLedger.rows.map((r) => r.payload),
-      passwordResetTokens: tokens.rows.map((r) => ({
-        id: r.id,
-        customerId: r.customer_id,
-        email: r.email,
-        tokenHash: r.token_hash,
-        expiresAt: r.expires_at.toISOString(),
-        consumedAt: r.consumed_at ? r.consumed_at.toISOString() : void 0,
-        createdAt: r.created_at.toISOString()
-      })),
-      processedWebhookEvents: events.rows.map((r) => ({
-        eventId: r.event_id,
-        provider: r.provider,
-        eventType: r.event_type,
-        orderNumber: r.order_number ?? void 0,
-        processedAt: r.processed_at.toISOString()
-      }))
-    };
-  }
-  async persistChanges(client, beforeConfig, beforeEntities, after) {
-    const afterConfig = stripTableBacked(after);
-    if (JSON.stringify(beforeConfig) !== JSON.stringify(afterConfig)) {
-      await this.upsertConfig(client, afterConfig);
-    }
-    const afterEntities = extractEntities(after);
-    const orderDiff = diffByKey(beforeEntities.orders, afterEntities.orders, (o) => o.orderNumber);
-    for (const order of orderDiff.upserts) await upsertOrder(client, order);
-    if (orderDiff.deletes.length > 0) {
-      await client.query("DELETE FROM sb_orders WHERE order_number = ANY($1::text[])", [
-        orderDiff.deletes
-      ]);
-    }
-    const customerDiff = diffByKey(beforeEntities.customers, afterEntities.customers, (c) => c.id);
-    for (const record of customerDiff.upserts) await upsertCustomer(client, record);
-    if (customerDiff.deletes.length > 0) {
-      await client.query("DELETE FROM sb_customers WHERE id = ANY($1::text[])", [
-        customerDiff.deletes
-      ]);
-    }
-    const tokenDiff = diffByKey(
-      beforeEntities.passwordResetTokens,
-      afterEntities.passwordResetTokens,
-      (t) => t.id
-    );
-    for (const record of tokenDiff.upserts) await insertResetToken(client, record);
-    if (tokenDiff.deletes.length > 0) {
-      await client.query("DELETE FROM sb_password_reset_tokens WHERE id = ANY($1::text[])", [
-        tokenDiff.deletes
-      ]);
-    }
-    const eventDiff = diffByKey(
-      beforeEntities.processedWebhookEvents,
-      afterEntities.processedWebhookEvents,
-      (e) => e.eventId
-    );
-    for (const event of eventDiff.upserts) await insertWebhookEventIgnore(client, event);
-    if (eventDiff.deletes.length > 0) {
-      await client.query("DELETE FROM sb_webhook_events WHERE event_id = ANY($1::text[])", [
-        eventDiff.deletes
-      ]);
-    }
-    const savedBuildDiff = diffByKey(beforeEntities.savedBuilds, afterEntities.savedBuilds, (s) => s.id);
-    for (const record of savedBuildDiff.upserts) await upsertSavedBuild(client, record);
-    if (savedBuildDiff.deletes.length > 0) {
-      await client.query("DELETE FROM sb_saved_builds WHERE id = ANY($1::text[])", [
-        savedBuildDiff.deletes
-      ]);
-    }
-    const referralDiff = diffByKey(
-      beforeEntities.referralLedger,
-      afterEntities.referralLedger,
-      (e) => e.id
-    );
-    for (const entry of referralDiff.upserts) await upsertReferralLedgerEntry(client, entry);
-    if (referralDiff.deletes.length > 0) {
-      await client.query("DELETE FROM sb_referral_ledger WHERE id = ANY($1::text[])", [
-        referralDiff.deletes
-      ]);
-    }
-  }
-  async backfillEntities(client, entities) {
-    for (const record of entities.customers) await upsertCustomer(client, record);
-    for (const record of entities.passwordResetTokens) await insertResetToken(client, record);
-    for (const order of entities.orders) await upsertOrder(client, order);
-    for (const event of entities.processedWebhookEvents) await insertWebhookEventIgnore(client, event);
-    for (const record of entities.savedBuilds) await upsertSavedBuild(client, record);
-    for (const entry of entities.referralLedger) await upsertReferralLedgerEntry(client, entry);
-    const maxSeq = entities.orders.reduce((max, o) => {
-      const match = o.orderNumber.match(/^SB-\d{4}-(\d+)$/);
-      return match ? Math.max(max, Number(match[1])) : max;
-    }, 1042);
-    await client.query(`SELECT setval('sb_order_seq', $1::bigint, true)`, [
-      Math.max(2e3, maxSeq)
-    ]);
-  }
-  applyOrderToCache(order, replaceOnly) {
-    const db = this.getSnapshot();
-    const idx = db.orders.findIndex((o) => o.orderNumber === order.orderNumber);
-    if (idx >= 0) {
-      db.orders[idx] = order;
-    } else if (!replaceOnly) {
-      db.orders.unshift(order);
-    }
+  async seedInitialEntities(client, db) {
+    const customers = Array.isArray(db.customers) ? db.customers : [];
+    const tokens = Array.isArray(db.passwordResetTokens) ? db.passwordResetTokens : [];
+    const orders = Array.isArray(db.orders) ? db.orders : [];
+    const events = Array.isArray(db.processedWebhookEvents) ? db.processedWebhookEvents : [];
+    const savedBuilds = Array.isArray(db.savedBuilds) ? db.savedBuilds : [];
+    const referrals = Array.isArray(db.referralLedger) ? db.referralLedger : [];
+    for (const record of customers) await insertCustomerRow(client, record);
+    for (const record of tokens) await insertResetTokenRow(client, record);
+    for (const order of orders) await insertOrderRow(client, order);
+    for (const event of events) await insertWebhookEventRow(client, event);
+    for (const build of savedBuilds) await insertSavedBuildRow(client, build);
+    for (const entry of referrals) await insertReferralLedgerRow(client, entry);
   }
 };
 
@@ -4134,8 +4956,10 @@ function createRepositoryFromEnv() {
   });
   const normalizeLoaded = (raw) => normalizeLoadedDatabase(raw, { isProduction: env.isProduction });
   if (env.storageAdapter === "postgres") {
+    const runMigrationsOnInit = (process.env.RUN_MIGRATIONS_ON_INIT || "").trim().toLowerCase() !== "false";
     return new PostgresStoreAdapter({
       connectionString: env.databaseUrl,
+      runMigrationsOnInit,
       createSeed,
       normalizeLoaded
     });
@@ -4164,49 +4988,84 @@ function getDb() {
   return getRepository().getSnapshot();
 }
 function saveDb(db) {
-  void getRepository().saveSnapshot(db);
+  getRepository().saveSnapshot(db).catch((err) => {
+    console.error("[SpaceBuilds:store] Failed to persist store config:", err);
+  });
 }
 async function mutateDb(fn) {
   return getRepository().mutate(fn);
 }
-function nextOrderNumber() {
-  return getRepository().nextOrderNumber();
+function withTransaction(fn) {
+  return getRepository().withTransaction(fn);
 }
-function insertOrder(order) {
-  return getRepository().insertOrder(order);
+function findOrderByNumber(orderNumber) {
+  return getRepository().findOrderByNumber(orderNumber);
 }
-function updateOrder(order) {
-  return getRepository().updateOrder(order);
+function listOrders(query) {
+  return getRepository().listOrders(query);
+}
+function listOrdersSince(sinceIso) {
+  return getRepository().listOrdersSince(sinceIso);
+}
+function getCustomerOrderInsights(customerId, customerEmail) {
+  return getRepository().getCustomerOrderInsights(customerId, customerEmail);
+}
+function updateOrder(order, expectedVersion) {
+  return getRepository().updateOrder(order, expectedVersion);
+}
+function findCustomerById(id) {
+  return getRepository().findCustomerById(id);
+}
+function findCustomerByEmail(email) {
+  return getRepository().findCustomerByEmail(email);
+}
+function findCustomerByReferralCode(code) {
+  return getRepository().findCustomerByReferralCode(code);
+}
+function listCustomers(query) {
+  return getRepository().listCustomers(query);
 }
 function insertCustomer(record) {
   return getRepository().insertCustomer(record);
 }
-function updateCustomer(record) {
-  return getRepository().updateCustomer(record);
-}
 function issuePasswordResetToken(record) {
   return getRepository().issuePasswordResetToken(record);
 }
-function consumePasswordResetToken(id, consumedAt) {
-  return getRepository().consumePasswordResetToken(id, consumedAt);
+function listActivePasswordResetTokens(customerId, email) {
+  return getRepository().listActivePasswordResetTokens(customerId, email);
 }
-function recordWebhookEvent(event) {
-  return getRepository().recordWebhookEvent(event);
+function findSavedBuildById(id) {
+  return getRepository().findSavedBuildById(id);
+}
+function findSavedBuildByShareToken(token) {
+  return getRepository().findSavedBuildByShareToken(token);
+}
+function findPublicSavedBuildByIdOrToken(idOrToken) {
+  return getRepository().findPublicSavedBuildByIdOrToken(idOrToken);
+}
+function listSavedBuilds(query) {
+  return getRepository().listSavedBuilds(query);
 }
 function insertSavedBuild(record) {
   return getRepository().insertSavedBuild(record);
 }
-function updateSavedBuild(record) {
-  return getRepository().updateSavedBuild(record);
+function updateSavedBuild(record, expectedVersion) {
+  return getRepository().updateSavedBuild(record, expectedVersion);
 }
 function deleteSavedBuild(id) {
   return getRepository().deleteSavedBuild(id);
 }
-function insertReferralLedgerEntry(entry) {
-  return getRepository().insertReferralLedgerEntry(entry);
+function findReferralLedgerEntryById(id) {
+  return getRepository().findReferralLedgerEntryById(id);
 }
-function updateReferralLedgerEntry(entry) {
-  return getRepository().updateReferralLedgerEntry(entry);
+function listReferralLedger(query) {
+  return getRepository().listReferralLedger(query);
+}
+function getCustomerReferralEarningsUsd(referrerCustomerId) {
+  return getRepository().getCustomerReferralEarningsUsd(referrerCustomerId);
+}
+function updateReferralLedgerEntry(entry, expectedVersion) {
+  return getRepository().updateReferralLedgerEntry(entry, expectedVersion);
 }
 function createSession(record) {
   return getRepository().createSession(record);
@@ -4683,7 +5542,8 @@ function buildCommunityBuildSummaries(db, options = {}) {
   const productBySku = new Map(db.products.filter((p) => p.isActive).map((p) => [p.sku, p]));
   const currency = getCurrencyConfig(db, options.currency);
   const filterSlug = (options.buildSlug || "").trim().toLowerCase();
-  const publicBuilds = db.savedBuilds.filter((sb) => {
+  const sourceBuilds = Array.isArray(options.savedBuilds) ? options.savedBuilds : Array.isArray(db.savedBuilds) ? db.savedBuilds : [];
+  const publicBuilds = sourceBuilds.filter((sb) => {
     if (!sb.isPublic) return false;
     if (!buildBySlug.has(sb.buildSlug)) return false;
     if (filterSlug && sb.buildSlug.toLowerCase() !== filterSlug) return false;
@@ -5743,7 +6603,7 @@ function timingSafeStringMatch(a, b) {
   const bufA = Buffer.from(a, "utf8");
   const bufB = Buffer.from(b, "utf8");
   if (bufA.length !== bufB.length) return false;
-  return crypto3.timingSafeEqual(bufA, bufB);
+  return crypto4.timingSafeEqual(bufA, bufB);
 }
 function resolveRequestBaseUrl(req, configuredAppUrl) {
   if (configuredAppUrl) return configuredAppUrl;
@@ -5867,7 +6727,7 @@ function createApiApp(options = {}) {
       }
     });
   });
-  app.get("/api/storefront/home", (_req, res) => {
+  app.get("/api/storefront/home", async (_req, res) => {
     const db = getDb();
     const activeBuilds = db.builds.filter((b) => b.isActive).sort((a, b) => a.displayOrder - b.displayOrder);
     const primaryHeroBuilds = activeBuilds.filter((b) => b.placementTier === "primary_hero");
@@ -5886,7 +6746,9 @@ function createApiApp(options = {}) {
         heroProductsBySku[prod.sku] = prod;
       }
     }
-    const monthlyOrdersByBuild = computeMonthlyBuildCounts(db.builds, db.orders);
+    const sinceIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1e3).toISOString();
+    const recentOrders = await listOrdersSince(sinceIso);
+    const monthlyOrdersByBuild = computeMonthlyBuildCounts(db.builds, recentOrders);
     res.json({
       primaryHeroBuilds,
       secondaryBuilds,
@@ -6010,7 +6872,7 @@ function createApiApp(options = {}) {
     }
     res.json({ product, relatedProducts });
   });
-  app.get("/api/builds/:slug", (req, res) => {
+  app.get("/api/builds/:slug", async (req, res) => {
     const db = getDb();
     const build = db.builds.find((b) => b.slug === req.params.slug && b.isActive);
     if (!build) {
@@ -6028,7 +6890,9 @@ function createApiApp(options = {}) {
     const extraCandidates = db.products.filter(
       (p) => p.isActive && (allowedGroupSet.has(p.swapGroup) || p.builds.includes(build.name))
     );
-    const monthlyOrdersByBuild = computeMonthlyBuildCounts(db.builds, db.orders);
+    const sinceIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1e3).toISOString();
+    const recentOrders = await listOrdersSince(sinceIso);
+    const monthlyOrdersByBuild = computeMonthlyBuildCounts(db.builds, recentOrders);
     res.json({
       build,
       slotDefaults,
@@ -6058,18 +6922,17 @@ function createApiApp(options = {}) {
     res.json(quote);
   });
   app.post("/api/builds/save", async (req, res) => {
-    const db = getDb();
     const payload = await resolveSession(req);
-    const customer = payload?.role === "customer" ? db.customers.find((c) => c.id === payload.sub) : void 0;
+    const customer = payload?.role === "customer" ? await findCustomerById(payload.sub) : null;
     const body = req.body;
     if (!body.buildSlug || !body.customName?.trim()) {
       res.status(400).json({ error: "buildSlug and customName are required." });
       return;
     }
-    const shareToken = crypto3.randomBytes(6).toString("hex");
+    const shareToken = crypto4.randomBytes(6).toString("hex");
     const isPublic = Boolean(body.isPublic);
     const saved = {
-      id: `saved-${crypto3.randomBytes(4).toString("hex")}`,
+      id: `saved-${crypto4.randomBytes(4).toString("hex")}`,
       customerId: payload?.role === "customer" ? payload.sub : void 0,
       buildSlug: body.buildSlug,
       customName: body.customName.trim().slice(0, 80),
@@ -6085,28 +6948,33 @@ function createApiApp(options = {}) {
     await insertSavedBuild(saved);
     res.status(201).json({ savedBuild: saved });
   });
-  app.get("/api/builds/shared/:token", (req, res) => {
-    const db = getDb();
-    const found = db.savedBuilds.find((s) => s.shareToken === req.params.token);
+  app.get("/api/builds/shared/:token", async (req, res) => {
+    const found = await findSavedBuildByShareToken(String(req.params.token || ""));
     if (!found) {
       res.status(404).json({ error: "Saved build not found." });
       return;
     }
     res.json({ savedBuild: found });
   });
-  app.get("/api/community/builds", (req, res) => {
+  app.get("/api/community/builds", async (req, res) => {
     const db = getDb();
     const buildSlug = String(req.query.build || "").trim() || void 0;
     const currency = String(req.query.currency || "USD").trim().toUpperCase() || "USD";
-    const communityBuilds = buildCommunityBuildSummaries(db, { buildSlug, currency });
-    const monthlyOrdersByBuild = computeMonthlyBuildCounts(db.builds, db.orders);
+    const sinceIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1e3).toISOString();
+    const [publicPage, recentOrders] = await Promise.all([
+      listSavedBuilds({ isPublic: true, buildSlug, page: 1, pageSize: 100 }),
+      listOrdersSince(sinceIso)
+    ]);
+    const communityBuilds = buildCommunityBuildSummaries(db, {
+      buildSlug,
+      currency,
+      savedBuilds: publicPage.items
+    });
+    const monthlyOrdersByBuild = computeMonthlyBuildCounts(db.builds, recentOrders);
     res.json({ communityBuilds, monthlyOrdersByBuild });
   });
   app.post("/api/community/builds/:id/clone", async (req, res) => {
-    const db = getDb();
-    const found = db.savedBuilds.find(
-      (s) => s.isPublic && (s.id === req.params.id || s.shareToken === req.params.id)
-    );
+    const found = await findPublicSavedBuildByIdOrToken(String(req.params.id || ""));
     if (!found) {
       res.status(404).json({ error: "Public community build not found." });
       return;
@@ -6148,76 +7016,76 @@ function createApiApp(options = {}) {
           }))
         )
       ];
-      const orderNumber = await nextOrderNumber();
-      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
       const cleanReferralCode = (body.referralCodeUsed || "").trim().toUpperCase();
-      let attributedReferrerId;
-      if (cleanReferralCode && db.referralRules.isEnabled) {
-        const referrer = db.customers.find(
-          (c) => c.referralCode.toUpperCase() === cleanReferralCode
-        );
-        if (referrer && referrer.email.toLowerCase() !== body.customerEmail.trim().toLowerCase() && referrer.id !== auth?.sub) {
-          attributedReferrerId = referrer.id;
-        }
-      }
       const isDemoMode = paymentAdapter.mode === "demo_manual";
-      const order2 = {
-        orderNumber,
-        customerId: auth?.role === "customer" ? auth.sub : void 0,
-        customerEmail: body.customerEmail.trim(),
-        customerName: body.customerName.trim(),
-        shippingAddress: body.shippingAddress.trim(),
-        currencyCode: quote2.currency.code,
-        subtotalDisplay: quote2.subtotalDisplay,
-        storefrontSaleSavingsDisplay: quote2.storefrontSaleSavingsDisplay,
-        buildTierDiscountDisplay: quote2.buildTierDiscountDisplay,
-        promoDiscountDisplay: quote2.promoDiscountDisplay,
-        grandTotalDisplay: quote2.grandTotalDisplay,
-        status: "Pending Payment",
-        paymentStatus: isDemoMode ? "manual_demo" : "pending_payment",
-        paymentProvider: paymentAdapter.providerId,
-        referralCodeUsed: attributedReferrerId ? cleanReferralCode : void 0,
-        buildSlugs: Array.from(new Set(quote2.buildResults.map((b) => b.buildSlug))),
-        itemsSummary,
-        trackingEvents: [
-          {
-            statusLabel: isDemoMode ? "Order Recorded (Manual / Demo)" : "Awaiting Payment",
-            location: `${db.storeProfile.city} Hub`,
-            note: isDemoMode ? "Order recorded in Manual / Demo mode. No online payment was processed." : "Checkout session initiated \u2014 awaiting verified payment webhook confirmation.",
-            timestamp: nowIso
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const order2 = await withTransaction(async (tx) => {
+        const orderNumber = await tx.nextOrderNumber();
+        let attributedReferrerId;
+        if (cleanReferralCode && db.referralRules.isEnabled) {
+          const referrer = await tx.findCustomerByReferralCode(cleanReferralCode);
+          if (referrer && referrer.email.toLowerCase() !== body.customerEmail.trim().toLowerCase() && referrer.id !== auth?.sub) {
+            attributedReferrerId = referrer.id;
           }
-        ],
-        createdAt: nowIso
-      };
-      await insertOrder(order2);
-      if (attributedReferrerId) {
-        const referrerId = attributedReferrerId;
-        const rate = quote2.currency.exchangeRateFromUsd || 1;
-        const orderUsd = Math.round(quote2.grandTotalDisplay / rate * 100) / 100;
-        const eligible = db.referralRules.eligibleScope !== "custom_builds_only" || quote2.buildResults.length > 0;
-        if (eligible) {
-          let commissionUsd = 0;
-          if (db.referralRules.commissionModel === "flat") {
-            commissionUsd = db.referralRules.flatBonusUsd;
-          } else if (db.referralRules.commissionModel === "tiered_order_value") {
-            const multiplier = orderUsd >= 2e3 ? 1.5 : 1;
-            commissionUsd = Math.round(
-              orderUsd * (db.referralRules.baseRatePercent * multiplier / 100) * 100
-            ) / 100;
-          } else {
-            commissionUsd = Math.round(orderUsd * (db.referralRules.baseRatePercent / 100) * 100) / 100;
-          }
-          await insertReferralLedgerEntry({
-            id: `ref-${crypto3.randomBytes(4).toString("hex")}`,
-            referrerCustomerId: referrerId,
-            orderNumber,
-            orderTotalUsd: orderUsd,
-            commissionUsd,
-            status: "pending_hold",
-            createdAt: nowIso
-          });
         }
-      }
+        const nextOrder = {
+          orderNumber,
+          customerId: auth?.role === "customer" ? auth.sub : void 0,
+          customerEmail: body.customerEmail.trim(),
+          customerName: body.customerName.trim(),
+          shippingAddress: body.shippingAddress.trim(),
+          currencyCode: quote2.currency.code,
+          subtotalDisplay: quote2.subtotalDisplay,
+          storefrontSaleSavingsDisplay: quote2.storefrontSaleSavingsDisplay,
+          buildTierDiscountDisplay: quote2.buildTierDiscountDisplay,
+          promoDiscountDisplay: quote2.promoDiscountDisplay,
+          grandTotalDisplay: quote2.grandTotalDisplay,
+          status: "Pending Payment",
+          paymentStatus: isDemoMode ? "manual_demo" : "pending_payment",
+          paymentProvider: paymentAdapter.providerId,
+          referralCodeUsed: attributedReferrerId ? cleanReferralCode : void 0,
+          buildSlugs: Array.from(new Set(quote2.buildResults.map((b) => b.buildSlug))),
+          itemsSummary,
+          trackingEvents: [
+            {
+              statusLabel: isDemoMode ? "Order Recorded (Manual / Demo)" : "Awaiting Payment",
+              location: `${db.storeProfile.city} Hub`,
+              note: isDemoMode ? "Order recorded in Manual / Demo mode. No online payment was processed." : "Checkout session initiated \u2014 awaiting verified payment webhook confirmation.",
+              timestamp: nowIso
+            }
+          ],
+          createdAt: nowIso
+        };
+        await tx.insertOrder(nextOrder);
+        if (attributedReferrerId) {
+          const rate = quote2.currency.exchangeRateFromUsd || 1;
+          const orderUsd = Math.round(quote2.grandTotalDisplay / rate * 100) / 100;
+          const eligible = db.referralRules.eligibleScope !== "custom_builds_only" || quote2.buildResults.length > 0;
+          if (eligible) {
+            let commissionUsd = 0;
+            if (db.referralRules.commissionModel === "flat") {
+              commissionUsd = db.referralRules.flatBonusUsd;
+            } else if (db.referralRules.commissionModel === "tiered_order_value") {
+              const multiplier = orderUsd >= 2e3 ? 1.5 : 1;
+              commissionUsd = Math.round(
+                orderUsd * (db.referralRules.baseRatePercent * multiplier / 100) * 100
+              ) / 100;
+            } else {
+              commissionUsd = Math.round(orderUsd * (db.referralRules.baseRatePercent / 100) * 100) / 100;
+            }
+            await tx.insertReferralLedgerEntry({
+              id: `ref-${crypto4.randomBytes(4).toString("hex")}`,
+              referrerCustomerId: attributedReferrerId,
+              orderNumber,
+              orderTotalUsd: orderUsd,
+              commissionUsd,
+              status: "pending_hold",
+              createdAt: nowIso
+            });
+          }
+        }
+        return nextOrder;
+      });
       createdOrder = order2;
       computedQuote = quote2;
     } catch (err) {
@@ -6238,7 +7106,7 @@ function createApiApp(options = {}) {
         successUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}&payment=submitted`,
         cancelUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}&payment=cancelled`
       });
-      const createdTarget = getDb().orders.find((o) => o.orderNumber === order.orderNumber);
+      const createdTarget = await findOrderByNumber(order.orderNumber);
       if (createdTarget) {
         createdTarget.paymentSessionId = payment.sessionId;
         createdTarget.paymentStatus = payment.paymentStatus;
@@ -6247,7 +7115,7 @@ function createApiApp(options = {}) {
       }
       res.status(201).json({ order: createdOrder, quote, payment });
     } catch (err) {
-      const failedTarget = getDb().orders.find((o) => o.orderNumber === order.orderNumber);
+      const failedTarget = await findOrderByNumber(order.orderNumber);
       if (failedTarget) {
         failedTarget.paymentStatus = "failed";
         failedTarget.trackingEvents.push({
@@ -6271,11 +7139,7 @@ function createApiApp(options = {}) {
     }
     const auth = await resolveSession(req);
     const email = String(req.body?.email || "").trim().toLowerCase();
-    const db = getDb();
-    const targetOrderNumber = String(req.params.orderNumber || "").trim().toLowerCase();
-    const order = db.orders.find(
-      (o) => o.orderNumber.toLowerCase() === targetOrderNumber
-    );
+    const order = await findOrderByNumber(String(req.params.orderNumber || ""));
     if (!order) {
       res.status(404).json({ error: "Order not found." });
       return;
@@ -6297,7 +7161,7 @@ function createApiApp(options = {}) {
       successUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}&payment=submitted`,
       cancelUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}&payment=cancelled`
     });
-    const retryTarget = getDb().orders.find((o) => o.orderNumber === order.orderNumber);
+    const retryTarget = await findOrderByNumber(order.orderNumber);
     if (retryTarget) {
       retryTarget.status = "Pending Payment";
       retryTarget.paymentStatus = "pending_payment";
@@ -6315,35 +7179,29 @@ function createApiApp(options = {}) {
   app.post("/api/orders/:orderNumber/cancel", async (req, res) => {
     const auth = await resolveSession(req);
     const email = String(req.body?.email || "").trim().toLowerCase();
-    let updatedOrder = null;
     try {
       const db = getDb();
-      const targetOrderNumber = String(req.params.orderNumber || "").trim().toLowerCase();
-      const order = db.orders.find(
-        (o) => o.orderNumber.toLowerCase() === targetOrderNumber
-      );
-      if (!order) throw new Error("NOT_FOUND");
-      const ownsOrder = auth?.role === "customer" && (order.customerId === auth.sub || order.customerEmail.toLowerCase() === auth.email.toLowerCase()) || email && order.customerEmail.toLowerCase() === email;
-      if (!ownsOrder) throw new Error("FORBIDDEN");
-      if (order.paymentStatus === "paid" || order.status === "Shipped" || order.status === "Delivered") {
-        throw new Error("CANNOT_CANCEL");
-      }
-      order.status = "Cancelled";
-      order.paymentStatus = "cancelled";
-      order.trackingEvents.push({
-        statusLabel: "Order Cancelled",
-        location: `${db.storeProfile.city} Hub`,
-        note: "Order cancelled prior to payment settlement.",
-        timestamp: (/* @__PURE__ */ new Date()).toISOString()
-      });
-      updatedOrder = order;
-      await updateOrder(order);
-      for (const entry of db.referralLedger) {
-        if (entry.orderNumber === order.orderNumber && entry.status === "pending_hold") {
-          entry.status = "voided";
-          await updateReferralLedgerEntry(entry);
+      const targetOrderNumber = String(req.params.orderNumber || "").trim();
+      const updatedOrder = await withTransaction(async (tx) => {
+        const order = await tx.findOrderByNumber(targetOrderNumber);
+        if (!order) throw new Error("NOT_FOUND");
+        const ownsOrder = auth?.role === "customer" && (order.customerId === auth.sub || order.customerEmail.toLowerCase() === auth.email.toLowerCase()) || email && order.customerEmail.toLowerCase() === email;
+        if (!ownsOrder) throw new Error("FORBIDDEN");
+        if (order.paymentStatus === "paid" || order.status === "Shipped" || order.status === "Delivered") {
+          throw new Error("CANNOT_CANCEL");
         }
-      }
+        order.status = "Cancelled";
+        order.paymentStatus = "cancelled";
+        order.trackingEvents.push({
+          statusLabel: "Order Cancelled",
+          location: `${db.storeProfile.city} Hub`,
+          note: "Order cancelled prior to payment settlement.",
+          timestamp: (/* @__PURE__ */ new Date()).toISOString()
+        });
+        await tx.updateOrder(order);
+        await tx.voidPendingReferralsForOrder(order.orderNumber);
+        return order;
+      });
       res.json({ order: updatedOrder });
     } catch (err) {
       const code = err.message;
@@ -6379,58 +7237,50 @@ function createApiApp(options = {}) {
       res.status(400).json({ error: err.message || "Invalid webhook signature." });
       return;
     }
-    const isNew = await recordWebhookEvent({
-      eventId: event.eventId,
-      provider: event.provider,
-      eventType: event.type,
-      orderNumber: event.orderNumber,
-      processedAt: (/* @__PURE__ */ new Date()).toISOString()
-    });
-    if (!isNew) {
-      res.json({ received: true, duplicate: true, orderNumber: event.orderNumber });
-      return;
-    }
     const db = getDb();
-    const order = db.orders.find(
-      (o) => event.orderNumber && o.orderNumber.toLowerCase() === event.orderNumber.toLowerCase() || event.sessionId && o.paymentSessionId === event.sessionId
-    );
-    if (order) {
-      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-      if (event.type === "payment_succeeded") {
-        order.paymentStatus = "paid";
-        order.status = "Confirmed";
-        order.paymentReference = event.paymentReference;
-        order.trackingEvents.push({
-          statusLabel: "Payment Confirmed",
-          location: `${db.storeProfile.city} Hub`,
-          note: "Payment verified via payment provider webhook. Order queued for fulfillment.",
-          timestamp: nowIso
-        });
-      } else if (event.type === "payment_failed" || event.type === "payment_expired") {
-        order.paymentStatus = event.type === "payment_expired" ? "cancelled" : "failed";
-        order.trackingEvents.push({
-          statusLabel: event.type === "payment_expired" ? "Checkout Session Expired" : "Payment Failed",
-          location: `${db.storeProfile.city} Hub`,
-          note: event.reason || "Payment did not complete.",
-          timestamp: nowIso
-        });
-        for (const ref of db.referralLedger) {
-          if (ref.orderNumber === order.orderNumber && ref.status === "pending_hold") {
-            ref.status = "voided";
-            await updateReferralLedgerEntry(ref);
-          }
-        }
+    const outcome = await withTransaction(async (tx) => {
+      const isNew = await tx.recordWebhookEvent({
+        eventId: event.eventId,
+        provider: event.provider,
+        eventType: event.type,
+        orderNumber: event.orderNumber,
+        processedAt: (/* @__PURE__ */ new Date()).toISOString()
+      });
+      if (!isNew) {
+        return { duplicate: true, orderNumber: event.orderNumber };
       }
-      await updateOrder(order);
-    }
-    res.json({ received: true, duplicate: false, orderNumber: order?.orderNumber });
+      const order = (event.orderNumber ? await tx.findOrderByNumber(event.orderNumber) : null) || (event.sessionId ? await tx.findOrderByPaymentSession(event.sessionId) : null);
+      if (order) {
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+        if (event.type === "payment_succeeded") {
+          order.paymentStatus = "paid";
+          order.status = "Confirmed";
+          order.paymentReference = event.paymentReference;
+          order.trackingEvents.push({
+            statusLabel: "Payment Confirmed",
+            location: `${db.storeProfile.city} Hub`,
+            note: "Payment verified via payment provider webhook. Order queued for fulfillment.",
+            timestamp: nowIso
+          });
+        } else if (event.type === "payment_failed" || event.type === "payment_expired") {
+          order.paymentStatus = event.type === "payment_expired" ? "cancelled" : "failed";
+          order.trackingEvents.push({
+            statusLabel: event.type === "payment_expired" ? "Checkout Session Expired" : "Payment Failed",
+            location: `${db.storeProfile.city} Hub`,
+            note: event.reason || "Payment did not complete.",
+            timestamp: nowIso
+          });
+          await tx.voidPendingReferralsForOrder(order.orderNumber);
+        }
+        await tx.updateOrder(order);
+      }
+      return { duplicate: false, orderNumber: order?.orderNumber };
+    });
+    res.json({ received: true, duplicate: outcome.duplicate, orderNumber: outcome.orderNumber });
   });
-  app.get("/api/orders/track/:orderNumber", (req, res) => {
-    const db = getDb();
+  app.get("/api/orders/track/:orderNumber", async (req, res) => {
     const email = String(req.query.email || "").trim().toLowerCase();
-    const order = db.orders.find(
-      (o) => o.orderNumber.toLowerCase() === req.params.orderNumber.toLowerCase()
-    );
+    const order = await findOrderByNumber(String(req.params.orderNumber || ""));
     if (!order) {
       res.status(404).json({ error: "Order not found." });
       return;
@@ -6458,19 +7308,17 @@ function createApiApp(options = {}) {
     }
     const cleanEmail = email.trim().toLowerCase();
     try {
-      const db = getDb();
-      if (db.customers.some((c) => c.email.toLowerCase() === cleanEmail)) {
+      const existing = await findCustomerByEmail(cleanEmail);
+      if (existing) {
         throw new Error("EMAIL_EXISTS");
       }
-      const referrer = referralCode ? db.customers.find(
-        (c) => c.referralCode.toUpperCase() === referralCode.trim().toUpperCase()
-      ) : void 0;
+      const referrer = referralCode ? await findCustomerByReferralCode(referralCode.trim()) : null;
       const newCustomer = {
-        id: `cust-${crypto3.randomBytes(5).toString("hex")}`,
+        id: `cust-${crypto4.randomBytes(5).toString("hex")}`,
         email: cleanEmail,
         passwordHash: hashPassword(password),
         fullName: fullName.trim(),
-        referralCode: `${fullName.trim().split(" ")[0].toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) || "SPACE"}-${crypto3.randomBytes(2).toString("hex").toUpperCase()}`,
+        referralCode: `${fullName.trim().split(" ")[0].toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) || "SPACE"}-${crypto4.randomBytes(2).toString("hex").toUpperCase()}`,
         referredByCustomerId: referrer?.id,
         createdAt: (/* @__PURE__ */ new Date()).toISOString()
       };
@@ -6496,14 +7344,13 @@ function createApiApp(options = {}) {
     }
   });
   app.post("/api/auth/login", authLimiter, async (req, res) => {
-    const db = getDb();
     const { email, password } = req.body;
     if (!email || !password) {
       res.status(400).json({ error: "Email and password are required." });
       return;
     }
     const cleanEmail = email.trim().toLowerCase();
-    const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
+    const customer = await findCustomerByEmail(cleanEmail);
     if (!customer || !verifyPassword(password, customer.passwordHash)) {
       res.status(401).json({ error: "Invalid email or password." });
       return;
@@ -6533,13 +7380,13 @@ function createApiApp(options = {}) {
     let storeName = "Space Builds";
     const db = getDb();
     storeName = db.storeProfile.storeName || "Space Builds";
-    const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
+    const customer = await findCustomerByEmail(cleanEmail);
     if (customer) {
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
       const rawToken = generatePasswordResetToken();
       const expiresAt = new Date(Date.now() + 15 * 60 * 1e3).toISOString();
       await issuePasswordResetToken({
-        id: `rst-${crypto3.randomBytes(4).toString("hex")}`,
+        id: `rst-${crypto4.randomBytes(4).toString("hex")}`,
         customerId: customer.id,
         email: cleanEmail,
         tokenHash: hashPasswordResetToken(rawToken),
@@ -6577,15 +7424,11 @@ If you did not request this reset, you can safely ignore this message.`
     }
     const cleanEmail = email.trim().toLowerCase();
     try {
-      const db = getDb();
-      const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
+      const customer = await findCustomerByEmail(cleanEmail);
       if (!customer) {
         throw new Error("INVALID_TOKEN");
       }
-      const nowMs = Date.now();
-      const records = (db.passwordResetTokens || []).filter(
-        (r) => r.customerId === customer.id && r.email === cleanEmail && !r.consumedAt && new Date(r.expiresAt).getTime() > nowMs
-      );
+      const records = await listActivePasswordResetTokens(customer.id, cleanEmail);
       const matchedRecord = records.find(
         (r) => verifyPasswordResetHash(resetToken.trim(), r.tokenHash)
       );
@@ -6593,13 +7436,15 @@ If you did not request this reset, you can safely ignore this message.`
         throw new Error("INVALID_TOKEN");
       }
       const consumedAt = (/* @__PURE__ */ new Date()).toISOString();
-      const consumed = await consumePasswordResetToken(matchedRecord.id, consumedAt);
-      if (!consumed) {
-        throw new Error("INVALID_TOKEN");
-      }
-      customer.passwordHash = hashPassword(newPassword);
-      await updateCustomer(customer);
-      const updatedCustomer = customer;
+      const updatedCustomer = await withTransaction(async (tx) => {
+        const consumed = await tx.consumePasswordResetToken(matchedRecord.id, consumedAt);
+        if (!consumed) {
+          throw new Error("INVALID_TOKEN");
+        }
+        const nextCustomer = { ...customer, passwordHash: hashPassword(newPassword) };
+        await tx.updateCustomer(nextCustomer);
+        return nextCustomer;
+      });
       const token = await issueSession(
         res,
         { sub: updatedCustomer.id, role: "customer", email: updatedCustomer.email },
@@ -6629,7 +7474,7 @@ If you did not request this reset, you can safely ignore this message.`
       res.json({ authenticated: false });
       return;
     }
-    const customer = getDb().customers.find((c) => c.id === payload.sub);
+    const customer = await findCustomerById(payload.sub);
     if (!customer) {
       res.json({ authenticated: false });
       return;
@@ -6655,27 +7500,25 @@ If you did not request this reset, you can safely ignore this message.`
     clearSessionCookie(res, env.isProduction);
     res.json({ ok: true });
   });
-  app.get("/api/account/me", requireCustomer, (req, res) => {
+  app.get("/api/account/me", requireCustomer, async (req, res) => {
     const db = getDb();
-    const customer = db.customers.find((c) => c.id === req.auth.sub);
+    const customer = await findCustomerById(req.auth.sub);
     if (!customer) {
       res.status(404).json({ error: "Customer not found." });
       return;
     }
-    const orders = db.orders.filter(
-      (o) => o.customerId === customer.id || o.customerEmail.toLowerCase() === customer.email.toLowerCase()
-    );
-    const savedBuilds = db.savedBuilds.filter((b) => b.customerId === customer.id);
-    const referrals = db.referralLedger.filter((r) => r.referrerCustomerId === customer.id);
+    const [ordersPage, savedBuildsPage, referralsPage, orderInsights, referralEarningsUsd] = await Promise.all([
+      listOrders({ customerId: customer.id, customerEmail: customer.email, page: 1, pageSize: 100 }),
+      listSavedBuilds({ customerId: customer.id, page: 1, pageSize: 100 }),
+      listReferralLedger({ referrerCustomerId: customer.id, page: 1, pageSize: 100 }),
+      getCustomerOrderInsights(customer.id, customer.email),
+      getCustomerReferralEarningsUsd(customer.id)
+    ]);
     const insights = {
-      totalOrders: orders.length,
-      totalSavedBuilds: savedBuilds.length,
-      totalBundleSavings: Math.round(
-        orders.reduce((sum, o) => sum + o.buildTierDiscountDisplay + o.storefrontSaleSavingsDisplay, 0) * 100
-      ) / 100,
-      totalReferralEarningsUsd: Math.round(
-        referrals.reduce((sum, r) => sum + r.commissionUsd, 0) * 100
-      ) / 100
+      totalOrders: orderInsights.totalOrders,
+      totalSavedBuilds: savedBuildsPage.total,
+      totalBundleSavings: orderInsights.totalBundleSavings,
+      totalReferralEarningsUsd: referralEarningsUsd
     };
     res.json({
       customer: {
@@ -6685,24 +7528,22 @@ If you did not request this reset, you can safely ignore this message.`
         referralCode: customer.referralCode,
         createdAt: customer.createdAt
       },
-      orders,
-      savedBuilds,
+      orders: ordersPage.items,
+      savedBuilds: savedBuildsPage.items,
       promotions: db.promotions,
-      referrals,
+      referrals: referralsPage.items,
       referralRules: db.referralRules,
       insights
     });
   });
   app.patch("/api/account/builds/:id", requireCustomer, async (req, res) => {
     const db = getDb();
-    const saved = db.savedBuilds.find(
-      (b) => b.id === req.params.id && b.customerId === req.auth.sub
-    );
-    if (!saved) {
+    const saved = await findSavedBuildById(String(req.params.id || ""));
+    if (!saved || saved.customerId !== req.auth.sub) {
       res.status(404).json({ error: "Saved build not found." });
       return;
     }
-    const customer = db.customers.find((c) => c.id === req.auth.sub);
+    const customer = await findCustomerById(req.auth.sub);
     const body = req.body;
     if (typeof body.customName === "string" && body.customName.trim()) {
       saved.customName = body.customName.trim().slice(0, 80);
@@ -6747,11 +7588,8 @@ If you did not request this reset, you can safely ignore this message.`
     res.json({ savedBuild: saved, appliedAction, targetSlotLabel });
   });
   app.delete("/api/account/builds/:id", requireCustomer, async (req, res) => {
-    const db = getDb();
-    const idx = db.savedBuilds.findIndex(
-      (b) => b.id === req.params.id && b.customerId === req.auth.sub
-    );
-    if (idx === -1) {
+    const saved = await findSavedBuildById(String(req.params.id || ""));
+    if (!saved || saved.customerId !== req.auth.sub) {
       res.status(404).json({ error: "Saved build not found." });
       return;
     }
@@ -6861,12 +7699,16 @@ If you did not request this reset, you can safely ignore this message.`
     clearSessionCookie(res, env.isProduction);
     res.json({ ok: true });
   });
-  app.get("/api/admin/demo/overview", (_req, res) => {
+  app.get("/api/admin/demo/overview", async (_req, res) => {
     if (env.isProduction || !storeConfig.features.enableAdminDemo) {
       res.status(403).json({ error: "Read-only admin demo mode is disabled for this storefront." });
       return;
     }
     const db = getDb();
+    const [ordersPage, referralsPage] = await Promise.all([
+      listOrders({ page: 1, pageSize: 50 }),
+      listReferralLedger({ page: 1, pageSize: 50 })
+    ]);
     res.json({
       isDemo: true,
       storeProfile: db.storeProfile,
@@ -6884,27 +7726,35 @@ If you did not request this reset, you can safely ignore this message.`
         googleAdsId: ""
       },
       referralRules: db.referralRules,
-      referralLedger: db.referralLedger.map((entry, idx) => ({
+      referralLedger: referralsPage.items.map((entry, idx) => ({
         ...entry,
         referrerCustomerId: `demo-partner-${idx + 1}`,
         referralCode: "DEMO-REF"
       })),
+      referralLedgerTotal: referralsPage.total,
       adminGuide: db.adminGuide,
       storefrontFaqs: (db.storefrontFaqs || []).slice().sort((a, b) => a.displayOrder - b.displayOrder),
       products: db.products,
       builds: db.builds,
-      orders: db.orders.map((o, idx) => ({
+      orders: ordersPage.items.map((o, idx) => ({
         ...o,
         customerId: void 0,
         customerName: `Demo Buyer #${idx + 1}`,
         customerEmail: `buyer${idx + 1}@example.com`,
         shippingAddress: `${db.storeProfile.city || "Austin"}, ${db.storeProfile.country || "USA"} (Sample Address)`
       })),
+      ordersTotal: ordersPage.total,
       promotions: db.promotions
     });
   });
-  app.get("/api/admin/overview", requireAdmin, (_req, res) => {
+  app.get("/api/admin/overview", requireAdmin, async (req, res) => {
     const db = getDb();
+    const page = Number(req.query.page || 1);
+    const pageSize = Number(req.query.pageSize || 100);
+    const [ordersPage, referralsPage] = await Promise.all([
+      listOrders({ page, pageSize }),
+      listReferralLedger({ page, pageSize })
+    ]);
     res.json({
       storeProfile: db.storeProfile,
       themes: db.themes,
@@ -6914,14 +7764,53 @@ If you did not request this reset, you can safely ignore this message.`
       legalDocuments: db.legalDocuments,
       analytics: db.analytics,
       referralRules: db.referralRules,
-      referralLedger: db.referralLedger,
+      referralLedger: referralsPage.items,
+      referralLedgerTotal: referralsPage.total,
       adminGuide: db.adminGuide,
       storefrontFaqs: (db.storefrontFaqs || []).slice().sort((a, b) => a.displayOrder - b.displayOrder),
       products: db.products,
       builds: db.builds,
-      orders: db.orders,
+      orders: ordersPage.items,
+      ordersTotal: ordersPage.total,
       promotions: db.promotions
     });
+  });
+  app.get("/api/admin/orders", requireAdmin, async (req, res) => {
+    const result = await listOrders({
+      page: req.query.page ? Number(req.query.page) : void 0,
+      pageSize: req.query.pageSize ? Number(req.query.pageSize) : void 0,
+      status: typeof req.query.status === "string" ? req.query.status : void 0,
+      search: typeof req.query.search === "string" ? req.query.search : void 0
+    });
+    res.json(result);
+  });
+  app.get("/api/admin/customers", requireAdmin, async (req, res) => {
+    const result = await listCustomers({
+      page: req.query.page ? Number(req.query.page) : void 0,
+      pageSize: req.query.pageSize ? Number(req.query.pageSize) : void 0,
+      search: typeof req.query.search === "string" ? req.query.search : void 0
+    });
+    res.json({
+      ...result,
+      items: result.items.map((c) => ({
+        id: c.id,
+        email: c.email,
+        fullName: c.fullName,
+        referralCode: c.referralCode,
+        referredByCustomerId: c.referredByCustomerId,
+        createdAt: c.createdAt
+      }))
+    });
+  });
+  app.get("/api/admin/referrals/ledger", requireAdmin, async (req, res) => {
+    const result = await listReferralLedger({
+      page: req.query.page ? Number(req.query.page) : void 0,
+      pageSize: req.query.pageSize ? Number(req.query.pageSize) : void 0,
+      status: typeof req.query.status === "string" ? req.query.status : void 0,
+      orderNumber: typeof req.query.orderNumber === "string" ? req.query.orderNumber : void 0,
+      referrerCustomerId: typeof req.query.referrerCustomerId === "string" ? req.query.referrerCustomerId : void 0
+    });
+    res.json(result);
   });
   app.post("/api/admin/themes/activate", requireAdmin, (req, res) => {
     const db = getDb();
@@ -7034,7 +7923,7 @@ If you did not request this reset, you can safely ignore this message.`
     const cleanPath = sanitizeFaqRelatedPath(body.relatedLinkPath);
     const cleanLabel = cleanPath ? (body.relatedLinkLabel || "").trim() || void 0 : void 0;
     const item = {
-      id: `faq-${crypto3.randomBytes(4).toString("hex")}`,
+      id: `faq-${crypto4.randomBytes(4).toString("hex")}`,
       topic,
       topicLabel: (body.topicLabel || "").trim() || getTopicLabelForFaqTopic(topic),
       question: question.slice(0, 240),
@@ -7297,8 +8186,7 @@ If you did not request this reset, you can safely ignore this message.`
   });
   app.put("/api/admin/orders/:orderNumber", requireAdmin, async (req, res) => {
     const db = getDb();
-    const orderParam = String(req.params.orderNumber || "").toLowerCase();
-    const order = db.orders.find((o) => o.orderNumber.toLowerCase() === orderParam);
+    const order = await findOrderByNumber(String(req.params.orderNumber || ""));
     if (!order) {
       res.status(404).json({ error: "Order not found." });
       return;
@@ -7350,8 +8238,7 @@ If you did not request this reset, you can safely ignore this message.`
     res.json({ promotions: db.promotions });
   });
   app.put("/api/admin/referrals/ledger/:id", requireAdmin, async (req, res) => {
-    const db = getDb();
-    const entry = db.referralLedger.find((r) => r.id === req.params.id);
+    const entry = await findReferralLedgerEntryById(String(req.params.id || ""));
     if (!entry) {
       res.status(404).json({ error: "Referral ledger entry not found." });
       return;
@@ -7391,6 +8278,10 @@ If you did not request this reset, you can safely ignore this message.`
     });
   }
   app.use((err, req, res, _next) => {
+    if (err instanceof ConcurrencyConflictError) {
+      res.status(409).json({ error: err.message });
+      return;
+    }
     console.error("[SpaceBuilds:server] Unhandled request error:", err);
     if (res.headersSent) return;
     if (req.path.startsWith("/api/")) {
