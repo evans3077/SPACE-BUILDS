@@ -1,5 +1,5 @@
 // server/app.ts
-import crypto4 from "node:crypto";
+import crypto3 from "node:crypto";
 import fs4 from "node:fs";
 import path4 from "node:path";
 import express from "express";
@@ -330,7 +330,6 @@ function createEmailAdapter(env) {
 }
 
 // server/env.ts
-import crypto from "node:crypto";
 var EnvironmentConfigError = class extends Error {
   missingVars;
   constructor(message, missingVars = []) {
@@ -339,33 +338,43 @@ var EnvironmentConfigError = class extends Error {
     this.missingVars = missingVars;
   }
 };
-var DEV_ONLY_EPHEMERAL_SECRET = crypto.randomBytes(32).toString("hex");
 function isServerlessRuntime(env = process.env) {
   return Boolean(
     env.VERCEL || env.VERCEL_ENV || env.AWS_LAMBDA_FUNCTION_NAME || env.NOW_REGION
   );
 }
+function parseBooleanFlag(value) {
+  return (value || "").trim().toLowerCase() === "true";
+}
+function resolveAppMode(env, nodeEnv, missingOrInvalid) {
+  const rawMode = (env.APP_MODE || "").trim().toLowerCase();
+  if (!rawMode) {
+    if (nodeEnv === "production") {
+      missingOrInvalid.push(
+        'APP_MODE (must be explicitly set to "demo", "development", or "production" when NODE_ENV=production)'
+      );
+      return "production";
+    }
+    return "development";
+  }
+  if (rawMode === "demo" || rawMode === "development" || rawMode === "production") {
+    return rawMode;
+  }
+  missingOrInvalid.push(
+    `APP_MODE (invalid value "${rawMode}"; must be "demo", "development", or "production")`
+  );
+  return nodeEnv === "production" ? "production" : "development";
+}
 function validateEnvConfig(env = process.env) {
   const rawNodeEnv = (env.NODE_ENV || "development").trim().toLowerCase();
   const nodeEnv = rawNodeEnv === "production" ? "production" : rawNodeEnv === "test" ? "test" : "development";
-  const isProduction = nodeEnv === "production";
   const isServerless = isServerlessRuntime(env);
   const missingOrInvalid = [];
-  const rawSessionSecret = (env.SESSION_SECRET || "").trim();
-  let sessionSecret = rawSessionSecret;
-  let sessionSecretSource = "env";
-  if (isProduction) {
-    if (!rawSessionSecret || rawSessionSecret.length < 32) {
-      missingOrInvalid.push(
-        "SESSION_SECRET (must be at least 32 characters in production; generate with: openssl rand -hex 32)"
-      );
-    }
-  } else if (!rawSessionSecret) {
-    sessionSecret = DEV_ONLY_EPHEMERAL_SECRET;
-    sessionSecretSource = "dev_ephemeral";
-  }
+  const appMode = resolveAppMode(env, nodeEnv, missingOrInvalid);
+  const isProduction = appMode === "production";
+  const isDemo = appMode === "demo";
+  const allowSampleProducts = isProduction ? parseBooleanFlag(env.SEED_SAMPLE_PRODUCTS) : true;
   const databaseUrl = (env.DATABASE_URL || env.POSTGRES_URL || "").trim();
-  const allowEphemeralDemoDb = (env.ALLOW_EPHEMERAL_DEMO_DB || "").trim().toLowerCase() === "true";
   const rawAdapter = (env.STORAGE_ADAPTER || "").trim().toLowerCase();
   let storageAdapter;
   if (rawAdapter === "postgres" || rawAdapter === "local-json" || rawAdapter === "memory") {
@@ -378,28 +387,64 @@ function validateEnvConfig(env = process.env) {
   if (storageAdapter === "postgres" && !databaseUrl) {
     missingOrInvalid.push("DATABASE_URL (required when STORAGE_ADAPTER=postgres)");
   }
-  if (isProduction && storageAdapter !== "postgres" && !allowEphemeralDemoDb) {
-    missingOrInvalid.push(
-      "DATABASE_URL (production requires PostgreSQL via DATABASE_URL, or explicitly set ALLOW_EPHEMERAL_DEMO_DB=true for preview demos)"
-    );
+  if (isProduction) {
+    if (storageAdapter !== "postgres" || !databaseUrl) {
+      missingOrInvalid.push(
+        "DATABASE_URL (APP_MODE=production requires PostgreSQL via DATABASE_URL; use APP_MODE=demo for database-free demos)"
+      );
+    }
   }
-  const rawPayment = (env.PAYMENT_PROVIDER || "manual_demo").trim().toLowerCase();
-  const paymentProvider = rawPayment === "stripe" ? "stripe" : "manual_demo";
+  const rawPayment = (env.PAYMENT_PROVIDER || "").trim().toLowerCase();
+  let paymentProvider;
+  if (!rawPayment) {
+    paymentProvider = isProduction ? "stripe" : "manual_demo";
+  } else if (rawPayment === "stripe" || rawPayment === "manual_demo") {
+    paymentProvider = rawPayment;
+  } else {
+    missingOrInvalid.push(
+      `PAYMENT_PROVIDER (invalid value "${rawPayment}"; must be "stripe" or "manual_demo")`
+    );
+    paymentProvider = isProduction ? "stripe" : "manual_demo";
+  }
   const stripeSecretKey = (env.STRIPE_SECRET_KEY || "").trim();
   const stripeWebhookSecret = (env.STRIPE_WEBHOOK_SECRET || "").trim();
+  if (isProduction && paymentProvider !== "stripe") {
+    missingOrInvalid.push(
+      "PAYMENT_PROVIDER (APP_MODE=production requires live PAYMENT_PROVIDER=stripe; simulated checkout is forbidden)"
+    );
+  }
   if (paymentProvider === "stripe") {
     if (!stripeSecretKey) {
       missingOrInvalid.push("STRIPE_SECRET_KEY (required when PAYMENT_PROVIDER=stripe)");
+    } else if (isProduction && stripeSecretKey.startsWith("sk_test_")) {
+      missingOrInvalid.push(
+        "STRIPE_SECRET_KEY (APP_MODE=production requires a live Stripe secret key, not a test key)"
+      );
     }
     if (!stripeWebhookSecret) {
       missingOrInvalid.push("STRIPE_WEBHOOK_SECRET (required when PAYMENT_PROVIDER=stripe)");
     }
   }
-  const rawEmail = (env.EMAIL_PROVIDER || "console").trim().toLowerCase();
-  const emailProvider = rawEmail === "resend" ? "resend" : rawEmail === "webhook" ? "webhook" : "console";
+  const rawEmail = (env.EMAIL_PROVIDER || "").trim().toLowerCase();
+  let emailProvider;
+  if (!rawEmail) {
+    emailProvider = "console";
+  } else if (rawEmail === "console" || rawEmail === "resend" || rawEmail === "webhook") {
+    emailProvider = rawEmail;
+  } else {
+    missingOrInvalid.push(
+      `EMAIL_PROVIDER (invalid value "${rawEmail}"; must be "console", "resend", or "webhook")`
+    );
+    emailProvider = "console";
+  }
   const emailFrom = (env.EMAIL_FROM || "no-reply@spacebuilds.local").trim();
   const resendApiKey = (env.RESEND_API_KEY || "").trim();
   const emailWebhookUrl = (env.EMAIL_WEBHOOK_URL || "").trim();
+  if (isProduction && emailProvider === "console") {
+    missingOrInvalid.push(
+      'EMAIL_PROVIDER (APP_MODE=production requires a real email delivery provider: "resend" or "webhook")'
+    );
+  }
   if (emailProvider === "resend" && !resendApiKey) {
     missingOrInvalid.push("RESEND_API_KEY (required when EMAIL_PROVIDER=resend)");
   }
@@ -408,7 +453,7 @@ function validateEnvConfig(env = process.env) {
   }
   if (missingOrInvalid.length > 0) {
     throw new EnvironmentConfigError(
-      `Invalid or missing environment configuration:
+      `Invalid or missing environment configuration for APP_MODE=${appMode}:
 - ${missingOrInvalid.join("\n- ")}`,
       missingOrInvalid
     );
@@ -420,19 +465,19 @@ function validateEnvConfig(env = process.env) {
   }
   const port = Number(env.PORT || 3e3);
   return {
+    appMode,
     nodeEnv,
     isProduction,
+    isDemo,
     isServerless,
+    allowSampleProducts,
     port: Number.isFinite(port) && port > 0 ? port : 3e3,
     appUrl,
     allowedOrigins: allowedOriginsRaw,
-    sessionSecret,
-    sessionSecretSource,
     adminPasscode: (env.ADMIN_PASSCODE || "").trim(),
     adminSetupToken: (env.ADMIN_SETUP_TOKEN || "").trim(),
     storageAdapter,
     databaseUrl,
-    allowEphemeralDemoDb,
     paymentProvider,
     stripeSecretKey,
     stripeWebhookSecret,
@@ -441,6 +486,276 @@ function validateEnvConfig(env = process.env) {
     resendApiKey,
     emailWebhookUrl
   };
+}
+
+// server/security.ts
+import crypto from "node:crypto";
+
+// src/theme/contrast.ts
+var WCAG_AA_NORMAL_RATIO = 4.5;
+var WCAG_AA_LARGE_RATIO = 3;
+function normalizeHex(raw, fallback) {
+  const trimmed = (raw || "").trim();
+  if (/^#[0-9A-Fa-f]{6}$/.test(trimmed)) {
+    return trimmed.toUpperCase();
+  }
+  return fallback.toUpperCase();
+}
+function parseHexRgb(hex) {
+  const clean = normalizeHex(hex, "#0369A1").slice(1);
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16)
+  ];
+}
+function getRelativeLuminance(hex) {
+  const [r8, g8, b8] = parseHexRgb(hex);
+  const toLinear = (v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * toLinear(r8) + 0.7152 * toLinear(g8) + 0.0722 * toLinear(b8);
+}
+function getContrastRatio(hexA, hexB) {
+  const lumA = getRelativeLuminance(hexA);
+  const lumB = getRelativeLuminance(hexB);
+  const bright = Math.max(lumA, lumB);
+  const dark = Math.min(lumA, lumB);
+  return (bright + 0.05) / (dark + 0.05);
+}
+function evaluateContrast(fgHex, bgHex) {
+  const ratio = Number(getContrastRatio(fgHex, bgHex).toFixed(2));
+  return {
+    ratio,
+    meetsAA: ratio >= WCAG_AA_NORMAL_RATIO,
+    meetsAALarge: ratio >= WCAG_AA_LARGE_RATIO
+  };
+}
+function mixHexColors(hexA, hexB, weightA) {
+  const w = Math.max(0, Math.min(1, weightA));
+  const [r1, g1, b1] = parseHexRgb(hexA);
+  const [r2, g2, b2] = parseHexRgb(hexB);
+  const mix = (a, b) => Math.round(a * w + b * (1 - w));
+  const toHex = (n) => n.toString(16).padStart(2, "0").toUpperCase();
+  return `#${toHex(mix(r1, r2))}${toHex(mix(g1, g2))}${toHex(mix(b1, b2))}`;
+}
+function pickContrastForeground(bgHex, lightHex = "#FFFFFF", darkHex = "#0B1220") {
+  const lightRatio = getContrastRatio(bgHex, lightHex);
+  const darkRatio = getContrastRatio(bgHex, darkHex);
+  if (lightRatio >= WCAG_AA_NORMAL_RATIO && darkRatio >= WCAG_AA_NORMAL_RATIO) {
+    return lightRatio >= darkRatio ? lightHex : darkHex;
+  }
+  if (lightRatio >= WCAG_AA_NORMAL_RATIO) {
+    return lightHex;
+  }
+  if (darkRatio >= WCAG_AA_NORMAL_RATIO) {
+    return darkHex;
+  }
+  const pureWhiteRatio = getContrastRatio(bgHex, "#FFFFFF");
+  const pureBlackRatio = getContrastRatio(bgHex, "#000000");
+  return pureWhiteRatio >= pureBlackRatio ? "#FFFFFF" : "#000000";
+}
+function ensureInkContrast(inkHex, bgHex, minRatio = WCAG_AA_NORMAL_RATIO) {
+  const cleanInk = normalizeHex(inkHex, "#0369A1");
+  if (getContrastRatio(cleanInk, bgHex) >= minRatio) {
+    return cleanInk;
+  }
+  const bgLum = getRelativeLuminance(bgHex);
+  const target = bgLum < 0.35 ? "#F8FAFC" : "#0B1220";
+  for (let step = 1; step <= 10; step++) {
+    const candidate = mixHexColors(target, cleanInk, step / 10);
+    if (getContrastRatio(candidate, bgHex) >= minRatio) {
+      return candidate;
+    }
+  }
+  return getContrastRatio(target, bgHex) >= minRatio ? target : bgLum < 0.35 ? "#FFFFFF" : "#000000";
+}
+function balanceSurfaceTint(preset, rawSurfaceTintHex, primaryHex) {
+  const cleanTint = normalizeHex(rawSurfaceTintHex, "#F0F9FF");
+  const cleanPrimary = normalizeHex(primaryHex, "#0369A1");
+  if (preset.mode === "dark") {
+    const baseDark = mixHexColors(preset.tokens.bgSurface, cleanPrimary, 0.84);
+    return mixHexColors(baseDark, cleanTint, 0.9);
+  }
+  const tintCap = preset.themeKey === "studio-minimalist" ? 0.65 : 0.85;
+  if (getRelativeLuminance(cleanTint) < 0.72) {
+    return mixHexColors(preset.tokens.bgSurface, cleanTint, 0.84);
+  }
+  return mixHexColors(cleanTint, preset.tokens.bgSurface, tintCap);
+}
+
+// server/security.ts
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const derived = crypto.scryptSync(password, salt, 64).toString("hex");
+  return `${salt}:${derived}`;
+}
+function verifyPassword(password, storedHash) {
+  const parts = storedHash.split(":");
+  if (parts.length !== 2) return false;
+  const [salt, keyHex] = parts;
+  const expected = Buffer.from(keyHex, "hex");
+  const actual = crypto.scryptSync(password, salt, 64);
+  if (expected.length !== actual.length) return false;
+  return crypto.timingSafeEqual(expected, actual);
+}
+var SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
+function generateSessionToken() {
+  return crypto.randomBytes(32).toString("base64url");
+}
+function hashSessionToken(rawToken) {
+  return crypto.createHash("sha256").update(rawToken.trim(), "utf8").digest("hex");
+}
+var HEX_REGEX = /^#[0-9A-Fa-f]{6}$/;
+function isValidHex(hex) {
+  return HEX_REGEX.test(hex.trim());
+}
+function pickAccessibleForeground(bgHex) {
+  return pickContrastForeground(bgHex);
+}
+function buildValidatedColorScheme(input) {
+  const primaryHex = normalizeHex(input.primaryHex, "#0369A1");
+  const accentHex = normalizeHex(input.accentHex, "#0EA5E9");
+  const surfaceTintHex = normalizeHex(input.surfaceTintHex, "#F0F9FF");
+  return {
+    primaryHex,
+    accentHex,
+    surfaceTintHex,
+    onPrimaryHex: pickAccessibleForeground(primaryHex),
+    onAccentHex: pickAccessibleForeground(accentHex)
+  };
+}
+function validateBrandColorInputs(input) {
+  const checks = [
+    ["Primary CTA hex", input.primaryHex],
+    ["Accent hex", input.accentHex],
+    ["Surface tint hex", input.surfaceTintHex]
+  ];
+  for (const [label, value] of checks) {
+    if (value !== void 0 && !isValidHex(value)) {
+      return {
+        valid: false,
+        error: `${label} must be a valid 6-digit hex code (for example #0369A1).`
+      };
+    }
+  }
+  const scheme = buildValidatedColorScheme({
+    primaryHex: input.primaryHex || "#0369A1",
+    accentHex: input.accentHex || "#0EA5E9",
+    surfaceTintHex: input.surfaceTintHex || "#F0F9FF"
+  });
+  const primaryEval = evaluateContrast(scheme.onPrimaryHex, scheme.primaryHex);
+  const accentEval = evaluateContrast(scheme.onAccentHex, scheme.accentHex);
+  if (!primaryEval.meetsAA || !accentEval.meetsAA) {
+    return {
+      valid: false,
+      error: "Selected brand hex colors failed minimum 4.5:1 WCAG AA foreground contrast validation."
+    };
+  }
+  return { valid: true };
+}
+function generatePasswordResetToken() {
+  return crypto.randomBytes(32).toString("base64url");
+}
+function hashPasswordResetToken(rawToken) {
+  return crypto.createHash("sha256").update(rawToken.trim(), "utf8").digest("hex");
+}
+function verifyPasswordResetHash(rawToken, storedHashHex) {
+  if (!rawToken || !storedHashHex) return false;
+  const candidateHex = hashPasswordResetToken(rawToken);
+  const a = Buffer.from(candidateHex, "hex");
+  const b = Buffer.from(storedHashHex, "hex");
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+function sanitizeExternalUrl(rawUrl, platform) {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        return parsed.toString();
+      }
+    } catch {
+      return "";
+    }
+  }
+  const cleanHandle = trimmed.replace(/^@+/, "").replace(/[^a-zA-Z0-9._-]/g, "");
+  if (!cleanHandle) return "";
+  const platformBases = {
+    tiktok: `https://www.tiktok.com/@${cleanHandle}`,
+    instagram: `https://www.instagram.com/${cleanHandle}`,
+    facebook: `https://www.facebook.com/${cleanHandle}`,
+    youtube: `https://www.youtube.com/@${cleanHandle}`,
+    x: `https://x.com/${cleanHandle}`,
+    linkedin: `https://www.linkedin.com/company/${cleanHandle}`
+  };
+  return platformBases[platform] || "";
+}
+function escapeHtml(str) {
+  return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+// server/httpMaintenance.ts
+function inferSafeAppMode(env = process.env) {
+  const raw = (env.APP_MODE || "").trim().toLowerCase();
+  if (raw === "demo" || raw === "development" || raw === "production") {
+    return raw;
+  }
+  const nodeEnv = (env.NODE_ENV || "").trim().toLowerCase();
+  return nodeEnv === "production" ? "production" : "development";
+}
+function inferPaymentHealthOnError(env = process.env) {
+  const mode = inferSafeAppMode(env);
+  const rawProvider = (env.PAYMENT_PROVIDER || "").trim().toLowerCase();
+  const hasStripe = Boolean((env.STRIPE_SECRET_KEY || "").trim()) && Boolean((env.STRIPE_WEBHOOK_SECRET || "").trim()) && !(mode === "production" && (env.STRIPE_SECRET_KEY || "").trim().startsWith("sk_test_"));
+  if (rawProvider === "stripe") {
+    return hasStripe ? "configured" : "missing";
+  }
+  if (mode === "production") {
+    return "missing";
+  }
+  return "simulated";
+}
+function buildHealthPayload(input) {
+  return {
+    mode: input.mode,
+    database: input.database,
+    payments: input.payments,
+    ready: input.ready
+  };
+}
+function renderMaintenanceHtml(options) {
+  const isProd = options.mode === "production";
+  const badge = isProd ? "Scheduled Maintenance" : "Setup Incomplete";
+  const title = options.title || (isProd ? "We are temporarily unavailable" : "Storefront setup is incomplete");
+  const subtitle = options.subtitle || (isProd ? "Space Builds is currently undergoing maintenance while we restore full storefront availability. Please check back shortly." : "The storefront server could not finish initializing. Review the server logs to complete environment or database configuration.");
+  const supportNote = options.supportNote || (isProd ? "No orders have been charged during this interruption. Thank you for your patience." : "Check server startup logs for detailed configuration diagnostics.");
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${escapeHtml(title)} | Space Builds</title>
+</head>
+<body style="margin:0;background:#0a0e17;color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;">
+  <main style="max-width:560px;width:100%;background:#111827;border:1px solid #233046;border-radius:14px;padding:36px 32px;box-sizing:border-box;box-shadow:0 20px 50px rgba(0,0,0,0.45);">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:20px;">
+      <span style="display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:8px;background:#1e293b;border:1px solid #334155;font-weight:700;font-size:13px;letter-spacing:0.06em;color:#f8fafc;">SB</span>
+      <span style="font-size:14px;font-weight:600;letter-spacing:0.04em;color:#e2e8f0;">Space Builds</span>
+    </div>
+    <p style="margin:0 0 10px;font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#38bdf8;font-weight:700;">${escapeHtml(badge)}</p>
+    <h1 style="margin:0 0 12px;font-size:24px;line-height:1.25;font-weight:700;color:#f8fafc;">${escapeHtml(title)}</h1>
+    <p style="margin:0 0 24px;font-size:15px;line-height:1.6;color:#cbd5e1;">${escapeHtml(subtitle)}</p>
+    <div style="border-top:1px solid #1e293b;padding-top:18px;font-size:13px;line-height:1.55;color:#94a3b8;">
+      <p style="margin:0 0 16px;">${escapeHtml(supportNote)}</p>
+      <a href="/" style="display:inline-block;padding:10px 18px;border-radius:8px;background:#e2e8f0;color:#0f172a;text-decoration:none;font-weight:600;font-size:13px;">Try Again</a>
+    </div>
+  </main>
+</body>
+</html>`;
 }
 
 // server/httpSecurity.ts
@@ -707,7 +1022,19 @@ var StripePaymentAdapter = class {
 // server/payments/index.ts
 function createPaymentAdapter(env) {
   if (env.paymentProvider === "stripe") {
+    if (!env.stripeSecretKey || !env.stripeWebhookSecret) {
+      throw new EnvironmentConfigError(
+        "Stripe payment adapter requires STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET.",
+        ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"]
+      );
+    }
     return new StripePaymentAdapter(env.stripeSecretKey, env.stripeWebhookSecret);
+  }
+  if (env.appMode === "production") {
+    throw new EnvironmentConfigError(
+      "Simulated / manual payments are forbidden when APP_MODE=production. Configure PAYMENT_PROVIDER=stripe with live Stripe credentials.",
+      ["PAYMENT_PROVIDER"]
+    );
   }
   return new ManualDemoPaymentAdapter();
 }
@@ -916,6 +1243,9 @@ var LocalJsonStoreAdapter = class {
   }
   async deleteSession(tokenHash) {
     this.sessions.delete(tokenHash);
+  }
+  async checkHealth() {
+    return Boolean(this.cache);
   }
 };
 
@@ -1428,6 +1758,15 @@ var PostgresStoreAdapter = class {
   async deleteSession(tokenHash) {
     await this.pool.query(`DELETE FROM sb_sessions WHERE token_hash = $1`, [tokenHash]);
   }
+  async checkHealth() {
+    if (!this.initialized || !this.cache) return false;
+    try {
+      await this.pool.query("SELECT 1");
+      return true;
+    } catch {
+      return false;
+    }
+  }
   async close() {
     await this.pool.end();
   }
@@ -1595,216 +1934,6 @@ var PostgresStoreAdapter = class {
     }
   }
 };
-
-// server/security.ts
-import crypto3 from "node:crypto";
-
-// src/theme/contrast.ts
-var WCAG_AA_NORMAL_RATIO = 4.5;
-var WCAG_AA_LARGE_RATIO = 3;
-function normalizeHex(raw, fallback) {
-  const trimmed = (raw || "").trim();
-  if (/^#[0-9A-Fa-f]{6}$/.test(trimmed)) {
-    return trimmed.toUpperCase();
-  }
-  return fallback.toUpperCase();
-}
-function parseHexRgb(hex) {
-  const clean = normalizeHex(hex, "#0369A1").slice(1);
-  return [
-    parseInt(clean.slice(0, 2), 16),
-    parseInt(clean.slice(2, 4), 16),
-    parseInt(clean.slice(4, 6), 16)
-  ];
-}
-function getRelativeLuminance(hex) {
-  const [r8, g8, b8] = parseHexRgb(hex);
-  const toLinear = (v) => {
-    const s = v / 255;
-    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-  };
-  return 0.2126 * toLinear(r8) + 0.7152 * toLinear(g8) + 0.0722 * toLinear(b8);
-}
-function getContrastRatio(hexA, hexB) {
-  const lumA = getRelativeLuminance(hexA);
-  const lumB = getRelativeLuminance(hexB);
-  const bright = Math.max(lumA, lumB);
-  const dark = Math.min(lumA, lumB);
-  return (bright + 0.05) / (dark + 0.05);
-}
-function evaluateContrast(fgHex, bgHex) {
-  const ratio = Number(getContrastRatio(fgHex, bgHex).toFixed(2));
-  return {
-    ratio,
-    meetsAA: ratio >= WCAG_AA_NORMAL_RATIO,
-    meetsAALarge: ratio >= WCAG_AA_LARGE_RATIO
-  };
-}
-function mixHexColors(hexA, hexB, weightA) {
-  const w = Math.max(0, Math.min(1, weightA));
-  const [r1, g1, b1] = parseHexRgb(hexA);
-  const [r2, g2, b2] = parseHexRgb(hexB);
-  const mix = (a, b) => Math.round(a * w + b * (1 - w));
-  const toHex = (n) => n.toString(16).padStart(2, "0").toUpperCase();
-  return `#${toHex(mix(r1, r2))}${toHex(mix(g1, g2))}${toHex(mix(b1, b2))}`;
-}
-function pickContrastForeground(bgHex, lightHex = "#FFFFFF", darkHex = "#0B1220") {
-  const lightRatio = getContrastRatio(bgHex, lightHex);
-  const darkRatio = getContrastRatio(bgHex, darkHex);
-  if (lightRatio >= WCAG_AA_NORMAL_RATIO && darkRatio >= WCAG_AA_NORMAL_RATIO) {
-    return lightRatio >= darkRatio ? lightHex : darkHex;
-  }
-  if (lightRatio >= WCAG_AA_NORMAL_RATIO) {
-    return lightHex;
-  }
-  if (darkRatio >= WCAG_AA_NORMAL_RATIO) {
-    return darkHex;
-  }
-  const pureWhiteRatio = getContrastRatio(bgHex, "#FFFFFF");
-  const pureBlackRatio = getContrastRatio(bgHex, "#000000");
-  return pureWhiteRatio >= pureBlackRatio ? "#FFFFFF" : "#000000";
-}
-function ensureInkContrast(inkHex, bgHex, minRatio = WCAG_AA_NORMAL_RATIO) {
-  const cleanInk = normalizeHex(inkHex, "#0369A1");
-  if (getContrastRatio(cleanInk, bgHex) >= minRatio) {
-    return cleanInk;
-  }
-  const bgLum = getRelativeLuminance(bgHex);
-  const target = bgLum < 0.35 ? "#F8FAFC" : "#0B1220";
-  for (let step = 1; step <= 10; step++) {
-    const candidate = mixHexColors(target, cleanInk, step / 10);
-    if (getContrastRatio(candidate, bgHex) >= minRatio) {
-      return candidate;
-    }
-  }
-  return getContrastRatio(target, bgHex) >= minRatio ? target : bgLum < 0.35 ? "#FFFFFF" : "#000000";
-}
-function balanceSurfaceTint(preset, rawSurfaceTintHex, primaryHex) {
-  const cleanTint = normalizeHex(rawSurfaceTintHex, "#F0F9FF");
-  const cleanPrimary = normalizeHex(primaryHex, "#0369A1");
-  if (preset.mode === "dark") {
-    const baseDark = mixHexColors(preset.tokens.bgSurface, cleanPrimary, 0.84);
-    return mixHexColors(baseDark, cleanTint, 0.9);
-  }
-  const tintCap = preset.themeKey === "studio-minimalist" ? 0.65 : 0.85;
-  if (getRelativeLuminance(cleanTint) < 0.72) {
-    return mixHexColors(preset.tokens.bgSurface, cleanTint, 0.84);
-  }
-  return mixHexColors(cleanTint, preset.tokens.bgSurface, tintCap);
-}
-
-// server/security.ts
-function hashPassword(password) {
-  const salt = crypto3.randomBytes(16).toString("hex");
-  const derived = crypto3.scryptSync(password, salt, 64).toString("hex");
-  return `${salt}:${derived}`;
-}
-function verifyPassword(password, storedHash) {
-  const parts = storedHash.split(":");
-  if (parts.length !== 2) return false;
-  const [salt, keyHex] = parts;
-  const expected = Buffer.from(keyHex, "hex");
-  const actual = crypto3.scryptSync(password, salt, 64);
-  if (expected.length !== actual.length) return false;
-  return crypto3.timingSafeEqual(expected, actual);
-}
-var SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
-function generateSessionToken() {
-  return crypto3.randomBytes(32).toString("base64url");
-}
-function hashSessionToken(rawToken) {
-  return crypto3.createHash("sha256").update(rawToken.trim(), "utf8").digest("hex");
-}
-var HEX_REGEX = /^#[0-9A-Fa-f]{6}$/;
-function isValidHex(hex) {
-  return HEX_REGEX.test(hex.trim());
-}
-function pickAccessibleForeground(bgHex) {
-  return pickContrastForeground(bgHex);
-}
-function buildValidatedColorScheme(input) {
-  const primaryHex = normalizeHex(input.primaryHex, "#0369A1");
-  const accentHex = normalizeHex(input.accentHex, "#0EA5E9");
-  const surfaceTintHex = normalizeHex(input.surfaceTintHex, "#F0F9FF");
-  return {
-    primaryHex,
-    accentHex,
-    surfaceTintHex,
-    onPrimaryHex: pickAccessibleForeground(primaryHex),
-    onAccentHex: pickAccessibleForeground(accentHex)
-  };
-}
-function validateBrandColorInputs(input) {
-  const checks = [
-    ["Primary CTA hex", input.primaryHex],
-    ["Accent hex", input.accentHex],
-    ["Surface tint hex", input.surfaceTintHex]
-  ];
-  for (const [label, value] of checks) {
-    if (value !== void 0 && !isValidHex(value)) {
-      return {
-        valid: false,
-        error: `${label} must be a valid 6-digit hex code (for example #0369A1).`
-      };
-    }
-  }
-  const scheme = buildValidatedColorScheme({
-    primaryHex: input.primaryHex || "#0369A1",
-    accentHex: input.accentHex || "#0EA5E9",
-    surfaceTintHex: input.surfaceTintHex || "#F0F9FF"
-  });
-  const primaryEval = evaluateContrast(scheme.onPrimaryHex, scheme.primaryHex);
-  const accentEval = evaluateContrast(scheme.onAccentHex, scheme.accentHex);
-  if (!primaryEval.meetsAA || !accentEval.meetsAA) {
-    return {
-      valid: false,
-      error: "Selected brand hex colors failed minimum 4.5:1 WCAG AA foreground contrast validation."
-    };
-  }
-  return { valid: true };
-}
-function generatePasswordResetToken() {
-  return crypto3.randomBytes(32).toString("base64url");
-}
-function hashPasswordResetToken(rawToken) {
-  return crypto3.createHash("sha256").update(rawToken.trim(), "utf8").digest("hex");
-}
-function verifyPasswordResetHash(rawToken, storedHashHex) {
-  if (!rawToken || !storedHashHex) return false;
-  const candidateHex = hashPasswordResetToken(rawToken);
-  const a = Buffer.from(candidateHex, "hex");
-  const b = Buffer.from(storedHashHex, "hex");
-  if (a.length !== b.length) return false;
-  return crypto3.timingSafeEqual(a, b);
-}
-function sanitizeExternalUrl(rawUrl, platform) {
-  const trimmed = rawUrl.trim();
-  if (!trimmed) return "";
-  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-    try {
-      const parsed = new URL(trimmed);
-      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-        return parsed.toString();
-      }
-    } catch {
-      return "";
-    }
-  }
-  const cleanHandle = trimmed.replace(/^@+/, "").replace(/[^a-zA-Z0-9._-]/g, "");
-  if (!cleanHandle) return "";
-  const platformBases = {
-    tiktok: `https://www.tiktok.com/@${cleanHandle}`,
-    instagram: `https://www.instagram.com/${cleanHandle}`,
-    facebook: `https://www.facebook.com/${cleanHandle}`,
-    youtube: `https://www.youtube.com/@${cleanHandle}`,
-    x: `https://x.com/${cleanHandle}`,
-    linkedin: `https://www.linkedin.com/company/${cleanHandle}`
-  };
-  return platformBases[platform] || "";
-}
-function escapeHtml(str) {
-  return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-}
 
 // server/seedCatalog.ts
 var SEED_CATALOG = {
@@ -3854,7 +3983,43 @@ Referral commissions follow the store's active open-book commission rules and cl
     processedWebhookEvents: []
   };
 }
-function normalizeLoadedDatabase(parsed) {
+function createCleanProductionDatabase(options = {}) {
+  const base = createInitialSeedDatabase();
+  const includeSampleProducts = Boolean(options.includeSampleProducts);
+  return {
+    catalogSeedVersion: CURRENT_CATALOG_SEED_VERSION,
+    adminCredentialHash: null,
+    adminSetupConsumed: false,
+    orderSequence: 1e3,
+    storeProfile: base.storeProfile,
+    themes: base.themes,
+    brandColors: base.brandColors,
+    currencies: base.currencies,
+    socialAccounts: base.socialAccounts,
+    legalDocuments: base.legalDocuments,
+    analytics: base.analytics,
+    referralRules: base.referralRules,
+    adminGuide: base.adminGuide,
+    storefrontFaqs: DEFAULT_STOREFRONT_FAQS.map((faq) => ({ ...faq })),
+    products: includeSampleProducts ? base.products : [],
+    builds: includeSampleProducts ? base.builds : [],
+    promotions: [],
+    customers: [],
+    savedBuilds: [],
+    orders: [],
+    referralLedger: [],
+    passwordResetTokens: [],
+    processedWebhookEvents: []
+  };
+}
+function createSeedDatabaseForMode(mode, options = {}) {
+  if (mode === "production") {
+    return createCleanProductionDatabase(options);
+  }
+  return createInitialSeedDatabase();
+}
+function normalizeLoadedDatabase(parsed, options = {}) {
+  const isProduction = Boolean(options.isProduction);
   if (!parsed.storeProfile.discountPrecedence) {
     parsed.storeProfile.discountPrecedence = "stack_both";
   }
@@ -3876,12 +4041,15 @@ function normalizeLoadedDatabase(parsed) {
   if (!Array.isArray(parsed.processedWebhookEvents)) {
     parsed.processedWebhookEvents = [];
   }
-  if (typeof parsed.orderSequence !== "number") {
-    parsed.orderSequence = 1042;
+  if (!Array.isArray(parsed.savedBuilds)) {
+    parsed.savedBuilds = [];
   }
-  const hasLegacyFictionalCatalog = (parsed.catalogSeedVersion ?? 1) < CURRENT_CATALOG_SEED_VERSION || (parsed.products || []).some(
+  if (typeof parsed.orderSequence !== "number") {
+    parsed.orderSequence = isProduction ? 1e3 : 1042;
+  }
+  const hasLegacyFictionalCatalog = !isProduction && ((parsed.catalogSeedVersion ?? 1) < CURRENT_CATALOG_SEED_VERSION || (parsed.products || []).some(
     (p) => p.name.startsWith("Aether AI Pro") || p.name.startsWith("DevCore Pro") || p.name.startsWith("DeskLine 14")
-  );
+  ));
   if (hasLegacyFictionalCatalog) {
     const fresh = createInitialSeedDatabase();
     const seedSkus = new Set(fresh.products.map((p) => p.sku));
@@ -3937,22 +4105,21 @@ function normalizeLoadedDatabase(parsed) {
       prod.keySpecs = stitched;
     }
   }
-  if (!Array.isArray(parsed.savedBuilds)) {
-    parsed.savedBuilds = [];
-  }
-  const existingSavedIds = new Set(parsed.savedBuilds.map((sb) => sb.id));
-  const freshCommunitySeeds = createInitialSeedDatabase().savedBuilds;
-  for (const seedSb of freshCommunitySeeds) {
-    if (!existingSavedIds.has(seedSb.id) && seedSb.id.startsWith("saved-comm-")) {
-      parsed.savedBuilds.push(seedSb);
+  if (!isProduction) {
+    const existingSavedIds = new Set(parsed.savedBuilds.map((sb) => sb.id));
+    const freshCommunitySeeds = createInitialSeedDatabase().savedBuilds;
+    for (const seedSb of freshCommunitySeeds) {
+      if (!existingSavedIds.has(seedSb.id) && seedSb.id.startsWith("saved-comm-")) {
+        parsed.savedBuilds.push(seedSb);
+      }
     }
-  }
-  const alexSaved = parsed.savedBuilds.find((sb) => sb.id === "saved-alex-studio");
-  if (alexSaved && typeof alexSaved.isPublic !== "boolean") {
-    alexSaved.isPublic = true;
-    alexSaved.authorDisplayName = alexSaved.authorDisplayName || "Alex R.";
-    alexSaved.notes = alexSaved.notes || "Calibrated dual 27-inch BenQ 4K workflow + Wacom Cintiq 16 for brand and packaging sprints.";
-    alexSaved.cloneCount = typeof alexSaved.cloneCount === "number" ? alexSaved.cloneCount : 19;
+    const alexSaved = parsed.savedBuilds.find((sb) => sb.id === "saved-alex-studio");
+    if (alexSaved && typeof alexSaved.isPublic !== "boolean") {
+      alexSaved.isPublic = true;
+      alexSaved.authorDisplayName = alexSaved.authorDisplayName || "Alex R.";
+      alexSaved.notes = alexSaved.notes || "Calibrated dual 27-inch BenQ 4K workflow + Wacom Cintiq 16 for brand and packaging sprints.";
+      alexSaved.cloneCount = typeof alexSaved.cloneCount === "number" ? alexSaved.cloneCount : 19;
+    }
   }
   if (!Array.isArray(parsed.storefrontFaqs)) {
     parsed.storefrontFaqs = DEFAULT_STOREFRONT_FAQS.map((faq) => ({ ...faq }));
@@ -3962,11 +4129,15 @@ function normalizeLoadedDatabase(parsed) {
 var activeRepository = null;
 function createRepositoryFromEnv() {
   const env = validateEnvConfig();
+  const createSeed = () => createSeedDatabaseForMode(env.appMode, {
+    includeSampleProducts: env.allowSampleProducts
+  });
+  const normalizeLoaded = (raw) => normalizeLoadedDatabase(raw, { isProduction: env.isProduction });
   if (env.storageAdapter === "postgres") {
     return new PostgresStoreAdapter({
       connectionString: env.databaseUrl,
-      createSeed: createInitialSeedDatabase,
-      normalizeLoaded: normalizeLoadedDatabase
+      createSeed,
+      normalizeLoaded
     });
   }
   const runtimeFilePath = env.isServerless ? "/tmp/space-builds-db.json" : BUNDLED_DB_PATH;
@@ -3974,8 +4145,8 @@ function createRepositoryFromEnv() {
     filePath: runtimeFilePath,
     mode: env.storageAdapter === "memory" ? "memory" : "local-json",
     isServerless: env.isServerless,
-    createSeed: createInitialSeedDatabase,
-    normalizeLoaded: normalizeLoadedDatabase
+    createSeed,
+    normalizeLoaded
   });
 }
 function getRepository() {
@@ -5572,7 +5743,7 @@ function timingSafeStringMatch(a, b) {
   const bufA = Buffer.from(a, "utf8");
   const bufB = Buffer.from(b, "utf8");
   if (bufA.length !== bufB.length) return false;
-  return crypto4.timingSafeEqual(bufA, bufB);
+  return crypto3.timingSafeEqual(bufA, bufB);
 }
 function resolveRequestBaseUrl(req, configuredAppUrl) {
   if (configuredAppUrl) return configuredAppUrl;
@@ -5642,6 +5813,29 @@ function createApiApp(options = {}) {
   app.get("/.well-known/ard.json", (req, res) => {
     const db = getDb();
     res.status(200).set("Access-Control-Allow-Origin", "*").set("Cache-Control", "public, max-age=300").type("application/json; charset=utf-8").send(JSON.stringify(buildArdManifest(req, db), null, 2));
+  });
+  app.get("/api/health", async (_req, res) => {
+    let database;
+    try {
+      const repo = getRepository();
+      if (repo.adapterName === "postgres") {
+        const healthy = repo.checkHealth ? await repo.checkHealth() : Boolean(getDb());
+        database = healthy ? "connected" : "error";
+      } else {
+        database = env.isProduction ? "error" : "not_required";
+      }
+    } catch {
+      database = "error";
+    }
+    const payments = paymentAdapter.providerId === "stripe" ? "configured" : env.isProduction ? "missing" : "simulated";
+    const ready = env.isProduction ? database === "connected" && payments === "configured" : database !== "error" && payments !== "missing";
+    const payload = buildHealthPayload({
+      mode: env.appMode,
+      database,
+      payments,
+      ready
+    });
+    res.status(ready ? 200 : 503).json(payload);
   });
   app.get("/api/storefront/bootstrap", (_req, res) => {
     const db = getDb();
@@ -5872,10 +6066,10 @@ function createApiApp(options = {}) {
       res.status(400).json({ error: "buildSlug and customName are required." });
       return;
     }
-    const shareToken = crypto4.randomBytes(6).toString("hex");
+    const shareToken = crypto3.randomBytes(6).toString("hex");
     const isPublic = Boolean(body.isPublic);
     const saved = {
-      id: `saved-${crypto4.randomBytes(4).toString("hex")}`,
+      id: `saved-${crypto3.randomBytes(4).toString("hex")}`,
       customerId: payload?.role === "customer" ? payload.sub : void 0,
       buildSlug: body.buildSlug,
       customName: body.customName.trim().slice(0, 80),
@@ -6014,7 +6208,7 @@ function createApiApp(options = {}) {
             commissionUsd = Math.round(orderUsd * (db.referralRules.baseRatePercent / 100) * 100) / 100;
           }
           await insertReferralLedgerEntry({
-            id: `ref-${crypto4.randomBytes(4).toString("hex")}`,
+            id: `ref-${crypto3.randomBytes(4).toString("hex")}`,
             referrerCustomerId: referrerId,
             orderNumber,
             orderTotalUsd: orderUsd,
@@ -6272,11 +6466,11 @@ function createApiApp(options = {}) {
         (c) => c.referralCode.toUpperCase() === referralCode.trim().toUpperCase()
       ) : void 0;
       const newCustomer = {
-        id: `cust-${crypto4.randomBytes(5).toString("hex")}`,
+        id: `cust-${crypto3.randomBytes(5).toString("hex")}`,
         email: cleanEmail,
         passwordHash: hashPassword(password),
         fullName: fullName.trim(),
-        referralCode: `${fullName.trim().split(" ")[0].toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) || "SPACE"}-${crypto4.randomBytes(2).toString("hex").toUpperCase()}`,
+        referralCode: `${fullName.trim().split(" ")[0].toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) || "SPACE"}-${crypto3.randomBytes(2).toString("hex").toUpperCase()}`,
         referredByCustomerId: referrer?.id,
         createdAt: (/* @__PURE__ */ new Date()).toISOString()
       };
@@ -6345,7 +6539,7 @@ function createApiApp(options = {}) {
       const rawToken = generatePasswordResetToken();
       const expiresAt = new Date(Date.now() + 15 * 60 * 1e3).toISOString();
       await issuePasswordResetToken({
-        id: `rst-${crypto4.randomBytes(4).toString("hex")}`,
+        id: `rst-${crypto3.randomBytes(4).toString("hex")}`,
         customerId: customer.id,
         email: cleanEmail,
         tokenHash: hashPasswordResetToken(rawToken),
@@ -6668,7 +6862,7 @@ If you did not request this reset, you can safely ignore this message.`
     res.json({ ok: true });
   });
   app.get("/api/admin/demo/overview", (_req, res) => {
-    if (!storeConfig.features.enableAdminDemo) {
+    if (env.isProduction || !storeConfig.features.enableAdminDemo) {
       res.status(403).json({ error: "Read-only admin demo mode is disabled for this storefront." });
       return;
     }
@@ -6840,7 +7034,7 @@ If you did not request this reset, you can safely ignore this message.`
     const cleanPath = sanitizeFaqRelatedPath(body.relatedLinkPath);
     const cleanLabel = cleanPath ? (body.relatedLinkLabel || "").trim() || void 0 : void 0;
     const item = {
-      id: `faq-${crypto4.randomBytes(4).toString("hex")}`,
+      id: `faq-${crypto3.randomBytes(4).toString("hex")}`,
       topic,
       topicLabel: (body.topicLabel || "").trim() || getTopicLabelForFaqTopic(topic),
       question: question.slice(0, 240),
@@ -7196,6 +7390,15 @@ If you did not request this reset, you can safely ignore this message.`
       res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).end(html);
     });
   }
+  app.use((err, req, res, _next) => {
+    console.error("[SpaceBuilds:server] Unhandled request error:", err);
+    if (res.headersSent) return;
+    if (req.path.startsWith("/api/")) {
+      res.status(500).json({ error: "An unexpected server error occurred." });
+      return;
+    }
+    res.status(503).set({ "Content-Type": "text/html; charset=utf-8" }).end(renderMaintenanceHtml({ mode: env.appMode }));
+  });
   return app;
 }
 
@@ -7216,90 +7419,61 @@ async function getInitializedApp() {
   }
   return initPromise;
 }
-function sanitizeRuntimeError(err) {
-  const msg = err instanceof Error ? err.message : "Unexpected server initialization error.";
-  return msg.replace(/postgres(?:ql)?:\/\/[^\s'"]+/gi, "postgresql://***");
+function getRequestPath(req) {
+  return (req.url || "/").split("?")[0];
 }
 function wantsHtmlResponse(req) {
-  const url = (req.url || "/").split("?")[0];
+  const url = getRequestPath(req);
   if (url.startsWith("/api/") || url === "/sitemap.xml" || url === "/robots.txt" || url === "/llms.txt" || url === "/.well-known/ard.json") {
     return false;
   }
   const accept = String(req.headers.accept || "");
   return accept.includes("text/html") || !accept.includes("application/json");
 }
-function renderConfigErrorHtml(missingVars, title, subtitle) {
-  const items = missingVars.map((item) => `<li style="margin:8px 0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;">${escapeHtml(item)}</li>`).join("");
-  return `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${escapeHtml(title)}</title>
-</head>
-<body style="margin:0;background:#090d16;color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:24px;">
-  <main style="max-width:640px;width:100%;background:#111827;border:1px solid #263248;border-radius:12px;padding:28px;box-sizing:border-box;">
-    <p style="margin:0 0 8px;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#38bdf8;font-weight:700;">Deployment Setup Required</p>
-    <h1 style="margin:0 0 12px;font-size:22px;line-height:1.3;">${escapeHtml(title)}</h1>
-    <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#cbd5e1;">${escapeHtml(subtitle)}</p>
-    ${items ? `<ul style="margin:0 0 20px;padding:16px 20px 16px 34px;background:#0b1120;border:1px solid #1e293b;border-radius:8px;color:#fda4af;">${items}</ul>` : ""}
-    <div style="font-size:13px;line-height:1.6;color:#94a3b8;border-top:1px solid #1e293b;padding-top:16px;">
-      <p style="margin:0 0 8px;"><strong style="color:#f8fafc;">How to fix in Vercel:</strong> Open Project Settings &rarr; Environment Variables, add the variables above (or set <code style="color:#e2e8f0;">ALLOW_EPHEMERAL_DEMO_DB=true</code> for a non-persistent preview demo), then redeploy.</p>
-    </div>
-  </main>
-</body>
-</html>`;
-}
 async function handler(req, res) {
   try {
     const app = await getInitializedApp();
     app(req, res);
   } catch (err) {
-    console.error("Vercel API handler error:", err);
-    if (!res.headersSent) {
-      res.statusCode = 503;
-      if (err instanceof EnvironmentConfigError) {
-        if (wantsHtmlResponse(req)) {
-          res.setHeader("Content-Type", "text/html; charset=utf-8");
-          res.end(
-            renderConfigErrorHtml(
-              err.missingVars,
-              "Production environment variables required",
-              "This deployment intentionally failed closed because required production security and persistence environment variables are missing or invalid:"
-            )
-          );
-          return;
-        }
-        res.setHeader("Content-Type", "application/json; charset=utf-8");
-        res.end(
-          JSON.stringify({
-            error: "Production environment configuration is incomplete.",
-            missingOrInvalid: err.missingVars,
-            guide: "Configure these environment variables in your Vercel Project Settings (or set ALLOW_EPHEMERAL_DEMO_DB=true with a 32+ char SESSION_SECRET for preview demos) and redeploy."
-          })
-        );
-        return;
-      }
-      const safeReason = sanitizeRuntimeError(err);
-      if (wantsHtmlResponse(req)) {
-        res.setHeader("Content-Type", "text/html; charset=utf-8");
-        res.end(
-          renderConfigErrorHtml(
-            [safeReason],
-            "Storefront initialization error",
-            "The storefront server could not finish initializing its configured storage or runtime services:"
-          )
-        );
-        return;
-      }
+    console.error("[SpaceBuilds:vercel] Initialization error:", err);
+    if (res.headersSent) return;
+    const mode = inferSafeAppMode();
+    const isConfigError = err instanceof EnvironmentConfigError;
+    const reqPath = getRequestPath(req);
+    res.statusCode = 503;
+    if (reqPath === "/api/health") {
       res.setHeader("Content-Type", "application/json; charset=utf-8");
       res.end(
-        JSON.stringify({
-          error: "Storefront API initialization failed.",
-          reason: safeReason
+        JSON.stringify(
+          buildHealthPayload({
+            mode,
+            database: "error",
+            payments: inferPaymentHealthOnError(),
+            ready: false
+          })
+        )
+      );
+      return;
+    }
+    if (wantsHtmlResponse(req)) {
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.end(
+        renderMaintenanceHtml({
+          mode,
+          ...isConfigError && mode !== "production" ? {
+            title: "Storefront setup incomplete",
+            subtitle: "Required environment configuration is missing or invalid. Check the server logs for full details, update your project environment variables, and redeploy."
+          } : {}
         })
       );
+      return;
     }
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.end(
+      JSON.stringify({
+        error: isConfigError && mode !== "production" ? "Storefront environment configuration is incomplete. Check server logs for details." : "Storefront is temporarily unavailable. Please try again shortly."
+      })
+    );
   }
 }
 export {

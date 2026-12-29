@@ -238,4 +238,8 @@ export class LocalJsonStoreAdapter implements StoreRepository {
   async deleteSession(tokenHash: string): Promise<void> {
     this.sessions.delete(tokenHash);
   }
+
+  async checkHealth(): Promise<boolean> {
+    return Boolean(this.cache);
+  }
 }

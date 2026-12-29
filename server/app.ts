@@ -24,6 +24,12 @@ import {
 import { storeConfig } from '../src/config/store.config';
 import { createEmailAdapter, type EmailAdapter } from './adapters/email';
 import { validateEnvConfig } from './env';
+import {
+  buildHealthPayload,
+  renderMaintenanceHtml,
+  type HealthDatabaseStatus,
+  type HealthPaymentStatus,
+} from './httpMaintenance';
 import { applySecurityAndCorsMiddleware, createRateLimiter, getClientIp } from './httpSecurity';
 import { createPaymentAdapter, type PaymentAdapter } from './payments';
 import { calculateCartQuote, getAllowedSwapProductsForSlot, validateStrictCategorySwap } from './pricing';
@@ -64,6 +70,7 @@ import {
   getActiveTheme,
   getCategorySummaries,
   getDb,
+  getRepository,
   insertCustomer,
   insertOrder,
   insertReferralLedgerEntry,
@@ -312,6 +319,42 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
   });
 
   // ---------------------------------------------------------------------------
+  // Public Health Check API (no secrets, connection strings, or raw errors)
+  // ---------------------------------------------------------------------------
+  app.get('/api/health', async (_req, res) => {
+    let database: HealthDatabaseStatus;
+    try {
+      const repo = getRepository();
+      if (repo.adapterName === 'postgres') {
+        const healthy = repo.checkHealth ? await repo.checkHealth() : Boolean(getDb());
+        database = healthy ? 'connected' : 'error';
+      } else {
+        database = env.isProduction ? 'error' : 'not_required';
+      }
+    } catch {
+      database = 'error';
+    }
+
+    const payments: HealthPaymentStatus =
+      paymentAdapter.providerId === 'stripe'
+        ? 'configured'
+        : env.isProduction
+          ? 'missing'
+          : 'simulated';
+
+    const ready = env.isProduction
+      ? database === 'connected' && payments === 'configured'
+      : database !== 'error' && payments !== 'missing';
+
+    const payload = buildHealthPayload({
+      mode: env.appMode,
+      database,
+      payments,
+      ready,
+    });
+    res.status(ready ? 200 : 503).json(payload);
+  });
+
   // Public Storefront APIs
   // ---------------------------------------------------------------------------
   app.get('/api/storefront/bootstrap', (_req, res) => {
@@ -1543,7 +1586,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
   });
 
   app.get('/api/admin/demo/overview', (_req, res) => {
-    if (!storeConfig.features.enableAdminDemo) {
+    if (env.isProduction || !storeConfig.features.enableAdminDemo) {
       res.status(403).json({ error: 'Read-only admin demo mode is disabled for this storefront.' });
       return;
     }
@@ -2139,6 +2182,20 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(html);
     });
   }
+
+  // Safe global error handler: log full details server-side, never leak internals publicly
+  app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
+    console.error('[SpaceBuilds:server] Unhandled request error:', err);
+    if (res.headersSent) return;
+    if (req.path.startsWith('/api/')) {
+      res.status(500).json({ error: 'An unexpected server error occurred.' });
+      return;
+    }
+    res
+      .status(503)
+      .set({ 'Content-Type': 'text/html; charset=utf-8' })
+      .end(renderMaintenanceHtml({ mode: env.appMode }));
+  });
 
   return app;
 }

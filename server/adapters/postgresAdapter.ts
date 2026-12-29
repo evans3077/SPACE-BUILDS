@@ -598,6 +598,16 @@ export class PostgresStoreAdapter implements StoreRepository {
     await this.pool.query(`DELETE FROM sb_sessions WHERE token_hash = $1`, [tokenHash]);
   }
 
+  async checkHealth(): Promise<boolean> {
+    if (!this.initialized || !this.cache) return false;
+    try {
+      await this.pool.query('SELECT 1');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async close(): Promise<void> {
     await this.pool.end();
   }

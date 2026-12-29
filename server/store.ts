@@ -33,7 +33,7 @@ import type {
   SpaceBuildsDatabase,
   StoreRepository,
 } from './adapters/types';
-import { validateEnvConfig } from './env';
+import { validateEnvConfig, type AppMode } from './env';
 import { buildValidatedColorScheme, hashPassword } from './security';
 import { SEED_CATALOG } from './seedCatalog';
 
@@ -1422,7 +1422,63 @@ Referral commissions follow the store's active open-book commission rules and cl
   };
 }
 
-export function normalizeLoadedDatabase(parsed: SpaceBuildsDatabase): SpaceBuildsDatabase {
+export interface CleanProductionSeedOptions {
+  includeSampleProducts?: boolean;
+}
+
+/**
+ * Returns a clean production database with zero demo customers, zero sample orders,
+ * zero fictional referral/financial records, and zero demo saved builds.
+ * Sample products and build templates are omitted unless explicitly opted in.
+ */
+export function createCleanProductionDatabase(
+  options: CleanProductionSeedOptions = {}
+): SpaceBuildsDatabase {
+  const base = createInitialSeedDatabase();
+  const includeSampleProducts = Boolean(options.includeSampleProducts);
+  return {
+    catalogSeedVersion: CURRENT_CATALOG_SEED_VERSION,
+    adminCredentialHash: null,
+    adminSetupConsumed: false,
+    orderSequence: 1000,
+    storeProfile: base.storeProfile,
+    themes: base.themes,
+    brandColors: base.brandColors,
+    currencies: base.currencies,
+    socialAccounts: base.socialAccounts,
+    legalDocuments: base.legalDocuments,
+    analytics: base.analytics,
+    referralRules: base.referralRules,
+    adminGuide: base.adminGuide,
+    storefrontFaqs: DEFAULT_STOREFRONT_FAQS.map((faq) => ({ ...faq })),
+    products: includeSampleProducts ? base.products : [],
+    builds: includeSampleProducts ? base.builds : [],
+    promotions: [],
+    customers: [],
+    savedBuilds: [],
+    orders: [],
+    referralLedger: [],
+    passwordResetTokens: [],
+    processedWebhookEvents: [],
+  };
+}
+
+export function createSeedDatabaseForMode(
+  mode: AppMode,
+  options: CleanProductionSeedOptions = {}
+): SpaceBuildsDatabase {
+  if (mode === 'production') {
+    return createCleanProductionDatabase(options);
+  }
+  return createInitialSeedDatabase();
+}
+
+export function normalizeLoadedDatabase(
+  parsed: SpaceBuildsDatabase,
+  options: { isProduction?: boolean } = {}
+): SpaceBuildsDatabase {
+  const isProduction = Boolean(options.isProduction);
+
   if (!parsed.storeProfile.discountPrecedence) {
     parsed.storeProfile.discountPrecedence = 'stack_both';
   }
@@ -1444,18 +1500,22 @@ export function normalizeLoadedDatabase(parsed: SpaceBuildsDatabase): SpaceBuild
   if (!Array.isArray(parsed.processedWebhookEvents)) {
     parsed.processedWebhookEvents = [];
   }
+  if (!Array.isArray(parsed.savedBuilds)) {
+    parsed.savedBuilds = [];
+  }
   if (typeof parsed.orderSequence !== 'number') {
-    parsed.orderSequence = 1042;
+    parsed.orderSequence = isProduction ? 1000 : 1042;
   }
 
   const hasLegacyFictionalCatalog =
-    (parsed.catalogSeedVersion ?? 1) < CURRENT_CATALOG_SEED_VERSION ||
-    (parsed.products || []).some(
-      (p) =>
-        p.name.startsWith('Aether AI Pro') ||
-        p.name.startsWith('DevCore Pro') ||
-        p.name.startsWith('DeskLine 14')
-    );
+    !isProduction &&
+    ((parsed.catalogSeedVersion ?? 1) < CURRENT_CATALOG_SEED_VERSION ||
+      (parsed.products || []).some(
+        (p) =>
+          p.name.startsWith('Aether AI Pro') ||
+          p.name.startsWith('DevCore Pro') ||
+          p.name.startsWith('DeskLine 14')
+      ));
 
   if (hasLegacyFictionalCatalog) {
     const fresh = createInitialSeedDatabase();
@@ -1519,24 +1579,24 @@ export function normalizeLoadedDatabase(parsed: SpaceBuildsDatabase): SpaceBuild
     }
   }
 
-  if (!Array.isArray(parsed.savedBuilds)) {
-    parsed.savedBuilds = [];
-  }
-  const existingSavedIds = new Set(parsed.savedBuilds.map((sb) => sb.id));
-  const freshCommunitySeeds = createInitialSeedDatabase().savedBuilds;
-  for (const seedSb of freshCommunitySeeds) {
-    if (!existingSavedIds.has(seedSb.id) && seedSb.id.startsWith('saved-comm-')) {
-      parsed.savedBuilds.push(seedSb);
+  // Only inject demo community builds outside production mode
+  if (!isProduction) {
+    const existingSavedIds = new Set(parsed.savedBuilds.map((sb) => sb.id));
+    const freshCommunitySeeds = createInitialSeedDatabase().savedBuilds;
+    for (const seedSb of freshCommunitySeeds) {
+      if (!existingSavedIds.has(seedSb.id) && seedSb.id.startsWith('saved-comm-')) {
+        parsed.savedBuilds.push(seedSb);
+      }
     }
-  }
-  const alexSaved = parsed.savedBuilds.find((sb) => sb.id === 'saved-alex-studio');
-  if (alexSaved && typeof alexSaved.isPublic !== 'boolean') {
-    alexSaved.isPublic = true;
-    alexSaved.authorDisplayName = alexSaved.authorDisplayName || 'Alex R.';
-    alexSaved.notes =
-      alexSaved.notes ||
-      'Calibrated dual 27-inch BenQ 4K workflow + Wacom Cintiq 16 for brand and packaging sprints.';
-    alexSaved.cloneCount = typeof alexSaved.cloneCount === 'number' ? alexSaved.cloneCount : 19;
+    const alexSaved = parsed.savedBuilds.find((sb) => sb.id === 'saved-alex-studio');
+    if (alexSaved && typeof alexSaved.isPublic !== 'boolean') {
+      alexSaved.isPublic = true;
+      alexSaved.authorDisplayName = alexSaved.authorDisplayName || 'Alex R.';
+      alexSaved.notes =
+        alexSaved.notes ||
+        'Calibrated dual 27-inch BenQ 4K workflow + Wacom Cintiq 16 for brand and packaging sprints.';
+      alexSaved.cloneCount = typeof alexSaved.cloneCount === 'number' ? alexSaved.cloneCount : 19;
+    }
   }
 
   if (!Array.isArray(parsed.storefrontFaqs)) {
@@ -1550,11 +1610,18 @@ let activeRepository: StoreRepository | null = null;
 
 function createRepositoryFromEnv(): StoreRepository {
   const env = validateEnvConfig();
+  const createSeed = () =>
+    createSeedDatabaseForMode(env.appMode, {
+      includeSampleProducts: env.allowSampleProducts,
+    });
+  const normalizeLoaded = (raw: SpaceBuildsDatabase) =>
+    normalizeLoadedDatabase(raw, { isProduction: env.isProduction });
+
   if (env.storageAdapter === 'postgres') {
     return new PostgresStoreAdapter({
       connectionString: env.databaseUrl,
-      createSeed: createInitialSeedDatabase,
-      normalizeLoaded: normalizeLoadedDatabase,
+      createSeed,
+      normalizeLoaded,
     });
   }
 
@@ -1565,8 +1632,8 @@ function createRepositoryFromEnv(): StoreRepository {
     filePath: runtimeFilePath,
     mode: env.storageAdapter === 'memory' ? 'memory' : 'local-json',
     isServerless: env.isServerless,
-    createSeed: createInitialSeedDatabase,
-    normalizeLoaded: normalizeLoadedDatabase,
+    createSeed,
+    normalizeLoaded,
   });
 }
 

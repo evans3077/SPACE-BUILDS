@@ -111,5 +111,6 @@ export interface StoreRepository {
   createSession(record: SessionRecord): Promise<void>;
   findSession(tokenHash: string): Promise<SessionRecord | null>;
   deleteSession(tokenHash: string): Promise<void>;
+  checkHealth?(): Promise<boolean>;
   close?(): Promise<void>;
 }

@@ -16,11 +16,11 @@ import { createInitialSeedDatabase, getDb, normalizeLoadedDatabase, resetReposit
 
 function cleanTestEnv() {
   process.env.NODE_ENV = 'test';
+  process.env.APP_MODE = 'development';
   process.env.VERCEL = '1';
   process.env.STORAGE_ADAPTER = 'memory';
   process.env.PAYMENT_PROVIDER = 'manual_demo';
   process.env.EMAIL_PROVIDER = 'console';
-  process.env.SESSION_SECRET = 'test-session-secret-0123456789abcdef0123456789abcdef';
   process.env.ADMIN_PASSCODE = '';
   process.env.ADMIN_SETUP_TOKEN = '';
 }
@@ -33,8 +33,10 @@ test('validateEnvConfig fails closed in production when critical env vars are mi
       } as NodeJS.ProcessEnv),
     (err) => {
       assert.ok(err instanceof EnvironmentConfigError);
-      assert.ok(err.missingVars.some((v) => v.includes('SESSION_SECRET')));
+      assert.ok(err.missingVars.some((v) => v.includes('APP_MODE')));
       assert.ok(err.missingVars.some((v) => v.includes('DATABASE_URL')));
+      assert.ok(err.missingVars.some((v) => v.includes('STRIPE_SECRET_KEY')));
+      assert.ok(err.missingVars.some((v) => v.includes('EMAIL_PROVIDER')));
       return true;
     }
   );
@@ -42,10 +44,11 @@ test('validateEnvConfig fails closed in production when critical env vars are mi
   assert.throws(
     () =>
       validateEnvConfig({
-        NODE_ENV: 'production',
-        SESSION_SECRET: '0123456789abcdef0123456789abcdef',
-        ALLOW_EPHEMERAL_DEMO_DB: 'true',
+        APP_MODE: 'production',
+        DATABASE_URL: 'postgresql://user:pass@localhost:5432/spacebuilds',
         PAYMENT_PROVIDER: 'stripe',
+        EMAIL_PROVIDER: 'resend',
+        RESEND_API_KEY: 're_live_example',
       } as NodeJS.ProcessEnv),
     (err) => {
       assert.ok(err instanceof EnvironmentConfigError);
@@ -56,13 +59,20 @@ test('validateEnvConfig fails closed in production when critical env vars are mi
   );
 
   const valid = validateEnvConfig({
+    APP_MODE: 'production',
     NODE_ENV: 'production',
-    SESSION_SECRET: '0123456789abcdef0123456789abcdef',
-    ALLOW_EPHEMERAL_DEMO_DB: 'true',
+    DATABASE_URL: 'postgresql://user:pass@localhost:5432/spacebuilds',
+    PAYMENT_PROVIDER: 'stripe',
+    STRIPE_SECRET_KEY: 'sk_live_example_key',
+    STRIPE_WEBHOOK_SECRET: 'whsec_live_example_secret',
+    EMAIL_PROVIDER: 'resend',
+    RESEND_API_KEY: 're_live_example_key',
     APP_URL: 'https://store.example.com/',
   } as NodeJS.ProcessEnv);
 
+  assert.equal(valid.appMode, 'production');
   assert.equal(valid.isProduction, true);
+  assert.equal(valid.allowSampleProducts, false);
   assert.equal(valid.appUrl, 'https://store.example.com');
   assert.deepEqual(valid.allowedOrigins, ['https://store.example.com']);
 });

@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import type { Request } from 'express';
 
 process.env.NODE_ENV = 'test';
+process.env.APP_MODE = 'development';
 process.env.VERCEL = '1';
 process.env.STORAGE_ADAPTER = 'memory';
-process.env.SESSION_SECRET = 'agentic-test-session-secret-0123456789abcdef';
 delete process.env.APP_URL;
 delete process.env.SITE_URL;
 

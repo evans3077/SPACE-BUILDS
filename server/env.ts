@@ -1,23 +1,22 @@
-import crypto from 'node:crypto';
-
+export type AppMode = 'demo' | 'development' | 'production';
 export type StorageAdapterType = 'postgres' | 'local-json' | 'memory';
 export type PaymentProviderType = 'manual_demo' | 'stripe';
 export type EmailProviderType = 'console' | 'resend' | 'webhook';
 
 export interface ValidatedEnvConfig {
+  appMode: AppMode;
   nodeEnv: 'development' | 'test' | 'production';
   isProduction: boolean;
+  isDemo: boolean;
   isServerless: boolean;
+  allowSampleProducts: boolean;
   port: number;
   appUrl: string;
   allowedOrigins: string[];
-  sessionSecret: string;
-  sessionSecretSource: 'env' | 'dev_ephemeral';
   adminPasscode: string;
   adminSetupToken: string;
   storageAdapter: StorageAdapterType;
   databaseUrl: string;
-  allowEphemeralDemoDb: boolean;
   paymentProvider: PaymentProviderType;
   stripeSecretKey: string;
   stripeWebhookSecret: string;
@@ -37,9 +36,6 @@ export class EnvironmentConfigError extends Error {
   }
 }
 
-// Dev/test-only fallback secret (never permitted in NODE_ENV=production)
-const DEV_ONLY_EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
-
 export function isServerlessRuntime(env: NodeJS.ProcessEnv = process.env): boolean {
   return Boolean(
     env.VERCEL ||
@@ -49,32 +45,50 @@ export function isServerlessRuntime(env: NodeJS.ProcessEnv = process.env): boole
   );
 }
 
+function parseBooleanFlag(value: string | undefined): boolean {
+  return (value || '').trim().toLowerCase() === 'true';
+}
+
+function resolveAppMode(
+  env: NodeJS.ProcessEnv,
+  nodeEnv: ValidatedEnvConfig['nodeEnv'],
+  missingOrInvalid: string[]
+): AppMode {
+  const rawMode = (env.APP_MODE || '').trim().toLowerCase();
+  if (!rawMode) {
+    if (nodeEnv === 'production') {
+      missingOrInvalid.push(
+        'APP_MODE (must be explicitly set to "demo", "development", or "production" when NODE_ENV=production)'
+      );
+      return 'production';
+    }
+    return 'development';
+  }
+  if (rawMode === 'demo' || rawMode === 'development' || rawMode === 'production') {
+    return rawMode;
+  }
+  missingOrInvalid.push(
+    `APP_MODE (invalid value "${rawMode}"; must be "demo", "development", or "production")`
+  );
+  return nodeEnv === 'production' ? 'production' : 'development';
+}
+
 export function validateEnvConfig(env: NodeJS.ProcessEnv = process.env): ValidatedEnvConfig {
   const rawNodeEnv = (env.NODE_ENV || 'development').trim().toLowerCase();
   const nodeEnv: ValidatedEnvConfig['nodeEnv'] =
     rawNodeEnv === 'production' ? 'production' : rawNodeEnv === 'test' ? 'test' : 'development';
-  const isProduction = nodeEnv === 'production';
   const isServerless = isServerlessRuntime(env);
 
   const missingOrInvalid: string[] = [];
+  const appMode = resolveAppMode(env, nodeEnv, missingOrInvalid);
+  const isProduction = appMode === 'production';
+  const isDemo = appMode === 'demo';
 
-  const rawSessionSecret = (env.SESSION_SECRET || '').trim();
-  let sessionSecret = rawSessionSecret;
-  let sessionSecretSource: ValidatedEnvConfig['sessionSecretSource'] = 'env';
-
-  if (isProduction) {
-    if (!rawSessionSecret || rawSessionSecret.length < 32) {
-      missingOrInvalid.push(
-        'SESSION_SECRET (must be at least 32 characters in production; generate with: openssl rand -hex 32)'
-      );
-    }
-  } else if (!rawSessionSecret) {
-    sessionSecret = DEV_ONLY_EPHEMERAL_SECRET;
-    sessionSecretSource = 'dev_ephemeral';
-  }
+  // In production, sample customers and orders are strictly forbidden.
+  // Sample products are only permitted via explicit opt-in SEED_SAMPLE_PRODUCTS=true.
+  const allowSampleProducts = isProduction ? parseBooleanFlag(env.SEED_SAMPLE_PRODUCTS) : true;
 
   const databaseUrl = (env.DATABASE_URL || env.POSTGRES_URL || '').trim();
-  const allowEphemeralDemoDb = (env.ALLOW_EPHEMERAL_DEMO_DB || '').trim().toLowerCase() === 'true';
   const rawAdapter = (env.STORAGE_ADAPTER || '').trim().toLowerCase();
 
   let storageAdapter: StorageAdapterType;
@@ -90,33 +104,71 @@ export function validateEnvConfig(env: NodeJS.ProcessEnv = process.env): Validat
     missingOrInvalid.push('DATABASE_URL (required when STORAGE_ADAPTER=postgres)');
   }
 
-  if (isProduction && storageAdapter !== 'postgres' && !allowEphemeralDemoDb) {
-    missingOrInvalid.push(
-      'DATABASE_URL (production requires PostgreSQL via DATABASE_URL, or explicitly set ALLOW_EPHEMERAL_DEMO_DB=true for preview demos)'
-    );
+  if (isProduction) {
+    if (storageAdapter !== 'postgres' || !databaseUrl) {
+      missingOrInvalid.push(
+        'DATABASE_URL (APP_MODE=production requires PostgreSQL via DATABASE_URL; use APP_MODE=demo for database-free demos)'
+      );
+    }
   }
 
-  const rawPayment = (env.PAYMENT_PROVIDER || 'manual_demo').trim().toLowerCase();
-  const paymentProvider: PaymentProviderType = rawPayment === 'stripe' ? 'stripe' : 'manual_demo';
+  const rawPayment = (env.PAYMENT_PROVIDER || '').trim().toLowerCase();
+  let paymentProvider: PaymentProviderType;
+  if (!rawPayment) {
+    paymentProvider = isProduction ? 'stripe' : 'manual_demo';
+  } else if (rawPayment === 'stripe' || rawPayment === 'manual_demo') {
+    paymentProvider = rawPayment;
+  } else {
+    missingOrInvalid.push(
+      `PAYMENT_PROVIDER (invalid value "${rawPayment}"; must be "stripe" or "manual_demo")`
+    );
+    paymentProvider = isProduction ? 'stripe' : 'manual_demo';
+  }
+
   const stripeSecretKey = (env.STRIPE_SECRET_KEY || '').trim();
   const stripeWebhookSecret = (env.STRIPE_WEBHOOK_SECRET || '').trim();
+
+  if (isProduction && paymentProvider !== 'stripe') {
+    missingOrInvalid.push(
+      'PAYMENT_PROVIDER (APP_MODE=production requires live PAYMENT_PROVIDER=stripe; simulated checkout is forbidden)'
+    );
+  }
 
   if (paymentProvider === 'stripe') {
     if (!stripeSecretKey) {
       missingOrInvalid.push('STRIPE_SECRET_KEY (required when PAYMENT_PROVIDER=stripe)');
+    } else if (isProduction && stripeSecretKey.startsWith('sk_test_')) {
+      missingOrInvalid.push(
+        'STRIPE_SECRET_KEY (APP_MODE=production requires a live Stripe secret key, not a test key)'
+      );
     }
     if (!stripeWebhookSecret) {
       missingOrInvalid.push('STRIPE_WEBHOOK_SECRET (required when PAYMENT_PROVIDER=stripe)');
     }
   }
 
-  const rawEmail = (env.EMAIL_PROVIDER || 'console').trim().toLowerCase();
-  const emailProvider: EmailProviderType =
-    rawEmail === 'resend' ? 'resend' : rawEmail === 'webhook' ? 'webhook' : 'console';
+  const rawEmail = (env.EMAIL_PROVIDER || '').trim().toLowerCase();
+  let emailProvider: EmailProviderType;
+  if (!rawEmail) {
+    emailProvider = 'console';
+  } else if (rawEmail === 'console' || rawEmail === 'resend' || rawEmail === 'webhook') {
+    emailProvider = rawEmail;
+  } else {
+    missingOrInvalid.push(
+      `EMAIL_PROVIDER (invalid value "${rawEmail}"; must be "console", "resend", or "webhook")`
+    );
+    emailProvider = 'console';
+  }
+
   const emailFrom = (env.EMAIL_FROM || 'no-reply@spacebuilds.local').trim();
   const resendApiKey = (env.RESEND_API_KEY || '').trim();
   const emailWebhookUrl = (env.EMAIL_WEBHOOK_URL || '').trim();
 
+  if (isProduction && emailProvider === 'console') {
+    missingOrInvalid.push(
+      'EMAIL_PROVIDER (APP_MODE=production requires a real email delivery provider: "resend" or "webhook")'
+    );
+  }
   if (emailProvider === 'resend' && !resendApiKey) {
     missingOrInvalid.push('RESEND_API_KEY (required when EMAIL_PROVIDER=resend)');
   }
@@ -126,7 +178,7 @@ export function validateEnvConfig(env: NodeJS.ProcessEnv = process.env): Validat
 
   if (missingOrInvalid.length > 0) {
     throw new EnvironmentConfigError(
-      `Invalid or missing environment configuration:\n- ${missingOrInvalid.join('\n- ')}`,
+      `Invalid or missing environment configuration for APP_MODE=${appMode}:\n- ${missingOrInvalid.join('\n- ')}`,
       missingOrInvalid
     );
   }
@@ -143,19 +195,19 @@ export function validateEnvConfig(env: NodeJS.ProcessEnv = process.env): Validat
   const port = Number(env.PORT || 3000);
 
   return {
+    appMode,
     nodeEnv,
     isProduction,
+    isDemo,
     isServerless,
+    allowSampleProducts,
     port: Number.isFinite(port) && port > 0 ? port : 3000,
     appUrl,
     allowedOrigins: allowedOriginsRaw,
-    sessionSecret,
-    sessionSecretSource,
     adminPasscode: (env.ADMIN_PASSCODE || '').trim(),
     adminSetupToken: (env.ADMIN_SETUP_TOKEN || '').trim(),
     storageAdapter,
     databaseUrl,
-    allowEphemeralDemoDb,
     paymentProvider,
     stripeSecretKey,
     stripeWebhookSecret,

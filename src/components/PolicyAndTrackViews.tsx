@@ -4,6 +4,7 @@ import { storeConfig } from '../config/store.config';
 import type { CurrencyConfig, LegalDocument, Order } from '../types';
 import { apiRequest } from '../lib/api';
 import { formatMoney } from '../lib/currency';
+import { formatPaymentStatusLabel, isOrderPaymentVerified } from '../lib/orderStatus';
 import { resolveActiveSectionId } from '../lib/stickySubnav';
 import { Breadcrumbs } from './Breadcrumbs';
 import { StickySubnav, scrollElementBelowStickyNav } from './StickySubnav';
@@ -144,23 +145,6 @@ interface OrderTrackViewProps {
   onNavigate?: (path: string) => void;
 }
 
-function formatPaymentStatusLabel(status?: Order['paymentStatus']): string {
-  switch (status) {
-    case 'paid':
-      return 'Paid (Verified)';
-    case 'manual_demo':
-      return 'Manual / Demo (No Online Charge)';
-    case 'pending_payment':
-      return 'Awaiting Payment';
-    case 'failed':
-      return 'Payment Failed';
-    case 'cancelled':
-      return 'Cancelled';
-    default:
-      return 'Verified';
-  }
-}
-
 export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
   currencies,
   initialOrderNumber = storeConfig.seo.sampleOrderNumber,
@@ -288,7 +272,7 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
     currencies.find((c) => c.code === order?.currencyCode) ||
     currencies[0] || { code: 'USD', symbol: '$', label: 'US Dollar', exchangeRateFromUsd: 1, regionHints: [], isActive: true };
 
-  const isPaid = !order?.paymentStatus || order.paymentStatus === 'paid';
+  const isPaid = isOrderPaymentVerified(order?.paymentStatus);
   const canCancel =
     Boolean(order) &&
     order?.paymentStatus !== 'paid' &&
@@ -466,7 +450,9 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
                     ? 'Total Paid'
                     : order.paymentStatus === 'manual_demo'
                       ? 'Order Total (Manual / Demo)'
-                      : 'Amount Due'}
+                      : !order.paymentStatus
+                        ? 'Order Total (Unknown / Legacy)'
+                        : 'Amount Due'}
                 </p>
                 <p className="font-mono-num text-xl font-bold text-[var(--text-primary)]">
                   {formatMoney(order.grandTotalDisplay, orderCurrency)}

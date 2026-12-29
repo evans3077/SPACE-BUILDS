@@ -1,0 +1,804 @@
+this is an indepedent audit. just read through it Space Builds — Commercial Readiness Audit
+My verdict: Space Builds is a promising commercial template, but I would not sell it as a production-ready e-commerce solution yet.
+
+The storefront, configurator, branding system and administration features are strong selling points. However, the biggest remaining work is ensuring that buyers can deploy, customize and operate a real business reliably without needing your assistance.
+
+I would revise my earlier assessment that Stripe was the only outstanding item. There is considerably more to address before commercial release.
+
+1. Overall readiness scorecard
+These are my engineering estimates based on the repository review, not independently certified scores.
+
+Area	Readiness	Assessment
+Storefront design	90%	Strong
+Bundle configurator	85%	Strong
+Mobile experience	80%	Needs device testing
+White-label customization	75%	Good foundation
+Customer accounts	75%	Needs additional safeguards
+Admin dashboard	75%	Needs operational improvements
+Database architecture	55%	Significant scaling work remains
+Security and privacy	55%	Needs production hardening
+Payments	60%	Needs transaction reliability
+Inventory management	35%	Incomplete
+Shipping and fulfillment	40%	Incomplete
+Deployment experience	60%	Needs simplification
+SEO and discoverability	80%	Good foundation
+Automated testing	55%	Insufficient production coverage
+Buyer documentation	60%	Needs commercial packaging
+Marketplace presentation	60%	Needs preparation
+Estimated overall commercial readiness: 65%.
+
+This is a repository-level audit, not a live infrastructure audit. I have not independently verified a production PostgreSQL deployment, real Stripe transactions, browser compatibility or load capacity. The dependency audit also could not complete because the configured registry does not support npm's audit endpoint.
+
+2. Critical issues — fix before selling
+These are the items I would treat as release blockers.
+
+A. Database scalability and data integrity
+Priority: Critical
+
+Moving growing collections into dedicated PostgreSQL tables was the correct decision. However, the application still maintains a large in-memory database snapshot.
+
+The current PostgreSQL adapter still loads collections of orders, customers, saved builds, referrals and operational records into memory.
+
+See server/adapters/postgresAdapter.ts, particularly loadEntities, getSnapshot, saveSnapshot and persistChanges.
+
+This architecture will become increasingly expensive as stores grow, especially in serverless environments.
+
+What needs to change
+Replace full customer collection reads with individual database queries.
+Retrieve orders by customer, order number or payment session.
+Implement database-level pagination.
+Introduce indexed customer and referral lookups.
+Remove full database comparisons during configuration saves.
+Prevent stale application instances from overwriting newer database records.
+Use database transactions for related business operations.
+Introduce versioned database migrations.
+Order numbering requires immediate attention
+The PostgreSQL initialization logic calls setval on the order sequence during backfilling.
+
+server/adapters/postgresAdapter.ts:785
+
+This needs to be changed so subsequent application initializations cannot move the sequence backwards and cause order-number reuse.
+
+Recommendation: PostgreSQL must become the authoritative source for transactional data, not an in-memory copy of PostgreSQL.
+
+Do not advertise unlimited customers. Instead, advertise an architecture with no artificial customer limit, backed by documented and tested scaling characteristics.
+
+B. Inventory management
+Priority: Critical
+
+This is one of the biggest missing commercial features.
+
+Products have a stockQty property, but the existing implementation primarily uses it for catalog presentation, filtering and administration.
+
+I did not find a complete stock reservation and deduction lifecycle in the checkout flow.
+
+A real merchant needs more than an in-stock label.
+
+Required functionality
+Stock availability checks during checkout.
+Stock validation across standalone products and bundles combined.
+Transactional stock reservations.
+Reservation expiration.
+Stock deduction following successful payment.
+Stock restoration following cancellation or applicable refunds.
+Low-stock warnings.
+Out-of-stock handling in the configurator.
+Inventory adjustment history.
+Prevention of overselling during simultaneous checkouts.
+For example, if two customers attempt to purchase the last available graphics card, the system must reliably determine which customer receives it.
+
+This is essential for a configurable hardware store.
+
+C. Stripe payment reliability
+Priority: Critical
+
+Your decision to support Stripe exclusively is sensible. It reduces maintenance, documentation and customer support requirements.
+
+The current implementation still supports manual/demo payments.
+
+server/payments/index.ts:15
+
+Recommended payment architecture
+Environment	Payment behavior
+Public template demonstration	Simulated checkout, clearly labeled
+Local development	Stripe test mode or simulated checkout
+Staging	Stripe test mode
+Production	Stripe live payments only
+Production must never silently fall back to simulated payments.
+
+Additional work
+Adopt the official Stripe Node SDK.
+Validate production payment configuration.
+Implement checkout idempotency.
+Verify payment amount, currency and associated order.
+Distinguish completed checkout from confirmed payment settlement.
+Handle delayed payment methods correctly.
+Implement refund management.
+Implement partial refunds where supported.
+Handle disputes and chargebacks.
+Make webhook processing recoverable after application failures.
+Add payment reconciliation.
+Important implementation concern
+The webhook currently records an event before completing all associated business operations.
+
+server/app.ts:992
+
+Payment processing, order updates and referral changes should be coordinated so an interrupted operation can recover safely without losing the payment update or duplicating fulfillment.
+
+Also, monetary conversions should never silently increase the customer's charge to satisfy a payment-provider minimum.
+
+server/payments/stripeAdapter.ts:5
+
+D. Customer privacy and account protection
+Priority: Critical
+
+The new server-side session implementation is a significant improvement, but commercial account handling needs additional safeguards.
+
+Required improvements
+Require verified ownership before returning private order details.
+Introduce secure guest order-tracking links.
+Require appropriate customer verification for order modifications.
+Revoke existing customer sessions following a password reset.
+Support signing out of all devices.
+Separate administrator and customer session cookies.
+Implement appropriate cross-site request protections for cookie authentication.
+Introduce administrator two-factor authentication.
+Record sensitive administrative actions.
+Add customer account deletion and data-export capabilities.
+Production demo data
+The application currently contains seeded demo customer information and demonstration orders.
+
+server/store.ts:1221
+
+Live installations should never automatically inherit demonstration accounts, sample orders or fictional financial records.
+
+Recommendation: separate demo initialization from production initialization completely.
+
+Also, missing payment information should never be presented as verified payment.
+
+The current legacy fallback in src/components/PolicyAndTrackViews.tsx:147–161 should be replaced with an explicit unknown or legacy status.
+
+E. Deployment and initialization
+Priority: Critical
+
+The deployment error you encountered is exactly the type of problem that generates marketplace refunds and negative reviews.
+
+A commercial template should be easy to preview and difficult to misconfigure.
+
+Introduce three explicit operating modes
+Feature	Demo	Development	Production
+PostgreSQL required	No	Optional	Yes
+Stripe required	No	Optional	Yes
+Sample products	Yes	Optional	Optional
+Sample customers	Yes	Optional	No
+Sample orders	Yes	Optional	No
+Persistent storage	Optional	Optional	Required
+Real transactions	No	No	Yes
+Email delivery	Simulated	Test	Required
+Deployment improvements
+One-click Vercel deployment.
+Documented Neon and Supabase PostgreSQL setup.
+Standard Node.js hosting instructions.
+Optional Docker deployment.
+Automatic schema initialization.
+Safe, versioned upgrades.
+Deployment health checks.
+Clear setup validation.
+Friendly storefront maintenance page when initialization fails.
+Detailed diagnostics restricted to server logs and administrators.
+Clean installation tests using an empty database.
+Upgrade tests using an existing database.
+The current environment validation also still requires SESSION_SECRET in production, despite the move away from stateless signed sessions.
+
+server/env.ts:61–68
+
+Remove obsolete requirements after confirming no remaining dependency.
+
+The public storefront should never display raw database errors like the screenshot you shared.
+
+3. Essential merchant features
+These are important if you want to sell directly to business owners as well as developers.
+
+A. Shipping and delivery
+The current checkout collects a shipping address, but that is not a complete shipping system.
+
+Implement
+
+Shipping zones.
+Country and region restrictions.
+Flat-rate shipping.
+Free shipping thresholds.
+Local pickup.
+Product-specific shipping rules.
+Estimated delivery times.
+Shipment tracking numbers.
+Carrier selection.
+Customer dispatch notifications.
+I would start with configurable shipping rules rather than complex courier integrations.
+
+B. Taxes and VAT
+You previously deferred this, so I would keep it scheduled for a later phase.
+
+However, before marketing the template as a complete international store, it should support
+
+Tax-inclusive pricing.
+Tax-exclusive pricing.
+Configurable tax rates.
+Regional tax settings.
+Tax-exempt products.
+Tax breakdowns on orders.
+Optional Stripe Tax integration.
+Do not hardcode any country's tax assumptions.
+
+C. Order management
+Administrators should be able to manage an order from creation to completion.
+
+Recommended lifecycle
+
+code.txt
+Pending Payment
+       ↓
+Payment Confirmed
+       ↓
+Processing
+       ↓
+Ready for Dispatch
+       ↓
+Shipped
+       ↓
+Delivered
+With separate handling for
+
+Cancelled
+Payment failed
+Partially refunded
+Refunded
+Returned
+Disputed
+Keep payment status separate from fulfillment status.
+
+Also add
+
+Order search and filtering.
+Printable order summaries.
+Invoice generation.
+Internal order notes.
+CSV exports.
+Customer communication history.
+Order activity timeline.
+D. Transactional emails
+A commercial store should automatically communicate important events.
+
+Email	Importance
+Welcome email	Recommended
+Email verification	High
+Password reset	Essential
+Order confirmation	Essential
+Payment receipt	Essential
+Payment failure	High
+Order dispatched	Essential
+Order delivered	Recommended
+Order cancelled	Essential
+Refund confirmation	Essential
+Low-stock notification	Recommended
+All email templates should inherit the merchant's branding.
+
+Use a provider abstraction so buyers can configure an email service without rewriting application code.
+
+4. White-label and buyer experience
+This is where I believe Space Builds could differentiate itself commercially.
+
+A developer can edit TypeScript configuration files. An ordinary merchant usually cannot.
+
+You should support both audiences.
+
+A. First-run setup wizard
+Instead of requiring buyers to understand the entire administration dashboard immediately, introduce a guided installation experience.
+
+Step 1 — Business information
+Store name
+Business email
+Country
+Address
+Default currency
+Time zone
+Step 2 — Branding
+Logo
+Favicon
+Brand colors
+Typography
+Theme
+Light/dark appearance
+Step 3 — Store type
+Computer hardware
+Photography equipment
+Gaming accessories
+Studio equipment
+Electronics
+Custom industry
+Step 4 — Catalog
+Import demonstration catalog.
+Import products from CSV.
+Start with an empty store.
+Step 5 — Payments
+Connect Stripe.
+Verify configuration.
+Confirm webhook readiness.
+Step 6 — Shipping and business rules
+Delivery options.
+Return policy.
+Discount rules.
+Referral settings.
+Step 7 — Launch checklist
+Database operational.
+Administrator configured.
+Payment configuration verified.
+Email delivery verified.
+Branding completed.
+Legal pages completed.
+Demonstration data removed.
+This feature alone would increase the perceived value of the template significantly.
+
+B. Complete white-label control
+The project already has a typed store configuration and multiple vertical presets, which is a good foundation.
+
+However, there are still Space Builds-specific values in server-side seed data, SEO content and business defaults.
+
+The objective should be that buyers can completely remove the Space Builds identity without searching through source files.
+
+Include administrative controls for
+
+Store name and identity.
+Logos and favicons.
+Homepage content.
+Hero images.
+Promotional banners.
+Navigation menus.
+Footer sections.
+Product terminology.
+Bundle terminology.
+Trust statements.
+Social accounts.
+SEO defaults.
+Email templates.
+Invoice branding.
+Order-number prefix.
+Currency formatting.
+Business policies.
+The acceptance test: configure the template as a photography equipment store and confirm that no unintended computer hardware or Space Builds references remain.
+
+C. Product image management
+This should be treated as a core merchant feature.
+
+Buyers should not need to upload images to the source repository and redeploy the application every time they add a product.
+
+Implement
+
+Image uploads from the admin dashboard.
+Persistent object storage.
+Multiple product images.
+Image reordering.
+Automatic resizing.
+WebP or AVIF optimization.
+Alt-text management.
+Image replacement and deletion.
+Media library.
+Use a storage adapter instead of tightly coupling the template to a single hosting platform.
+
+D. Catalog import and export
+For larger merchants, manually adding hundreds of products is impractical.
+
+Support
+
+CSV product import.
+CSV product export.
+Bulk stock updates.
+Bulk price updates.
+Bulk activation and deactivation.
+Category import.
+Compatibility-group import.
+Downloadable sample CSV.
+Import preview and validation.
+Clear row-specific import errors.
+This is particularly valuable for agencies migrating existing stores.
+
+5. Make the configurator your competitive advantage
+Most e-commerce templates compete on appearance.
+
+Space Builds has something more valuable: a modular product configurator with compatibility rules and progressive discounts.
+
+I would position this as the flagship product feature.
+
+Recommended improvements
+Capability	Benefit
+Required and optional slots	Flexible bundle construction
+Minimum and maximum quantities	Merchant control
+Product compatibility dependencies	Prevent incompatible combinations
+Mutually exclusive selections	More complex configurations
+Conditional slots	Dynamic configuration
+Stock-aware recommendations	Fewer failed purchases
+Bundle-specific discounts	Higher conversion potential
+Alternative product suggestions	Better recovery from unavailable items
+Saved configuration sharing	Organic customer acquisition
+Downloadable configuration summaries	Useful for quotations
+Request-a-quote option	B2B use cases
+Admin configuration preview	Easier merchant setup
+The current swap-group system is a useful foundation, but category membership alone does not establish complete technical compatibility.
+
+For example, in a PC store, an administrator may need to define relationships between
+
+Processor and motherboard socket.
+Motherboard and memory generation.
+Graphics card and power supply.
+Graphics card dimensions and case dimensions.
+Build this as a generic compatibility rule engine, not exclusively as a PC-specific system.
+
+That allows agencies to reuse it for cameras, furniture, sporting equipment, gift boxes and other customizable products.
+
+6. Frontend and user experience
+The existing six themes, mobile-first approach, comparison tools and configurator are already an attractive package.
+
+I would avoid another major visual redesign for now.
+
+Instead, concentrate on completing the experience.
+
+Required UX checks
+Mobile checkout on small screens.
+Cart persistence after refresh.
+Authentication restoration after refresh.
+Browser back-button behavior.
+Scroll position restoration.
+Loading skeletons.
+Empty states.
+Form validation.
+Payment cancellation recovery.
+Network failure recovery.
+Unavailable product handling.
+Expired session handling.
+Unsaved administrator changes.
+Confirmation before destructive actions.
+Consistent error messages.
+Clear checkout totals.
+Accessibility
+Existing color contrast tests are useful, but contrast alone does not establish WCAG compliance.
+
+Test against WCAG 2.2 AA requirements, including
+
+Keyboard navigation.
+Focus management.
+Screen reader labels.
+Modal focus trapping.
+Reduced motion preferences.
+Touch target sizes.
+Error announcements.
+Form field associations.
+Browser zoom.
+Test every theme, not just the default one.
+
+7. Performance and scalability
+Before making performance claims, establish measurable release targets.
+
+Metric	Recommended target
+Mobile Lighthouse performance	90+
+Accessibility	95+
+SEO	95+
+Best practices	95+
+Largest Contentful Paint	≤ 2.5 seconds
+Interaction to Next Paint	≤ 200 ms
+Cumulative Layout Shift	≤ 0.1
+These are proposed targets, not current measured results.
+
+Backend performance work
+Database-level catalog pagination.
+Database-level product filtering.
+Indexed search.
+Cached public configuration.
+Efficient category counts.
+Precomputed dashboard aggregates where appropriate.
+Optimized database connection pooling.
+Avoid expensive database initialization on every serverless cold start.
+Separate migration execution from normal request processing.
+Test the application with representative datasets containing thousands of products and hundreds of thousands of customer and order records before making large-store claims.
+
+8. Testing and engineering quality
+The existing 48 passing tests are a good starting point, but they do not establish production readiness.
+
+The recent PostgreSQL initialization failure demonstrates the need for integration testing against a real database.
+
+Recommended test coverage
+Test category	Required coverage
+Unit tests	Pricing, discounts, currencies, compatibility
+API integration tests	Customer, admin, catalog and order operations
+PostgreSQL tests	Fresh installation, migrations, persistence
+Stripe tests	Success, failure, retries, refunds, delayed settlement
+Inventory tests	Reservations, simultaneous purchases, restoration
+Session tests	Login, refresh, expiry, logout, password reset
+End-to-end tests	Complete customer and merchant journeys
+Accessibility tests	All six themes
+Visual regression tests	Desktop and mobile layouts
+Deployment tests	Clean installation on supported platforms
+Performance tests	Representative large-store datasets
+Introduce continuous integration
+Every GitHub change should automatically run
+
+code.txt
+Install locked dependencies
+         ↓
+TypeScript validation
+         ↓
+Code quality checks
+         ↓
+Unit tests
+         ↓
+PostgreSQL integration tests
+         ↓
+Production build
+         ↓
+End-to-end tests
+         ↓
+Release validation
+Dependency management
+The repository currently contains a tracked bun.lock, while the documented installation instructions use npm and package-lock.json is ignored.
+
+I recommend
+
+Standardize on npm for the buyer-facing distribution.
+Commit package-lock.json.
+Use npm ci for reproducible builds.
+Specify supported Node.js versions.
+Separate development dependencies from runtime dependencies.
+Introduce automated dependency maintenance.
+Run dependency checks through a supported registry.
+Reproducible installations are essential when selling source-code templates.
+
+9. Code maintainability
+A commercial template will be purchased by other developers who need to understand and extend it.
+
+Several files currently carry too many responsibilities.
+
+File	Recommended improvement
+server/app.ts	Split into domain-specific routes and services
+server/store.ts	Separate seed data, normalization and repositories
+server/adapters/postgresAdapter.ts	Separate database migrations and entity repositories
+src/App.tsx	Separate routing, authentication and application state
+src/components/AdminDashboardView.tsx	Further isolate administrative modules
+src/components/BuildConfiguratorView.tsx	Separate configuration logic from presentation
+A maintainable backend structure could look like
+
+code.txt
+server/
+├── config/
+├── db/
+│   ├── migrations/
+│   └── seeds/
+├── middleware/
+├── modules/
+│   ├── auth/
+│   ├── customers/
+│   ├── catalog/
+│   ├── inventory/
+│   ├── builds/
+│   ├── orders/
+│   ├── payments/
+│   ├── shipping/
+│   └── referrals/
+├── adapters/
+├── services/
+└── app.ts
+I would refactor incrementally alongside the functional improvements rather than rewrite the application.
+
+10. Security, privacy and operational readiness
+Before commercial launch, commission an independent security review and establish a production hardening checklist.
+
+Include
+
+Secure production configuration.
+Administrative access controls.
+Centralized request validation.
+Secure secret management.
+Appropriate rate limiting for distributed deployments.
+Customer data retention controls.
+Database backups.
+Documented restoration procedures.
+Error monitoring.
+Structured application logs.
+Administrative audit history.
+Safe file-upload handling.
+Analytics consent management.
+Privacy-friendly diagnostic reporting.
+The .gitignore should also cover local environment files, private keys, temporary database files and other local-only artifacts while retaining .env.example.
+
+11. SEO and marketing features
+Your SEO foundation is stronger than many generic templates. Server-generated metadata, structured data, sitemap support and product-specific content are useful selling points.
+
+Before release, verify
+
+Dynamic product metadata.
+Dynamic brand replacement.
+Canonical URLs.
+Accurate stock availability.
+Accurate product pricing.
+Product structured data.
+Breadcrumb structured data.
+Open Graph images.
+Social sharing previews.
+Robots directives.
+Genuine HTTP 404 responses.
+Exclusion of private account and administration pages from indexing.
+Sitemap updates following catalog edits.
+Analytics consent preferences.
+Avoid marketing the template as guaranteeing search engine rankings or AI recommendations.
+
+12. Documentation and commercial packaging
+The current repository contains numerous internal planning documents.
+
+These are useful during development but should not all appear in the customer-facing distribution.
+
+Recommended buyer package
+code.txt
+Space-Builds/
+├── source-code/
+├── documentation/
+│   ├── getting-started/
+│   ├── installation/
+│   ├── deployment/
+│   ├── database/
+│   ├── stripe/
+│   ├── branding/
+│   ├── catalog/
+│   ├── configurator/
+│   ├── administration/
+│   ├── customization/
+│   ├── troubleshooting/
+│   └── upgrades/
+├── sample-data/
+├── design-assets/
+├── changelog/
+└── README.md
+Documentation should serve two audiences
+For merchants
+
+How to launch a store.
+How to add products.
+How to configure bundles.
+How to process orders.
+How to issue refunds.
+How to change branding.
+How to manage inventory.
+For developers and agencies
+
+Architecture overview.
+Database schema.
+API documentation.
+Configuration reference.
+Environment variables.
+Theme development.
+Adding custom product types.
+Extending compatibility rules.
+Deployment and migrations.
+Updating customized installations.
+I would also include short installation and administration walkthrough videos.
+
+Licensing
+As requested, licensing implementation remains deferred.
+
+However, before publishing, complete an asset ownership and redistribution review covering product images, fonts, icons, sample branding and third-party dependencies.
+
+13. Features I would defer until after launch
+You do not need to turn Space Builds into Shopify before selling it.
+
+Avoid delaying the first release with unnecessary scope.
+
+Feature	Recommendation
+Multiple payment gateways	Do not implement
+Cryptocurrency payments	Do not implement
+Multi-vendor marketplace	Defer
+Multi-tenant SaaS platform	Defer
+Native mobile applications	Defer
+AI shopping assistant	Defer
+Advanced warehouse management	Defer
+ERP integrations	Defer
+Subscription products	Defer
+Advanced loyalty program	Defer
+Automated international tax engine	Defer
+Visual drag-and-drop page builder	Defer
+Additional themes beyond the existing six	Defer
+The objective is a reliable, customizable template, not an unnecessarily complicated commerce platform.
+
+14. Recommended implementation roadmap
+I would organize the remaining development into eight phases.
+
+Phase	Scope	Priority
+1	Deployment reliability, clean installations, demo/production separation	Critical
+2	Database scalability, migrations and transactional integrity	Critical
+3	Customer privacy, authentication and production hardening	Critical
+4	Stripe-only production payments, refunds and reconciliation	Critical
+5	Inventory, shipping, order lifecycle and transactional emails	Critical
+6	Setup wizard, white-label controls, media management and CSV imports	High
+7	Automated testing, accessibility, performance and browser validation	High
+8	Documentation, demonstration stores, packaging and release preparation	High
+Testing should accompany every phase, with Phase 7 providing comprehensive release validation.
+
+Taxes/VAT and licensing remain separate according to your previous instructions.
+
+15. How I would position Space Builds commercially
+I would not market it simply as another computer hardware website.
+
+That unnecessarily limits your potential audience.
+
+Recommended positioning
+Space Builds — White-Label E-commerce & Modular Product Configurator
+
+A customizable, full-stack commerce template for businesses selling configurable products, equipment bundles and personalized shopping experiences.
+
+Target customers
+Web development agencies.
+Freelance developers.
+Computer hardware retailers.
+Camera equipment stores.
+Gaming equipment retailers.
+Creative studio suppliers.
+Electronics merchants.
+Custom product businesses.
+Businesses selling modular equipment packages.
+Your strongest selling points
+Server-driven storefront.
+Modular bundle configurator.
+Compatibility-based product selection.
+Progressive bundle discounts.
+Six included themes.
+Merchant-controlled branding.
+Stripe Checkout.
+Customer accounts.
+Saved and shareable configurations.
+Community gallery.
+Administration dashboard.
+Self-hosted architecture.
+No artificial customer or product limits, once validated.
+16. Final release acceptance checklist
+I would not declare version 1.0 commercially ready until these conditions are satisfied.
+
+Installation
+Fresh installation works without source-code modifications.
+Demonstration works without a database or payment credentials.
+Production initializes against an empty PostgreSQL database.
+Existing installations upgrade without losing data.
+Deployment errors do not expose internal database details.
+Commerce
+Stripe payments are verified end to end.
+Duplicate payment events do not duplicate fulfillment.
+Inventory cannot be oversold.
+Refunds and cancellations function correctly.
+Shipping charges are configurable.
+Customers receive transactional emails.
+Order totals match payment-provider totals.
+Merchant experience
+Complete rebranding is possible without editing source code.
+Products and images can be managed without redeployment.
+Catalog import and export work.
+Production contains no unintended demo data.
+Administrators can manage the full order lifecycle.
+Quality
+Real PostgreSQL integration tests pass.
+End-to-end customer journeys pass.
+Mobile and desktop browser tests pass.
+Accessibility checks pass.
+Performance targets are measured.
+Backup and restoration are documented and tested.
+Independent security review is completed.
+Buyer documentation is verified against a clean installation.
+My final recommendation
+Stop adding cosmetic features for now.
+
+Space Builds already has enough visual differentiation to attract buyers. The next investment should be in reliability, commerce correctness and ease of ownership.
+
+The three most important outcomes are
+
+A buyer can deploy it without contacting you.
+A merchant can operate it without hiring a developer for routine changes.
+An agency can customize and scale it without replacing the underlying architecture.
+If we achieve those three objectives, Space Builds becomes substantially more valuable than a visually attractive storefront template.
+
+I recommend starting with Phase 1: deployment reliability and demo/production separation, followed immediately by the database architecture work. Those two phases establish the foundation for everything else.
+
+No repository changes were made during this audit.

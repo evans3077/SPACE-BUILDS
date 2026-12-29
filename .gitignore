@@ -3,3 +3,26 @@ dist/
 package-lock.json
 *.log
 .DS_Store
+
+# Local environment files (keep .env.example tracked)
+.env
+.env.*
+!.env.example
+
+# Private keys & certificates
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+
+# Temporary & local database files
+*.db
+*.sqlite
+*.sqlite3
+*.tmp
+data/*.tmp
+/tmp/space-builds-db.json
+
+# Test / browser automation artifacts
+.playwright-cli/
