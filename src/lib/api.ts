@@ -19,6 +19,7 @@ export async function apiRequest<T>(
     headers,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     signal: options.signal,
+    credentials: 'include',
   });
 
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;

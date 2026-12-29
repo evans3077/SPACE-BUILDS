@@ -58,17 +58,17 @@ import type {
 } from './admin/types';
 
 interface AdminDashboardViewProps {
-  adminToken: string | null;
+  adminAuthenticated: boolean;
   isDemoRoute?: boolean;
   onNavigateAdminMode?: (demo: boolean) => void;
   onNavigate?: (path: string) => void;
-  onAdminAuthenticated: (token: string) => void;
+  onAdminAuthenticated: () => void;
   onAdminLogout: () => void;
   onRefreshStorefront: () => Promise<void>;
 }
 
 export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
-  adminToken,
+  adminAuthenticated,
   isDemoRoute = false,
   onNavigateAdminMode,
   onNavigate,
@@ -82,7 +82,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [authError, setAuthError] = React.useState('');
   const [authLoading, setAuthLoading] = React.useState(false);
 
-  const isDemoMode = Boolean(isDemoRoute && !adminToken && storeConfig.features.enableAdminDemo);
+  const isDemoMode = Boolean(isDemoRoute && !adminAuthenticated && storeConfig.features.enableAdminDemo);
 
   const [data, setData] = React.useState<AdminOverviewPayload | null>(null);
   const [activeTab, setActiveTab] = React.useState<AdminTab>('colors');
@@ -219,10 +219,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   }, []);
 
   const loadAdminOverview = React.useCallback(async () => {
-    if (adminToken) {
-      const res = await apiRequest<AdminOverviewPayload>('/api/admin/overview', {
-        token: adminToken,
-      });
+    if (adminAuthenticated) {
+      const res = await apiRequest<AdminOverviewPayload>('/api/admin/overview');
       hydrateFromOverview(res);
       return;
     }
@@ -230,15 +228,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       const res = await apiRequest<AdminOverviewPayload>('/api/admin/demo/overview');
       hydrateFromOverview(res);
     }
-  }, [adminToken, isDemoMode, hydrateFromOverview]);
+  }, [adminAuthenticated, isDemoMode, hydrateFromOverview]);
 
   React.useEffect(() => {
-    if (adminToken || isDemoMode) {
+    if (adminAuthenticated || isDemoMode) {
       loadAdminOverview().catch((err) => setErrorBanner((err as Error).message));
     } else {
       setData(null);
     }
-  }, [adminToken, isDemoMode, loadAdminOverview]);
+  }, [adminAuthenticated, isDemoMode, loadAdminOverview]);
 
   const showNotice = (msg: string) => {
     setErrorBanner('');
@@ -268,7 +266,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     setAuthError('');
     try {
       const endpoint = authStatus?.needsClaim ? '/api/admin/auth/claim' : '/api/admin/auth/login';
-      const res = await apiRequest<{ token: string }>(endpoint, {
+      await apiRequest<{ token: string }>(endpoint, {
         method: 'POST',
         body: authStatus?.needsClaim
           ? { passcode, setupToken: setupToken.trim() || undefined }
@@ -276,7 +274,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       });
       setPasscode('');
       setSetupToken('');
-      onAdminAuthenticated(res.token);
+      onAdminAuthenticated();
     } catch (err) {
       setAuthError((err as Error).message);
     } finally {
@@ -284,7 +282,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     }
   };
 
-  if (!adminToken && !isDemoMode) {
+  if (!adminAuthenticated && !isDemoMode) {
     return (
       <AdminLoginPanel
         authStatus={authStatus}
@@ -342,7 +340,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     try {
       await apiRequest('/api/admin/themes/activate', {
         method: 'POST',
-        token: adminToken!,
         body: { themeKey },
       });
       await Promise.all([loadAdminOverview(), onRefreshStorefront()]);
@@ -366,7 +363,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     try {
       await apiRequest('/api/admin/appearance/colors', {
         method: 'PUT',
-        token: adminToken!,
         body: colorDraft,
       });
       await Promise.all([loadAdminOverview(), onRefreshStorefront()]);
@@ -384,12 +380,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       await Promise.all([
         apiRequest('/api/admin/store-profile', {
           method: 'PUT',
-          token: adminToken!,
           body: storeDraft,
         }),
         apiRequest('/api/admin/currencies', {
           method: 'PUT',
-          token: adminToken!,
           body: {
             currencies: currenciesDraft.map((c) => ({
               code: c.code,
@@ -400,7 +394,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         }),
         apiRequest('/api/admin/socials', {
           method: 'PUT',
-          token: adminToken!,
           body: { socialAccounts: socialsDraft },
         }),
       ]);
@@ -418,7 +411,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     try {
       await apiRequest(`/api/admin/builds/${encodeURIComponent(slug)}`, {
         method: 'PUT',
-        token: adminToken!,
         body: {
           placementTier: draft.placementTier,
           isActive: draft.isActive,
@@ -444,7 +436,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     try {
       await apiRequest('/api/admin/builds', {
         method: 'POST',
-        token: adminToken!,
         body: newBuildForm,
       });
       setNewBuildForm({
@@ -469,7 +460,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     try {
       await apiRequest(`/api/admin/products/${encodeURIComponent(prod.sku)}`, {
         method: 'PUT',
-        token: adminToken!,
         body: {
           priceUsd: Math.max(1, Number(edit.priceUsd) || prod.priceUsd),
           stockQty: Math.max(0, Number(edit.stockQty) || 0),
@@ -495,7 +485,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     try {
       await apiRequest(`/api/admin/products/${encodeURIComponent(sku)}`, {
         method: 'PUT',
-        token: adminToken!,
         body: { relatedAddOnSkus },
       });
       await loadAdminOverview();
@@ -512,7 +501,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     try {
       await apiRequest(`/api/admin/products/${encodeURIComponent(product.sku)}`, {
         method: 'PUT',
-        token: adminToken!,
         body: {
           salePriceUsd: isCurrentlyOnSale ? undefined : Math.round(product.priceUsd * 0.9),
           saleBadgeText: isCurrentlyOnSale ? undefined : '10% Storefront Sale',
@@ -536,7 +524,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     try {
       await apiRequest('/api/admin/products', {
         method: 'POST',
-        token: adminToken!,
         body: {
           sku: newSkuForm.sku,
           name: newSkuForm.name,
@@ -574,7 +561,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     try {
       const res = await apiRequest<{ updatedCount: number }>('/api/admin/categories/rename', {
         method: 'POST',
-        token: adminToken!,
         body: { oldSlug: renameCatOldSlug, newName: renameCatNewName.trim() },
       });
       setRenameCatNewName('');
@@ -592,7 +578,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     try {
       await apiRequest(`/api/admin/orders/${encodeURIComponent(orderNumber)}`, {
         method: 'PUT',
-        token: adminToken!,
         body: {
           status: draft.status,
           statusLabel: draft.note.trim() ? `Order ${draft.status}` : undefined,
@@ -615,12 +600,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       await Promise.all([
         apiRequest('/api/admin/referrals/rules', {
           method: 'PUT',
-          token: adminToken!,
           body: referralDraft,
         }),
         apiRequest('/api/admin/analytics', {
           method: 'PUT',
-          token: adminToken!,
           body: analyticsDraft,
         }),
       ]);
@@ -638,7 +621,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     try {
       await apiRequest('/api/admin/promotions', {
         method: 'POST',
-        token: adminToken!,
         body: {
           code: newPromoForm.code,
           title: newPromoForm.title,
@@ -667,7 +649,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     try {
       await apiRequest(`/api/admin/promotions/${encodeURIComponent(code)}`, {
         method: 'DELETE',
-        token: adminToken!,
       });
       await loadAdminOverview();
       showNotice(`Removed promo code ${code}.`);
@@ -685,7 +666,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     try {
       await apiRequest(`/api/admin/referrals/ledger/${encodeURIComponent(entryId)}`, {
         method: 'PUT',
-        token: adminToken!,
         body: { status },
       });
       await loadAdminOverview();
@@ -702,7 +682,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     try {
       await apiRequest(`/api/admin/legal/${encodeURIComponent(slug)}`, {
         method: 'PUT',
-        token: adminToken!,
         body: {
           title: doc.title,
           content: doc.content,
@@ -723,7 +702,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     try {
       await apiRequest('/api/admin/faqs', {
         method: 'POST',
-        token: adminToken!,
         body: {
           topic: newFaqForm.topic,
           topicLabel: getTopicLabelForFaqTopic(newFaqForm.topic),
@@ -758,7 +736,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     try {
       await apiRequest(`/api/admin/faqs/${encodeURIComponent(id)}`, {
         method: 'PUT',
-        token: adminToken!,
         body: {
           topic: draft.topic,
           topicLabel: getTopicLabelForFaqTopic(draft.topic),
@@ -783,7 +760,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     try {
       await apiRequest(`/api/admin/faqs/${encodeURIComponent(id)}`, {
         method: 'DELETE',
-        token: adminToken!,
       });
       await Promise.all([loadAdminOverview(), onRefreshStorefront()]);
       showNotice('Removed storefront FAQ item.');
@@ -898,7 +874,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         {!isDemoMode && (
           <button
             type="button"
-            onClick={onAdminLogout}
+            onClick={() => {
+              void apiRequest('/api/admin/auth/logout', { method: 'POST' }).catch(() => {});
+              onAdminLogout();
+            }}
             className="h-10 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] hover:border-red-500"
             style={{ borderRadius: 'var(--radius-button)' }}
           >

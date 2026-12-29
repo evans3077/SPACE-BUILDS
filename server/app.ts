@@ -30,14 +30,15 @@ import { calculateCartQuote, getAllowedSwapProductsForSlot, validateStrictCatego
 import {
   buildValidatedColorScheme,
   generatePasswordResetToken,
+  generateSessionToken,
   hashPassword,
   hashPasswordResetToken,
+  hashSessionToken,
   sanitizeExternalUrl,
-  signSessionToken,
+  SESSION_TTL_SECONDS,
   validateBrandColorInputs,
   verifyPassword,
   verifyPasswordResetHash,
-  verifySessionToken,
   type SessionTokenPayload,
 } from './security';
 import { applyProductToSavedBuild } from '../src/lib/buildBridge';
@@ -56,11 +57,17 @@ import {
 import {
   activateTheme,
   consumePasswordResetToken,
+  createSession,
+  deleteSavedBuild,
+  deleteSession,
+  findSession,
   getActiveTheme,
   getCategorySummaries,
   getDb,
   insertCustomer,
   insertOrder,
+  insertReferralLedgerEntry,
+  insertSavedBuild,
   issuePasswordResetToken,
   mutateDb,
   nextOrderNumber,
@@ -68,6 +75,8 @@ import {
   saveDb,
   updateCustomer,
   updateOrder,
+  updateReferralLedgerEntry,
+  updateSavedBuild,
 } from './store';
 
 interface AuthenticatedRequest extends Request {
@@ -88,8 +97,100 @@ function extractBearerToken(req: Request): string | undefined {
   return header.slice(7).trim();
 }
 
-function requireCustomer(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
-  const payload = verifySessionToken(extractBearerToken(req));
+const SESSION_COOKIE_NAME = 'sb_session';
+
+function parseCookies(req: Request): Record<string, string> {
+  const header = req.headers.cookie;
+  if (!header) return {};
+  const out: Record<string, string> = {};
+  for (const part of header.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq === -1) continue;
+    const key = part.slice(0, eq).trim();
+    const value = part.slice(eq + 1).trim();
+    if (key) out[key] = value;
+  }
+  return out;
+}
+
+function getSessionCookie(req: Request): string | undefined {
+  const value = parseCookies(req)[SESSION_COOKIE_NAME];
+  return value ? value : undefined;
+}
+
+function serializeSessionCookie(opts: {
+  token?: string;
+  secure: boolean;
+  maxAgeSeconds: number;
+}): string {
+  const parts = [
+    `${SESSION_COOKIE_NAME}=${opts.token || ''}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+  ];
+  if (opts.secure) parts.push('Secure');
+  parts.push(opts.token ? `Max-Age=${opts.maxAgeSeconds}` : 'Max-Age=0');
+  return parts.join('; ');
+}
+
+function setSessionCookie(res: Response, token: string, secure: boolean): void {
+  res.setHeader('Set-Cookie', serializeSessionCookie({ token, secure, maxAgeSeconds: SESSION_TTL_SECONDS }));
+}
+
+function clearSessionCookie(res: Response, secure: boolean): void {
+  res.setHeader('Set-Cookie', serializeSessionCookie({ secure, maxAgeSeconds: 0 }));
+}
+
+// Resolve the caller's session from the HttpOnly cookie first, then fall back to
+// an `Authorization: Bearer` token for API clients and automated tests. Both
+// forms carry the same opaque token and resolve through the revocable server-side
+// session store (keyed by its SHA-256 hash).
+async function resolveSession(req: Request): Promise<SessionTokenPayload | null> {
+  const raw = getSessionCookie(req) || extractBearerToken(req);
+  if (!raw) return null;
+  const tokenHash = hashSessionToken(raw);
+  let record;
+  try {
+    record = await findSession(tokenHash);
+  } catch {
+    return null;
+  }
+  if (!record) return null;
+  const expiresMs = new Date(record.expiresAt).getTime();
+  if (!Number.isFinite(expiresMs) || expiresMs <= Date.now()) {
+    await deleteSession(tokenHash).catch(() => {});
+    return null;
+  }
+  return {
+    sub: record.sub,
+    role: record.role,
+    email: record.email,
+    exp: Math.floor(expiresMs / 1000),
+  };
+}
+
+async function issueSession(
+  res: Response,
+  payload: { sub: string; role: SessionTokenPayload['role']; email: string },
+  secure: boolean
+): Promise<string> {
+  const token = generateSessionToken();
+  const now = Date.now();
+  await createSession({
+    tokenHash: hashSessionToken(token),
+    sub: payload.sub,
+    role: payload.role,
+    email: payload.email,
+    expiresAt: new Date(now + SESSION_TTL_SECONDS * 1000).toISOString(),
+    createdAt: new Date(now).toISOString(),
+  });
+  setSessionCookie(res, token, secure);
+  return token;
+}
+
+async function requireCustomer(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+  const payload = await resolveSession(req);
   if (!payload || payload.role !== 'customer') {
     res.status(401).json({ error: 'Customer authentication required.' });
     return;
@@ -98,8 +199,8 @@ function requireCustomer(req: AuthenticatedRequest, res: Response, next: NextFun
   next();
 }
 
-function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
-  const payload = verifySessionToken(extractBearerToken(req));
+async function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+  const payload = await resolveSession(req);
   if (!payload || payload.role !== 'admin') {
     res.status(401).json({ error: 'Admin authentication required.' });
     return;
@@ -496,9 +597,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     res.json(quote);
   });
 
-  app.post('/api/builds/save', (req: AuthenticatedRequest, res) => {
+  app.post('/api/builds/save', async (req: AuthenticatedRequest, res) => {
     const db = getDb();
-    const payload = verifySessionToken(extractBearerToken(req));
+    const payload = await resolveSession(req);
     const customer = payload?.role === 'customer'
       ? db.customers.find((c) => c.id === payload.sub)
       : undefined;
@@ -531,8 +632,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       cloneCount: 0,
       updatedAt: new Date().toISOString(),
     };
-    db.savedBuilds.unshift(saved);
-    saveDb(db);
+    await insertSavedBuild(saved);
     res.status(201).json({ savedBuild: saved });
   });
 
@@ -555,7 +655,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     res.json({ communityBuilds, monthlyOrdersByBuild });
   });
 
-  app.post('/api/community/builds/:id/clone', (req, res) => {
+  app.post('/api/community/builds/:id/clone', async (req, res) => {
     const db = getDb();
     const found = db.savedBuilds.find(
       (s) => s.isPublic && (s.id === req.params.id || s.shareToken === req.params.id)
@@ -565,12 +665,12 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       return;
     }
     found.cloneCount = (found.cloneCount ?? 0) + 1;
-    saveDb(db);
+    await updateSavedBuild(found);
     res.json({ savedBuild: found });
   });
 
   app.post('/api/orders/checkout', checkoutLimiter, async (req: AuthenticatedRequest, res) => {
-    const auth = verifySessionToken(extractBearerToken(req));
+    const auth = await resolveSession(req);
     const body = req.body as {
       customerEmail: string;
       customerName: string;
@@ -689,16 +789,14 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
               Math.round(orderUsd * (db.referralRules.baseRatePercent / 100) * 100) / 100;
           }
 
-          await mutateDb((draft) => {
-            draft.referralLedger.unshift({
-              id: `ref-${crypto.randomBytes(4).toString('hex')}`,
-              referrerCustomerId: referrerId,
-              orderNumber,
-              orderTotalUsd: orderUsd,
-              commissionUsd,
-              status: 'pending_hold',
-              createdAt: nowIso,
-            });
+          await insertReferralLedgerEntry({
+            id: `ref-${crypto.randomBytes(4).toString('hex')}`,
+            referrerCustomerId: referrerId,
+            orderNumber,
+            orderTotalUsd: orderUsd,
+            commissionUsd,
+            status: 'pending_hold',
+            createdAt: nowIso,
           });
         }
       }
@@ -760,7 +858,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       return;
     }
 
-    const auth = verifySessionToken(extractBearerToken(req));
+    const auth = await resolveSession(req);
     const email = String((req.body as { email?: string })?.email || '').trim().toLowerCase();
     const db = getDb();
     const targetOrderNumber = String(req.params.orderNumber || '').trim().toLowerCase();
@@ -811,7 +909,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
   });
 
   app.post('/api/orders/:orderNumber/cancel', async (req: AuthenticatedRequest, res) => {
-    const auth = verifySessionToken(extractBearerToken(req));
+    const auth = await resolveSession(req);
     const email = String((req.body as { email?: string })?.email || '').trim().toLowerCase();
 
     let updatedOrder: Order | null = null;
@@ -843,13 +941,12 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       updatedOrder = order;
       await updateOrder(order);
 
-      await mutateDb((draft) => {
-        for (const entry of draft.referralLedger) {
-          if (entry.orderNumber === order.orderNumber && entry.status === 'pending_hold') {
-            entry.status = 'voided';
-          }
+      for (const entry of db.referralLedger) {
+        if (entry.orderNumber === order.orderNumber && entry.status === 'pending_hold') {
+          entry.status = 'voided';
+          await updateReferralLedgerEntry(entry);
         }
-      });
+      }
 
       res.json({ order: updatedOrder });
     } catch (err) {
@@ -931,13 +1028,12 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
           note: event.reason || 'Payment did not complete.',
           timestamp: nowIso,
         });
-        await mutateDb((draft) => {
-          for (const ref of draft.referralLedger) {
-            if (ref.orderNumber === order.orderNumber && ref.status === 'pending_hold') {
-              ref.status = 'voided';
-            }
+        for (const ref of db.referralLedger) {
+          if (ref.orderNumber === order.orderNumber && ref.status === 'pending_hold') {
+            ref.status = 'voided';
+            await updateReferralLedgerEntry(ref);
           }
-        });
+        }
       }
       await updateOrder(order);
     }
@@ -1011,7 +1107,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       await insertCustomer(newCustomer);
       const created = newCustomer;
 
-      const token = signSessionToken({ sub: created.id, role: 'customer', email: created.email });
+      const token = await issueSession(res, { sub: created.id, role: 'customer', email: created.email }, env.isProduction);
       res.status(201).json({
         token,
         customer: {
@@ -1031,7 +1127,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     }
   });
 
-  app.post('/api/auth/login', authLimiter, (req, res) => {
+  app.post('/api/auth/login', authLimiter, async (req, res) => {
     const db = getDb();
     const { email, password } = req.body as { email?: string; password?: string };
     if (!email || !password) {
@@ -1044,7 +1140,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       res.status(401).json({ error: 'Invalid email or password.' });
       return;
     }
-    const token = signSessionToken({ sub: customer.id, role: 'customer', email: customer.email });
+    const token = await issueSession(res, { sub: customer.id, role: 'customer', email: customer.email }, env.isProduction);
     res.json({
       token,
       customer: {
@@ -1155,11 +1251,11 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       await updateCustomer(customer);
       const updatedCustomer = customer;
 
-      const token = signSessionToken({
-        sub: updatedCustomer.id,
-        role: 'customer',
-        email: updatedCustomer.email,
-      });
+      const token = await issueSession(
+        res,
+        { sub: updatedCustomer.id, role: 'customer', email: updatedCustomer.email },
+        env.isProduction
+      );
       res.json({
         token,
         customer: {
@@ -1177,6 +1273,39 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       }
       throw err;
     }
+  });
+
+  app.get('/api/auth/session', async (req, res) => {
+    const payload = await resolveSession(req);
+    if (payload?.role !== 'customer') {
+      res.json({ authenticated: false });
+      return;
+    }
+    const customer = getDb().customers.find((c) => c.id === payload.sub);
+    if (!customer) {
+      res.json({ authenticated: false });
+      return;
+    }
+    res.json({
+      authenticated: true,
+      role: 'customer',
+      customer: {
+        id: customer.id,
+        email: customer.email,
+        fullName: customer.fullName,
+        referralCode: customer.referralCode,
+        createdAt: customer.createdAt,
+      },
+    });
+  });
+
+  app.post('/api/auth/logout', async (req, res) => {
+    const raw = getSessionCookie(req) || extractBearerToken(req);
+    if (raw) {
+      await deleteSession(hashSessionToken(raw)).catch(() => {});
+    }
+    clearSessionCookie(res, env.isProduction);
+    res.json({ ok: true });
   });
 
   app.get('/api/account/me', requireCustomer, (req: AuthenticatedRequest, res) => {
@@ -1221,7 +1350,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     });
   });
 
-  app.patch('/api/account/builds/:id', requireCustomer, (req: AuthenticatedRequest, res) => {
+  app.patch('/api/account/builds/:id', requireCustomer, async (req: AuthenticatedRequest, res) => {
     const db = getDb();
     const saved = db.savedBuilds.find(
       (b) => b.id === req.params.id && b.customerId === req.auth!.sub
@@ -1281,11 +1410,11 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     }
 
     saved.updatedAt = new Date().toISOString();
-    saveDb(db);
+    await updateSavedBuild(saved);
     res.json({ savedBuild: saved, appliedAction, targetSlotLabel });
   });
 
-  app.delete('/api/account/builds/:id', requireCustomer, (req: AuthenticatedRequest, res) => {
+  app.delete('/api/account/builds/:id', requireCustomer, async (req: AuthenticatedRequest, res) => {
     const db = getDb();
     const idx = db.savedBuilds.findIndex(
       (b) => b.id === req.params.id && b.customerId === req.auth!.sub
@@ -1294,8 +1423,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       res.status(404).json({ error: 'Saved build not found.' });
       return;
     }
-    db.savedBuilds.splice(idx, 1);
-    saveDb(db);
+    await deleteSavedBuild(String(req.params.id));
     res.json({ deleted: true });
   });
 
@@ -1355,7 +1483,11 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
         db.adminCredentialHash = hashPassword(passcode);
         db.adminSetupConsumed = true;
       });
-      const token = signSessionToken({ sub: 'admin-owner', role: 'admin', email: 'admin@spacebuilds' });
+      const token = await issueSession(
+        res,
+        { sub: 'admin-owner', role: 'admin', email: 'admin@spacebuilds' },
+        env.isProduction
+      );
       res.status(201).json({ token });
     } catch (err) {
       if ((err as Error).message === 'ALREADY_CLAIMED') {
@@ -1366,7 +1498,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     }
   });
 
-  app.post('/api/admin/auth/login', adminAuthLimiter, (req, res) => {
+  app.post('/api/admin/auth/login', adminAuthLimiter, async (req, res) => {
     const db = getDb();
     const { passcode } = req.body as { passcode?: string };
     if (!passcode) {
@@ -1384,8 +1516,30 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       res.status(401).json({ error: 'Invalid admin credentials.' });
       return;
     }
-    const token = signSessionToken({ sub: 'admin-owner', role: 'admin', email: 'admin@spacebuilds' });
+    const token = await issueSession(
+      res,
+      { sub: 'admin-owner', role: 'admin', email: 'admin@spacebuilds' },
+      env.isProduction
+    );
     res.json({ token });
+  });
+
+  app.get('/api/admin/auth/session', async (req, res) => {
+    const payload = await resolveSession(req);
+    if (payload?.role !== 'admin') {
+      res.json({ authenticated: false });
+      return;
+    }
+    res.json({ authenticated: true, role: 'admin' });
+  });
+
+  app.post('/api/admin/auth/logout', async (req, res) => {
+    const raw = getSessionCookie(req) || extractBearerToken(req);
+    if (raw) {
+      await deleteSession(hashSessionToken(raw)).catch(() => {});
+    }
+    clearSessionCookie(res, env.isProduction);
+    res.json({ ok: true });
   });
 
   app.get('/api/admin/demo/overview', (_req, res) => {
@@ -1940,7 +2094,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     res.json({ promotions: db.promotions });
   });
 
-  app.put('/api/admin/referrals/ledger/:id', requireAdmin, (req, res) => {
+  app.put('/api/admin/referrals/ledger/:id', requireAdmin, async (req, res) => {
     const db = getDb();
     const entry = db.referralLedger.find((r) => r.id === req.params.id);
     if (!entry) {
@@ -1953,7 +2107,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       return;
     }
     entry.status = status;
-    saveDb(db);
+    await updateReferralLedgerEntry(entry);
     res.json({ entry });
   });
 

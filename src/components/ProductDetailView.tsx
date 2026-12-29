@@ -34,7 +34,7 @@ interface ProductDetailViewProps {
   allBuilds?: CustomBuild[];
   currency: CurrencyConfig;
   layoutVariant?: StorefrontLayoutVariant;
-  customerToken?: string | null;
+  customerAuthenticated?: boolean;
   customerSavedBuilds?: SavedBuild[];
   onSavedBuildUpdated?: (savedBuild: SavedBuild) => void;
   onResumeSavedBuild?: (savedBuild: SavedBuild) => void;
@@ -55,7 +55,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   allBuilds = [],
   currency,
   layoutVariant = 'command-deck',
-  customerToken = null,
+  customerAuthenticated = false,
   customerSavedBuilds = [],
   onSavedBuildUpdated,
   onResumeSavedBuild,
@@ -656,7 +656,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   : match.matchType === 'compatible_swap' && match.matchedSlot
                     ? `Compatible swap · ${match.matchedSlot.roleLabel}`
                     : 'Compatible companion add-on';
-              const matchingSavedBuilds = customerToken
+              const matchingSavedBuilds = customerAuthenticated
                 ? customerSavedBuilds.filter((sb) => sb.buildSlug === match.build.slug)
                 : [];
               const targetSavedId =
@@ -665,7 +665,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               const cardFeedback = savedUpdateStatus[match.build.slug];
 
               const handleUpdateSavedBuild = async () => {
-                if (!customerToken || !targetSaved || !product) return;
+                if (!customerAuthenticated || !targetSaved || !product) return;
                 setUpdatingSavedBuildSlug(match.build.slug);
                 setSavedUpdateStatus((prev) => {
                   const next = { ...prev };
@@ -679,7 +679,6 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                     targetSlotLabel?: string;
                   }>(`/api/account/builds/${encodeURIComponent(targetSaved.id)}`, {
                     method: 'PATCH',
-                    token: customerToken,
                     body: { addProductSku: product.sku },
                   });
                   onSavedBuildUpdated?.(res.savedBuild);

@@ -29,6 +29,7 @@ import type {
   CustomerRecord,
   PasswordResetRecord,
   ProcessedWebhookEvent,
+  SessionRecord,
   SpaceBuildsDatabase,
   StoreRepository,
 } from './adapters/types';
@@ -40,6 +41,7 @@ export type {
   CustomerRecord,
   PasswordResetRecord,
   ProcessedWebhookEvent,
+  SessionRecord,
   SpaceBuildsDatabase,
   StoreRepository,
 };
@@ -1621,6 +1623,38 @@ export function consumePasswordResetToken(id: string, consumedAt: string): Promi
 
 export function recordWebhookEvent(event: ProcessedWebhookEvent): Promise<boolean> {
   return getRepository().recordWebhookEvent(event);
+}
+
+export function insertSavedBuild(record: SavedBuild): Promise<void> {
+  return getRepository().insertSavedBuild(record);
+}
+
+export function updateSavedBuild(record: SavedBuild): Promise<void> {
+  return getRepository().updateSavedBuild(record);
+}
+
+export function deleteSavedBuild(id: string): Promise<void> {
+  return getRepository().deleteSavedBuild(id);
+}
+
+export function insertReferralLedgerEntry(entry: ReferralLedgerEntry): Promise<void> {
+  return getRepository().insertReferralLedgerEntry(entry);
+}
+
+export function updateReferralLedgerEntry(entry: ReferralLedgerEntry): Promise<void> {
+  return getRepository().updateReferralLedgerEntry(entry);
+}
+
+export function createSession(record: SessionRecord): Promise<void> {
+  return getRepository().createSession(record);
+}
+
+export function findSession(tokenHash: string): Promise<SessionRecord | null> {
+  return getRepository().findSession(tokenHash);
+}
+
+export function deleteSession(tokenHash: string): Promise<void> {
+  return getRepository().deleteSession(tokenHash);
 }
 
 export function getCategorySummaries(db: SpaceBuildsDatabase): CategorySummary[] {

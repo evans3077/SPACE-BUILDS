@@ -45,6 +45,15 @@ export interface ProcessedWebhookEvent {
   processedAt: string;
 }
 
+export interface SessionRecord {
+  tokenHash: string;
+  sub: string;
+  role: 'customer' | 'admin' | 'admin_demo';
+  email: string;
+  expiresAt: string;
+  createdAt: string;
+}
+
 export interface SpaceBuildsDatabase {
   catalogSeedVersion?: number;
   adminCredentialHash: string | null;
@@ -90,5 +99,17 @@ export interface StoreRepository {
   issuePasswordResetToken(record: PasswordResetRecord): Promise<void>;
   consumePasswordResetToken(id: string, consumedAt: string): Promise<boolean>;
   recordWebhookEvent(event: ProcessedWebhookEvent): Promise<boolean>;
+  // Saved builds & referral ledger are also unbounded, high-write collections,
+  // so they live in dedicated relational tables rather than the config document.
+  insertSavedBuild(record: SavedBuild): Promise<void>;
+  updateSavedBuild(record: SavedBuild): Promise<void>;
+  deleteSavedBuild(id: string): Promise<void>;
+  insertReferralLedgerEntry(entry: ReferralLedgerEntry): Promise<void>;
+  updateReferralLedgerEntry(entry: ReferralLedgerEntry): Promise<void>;
+  // Server-side sessions. Opaque tokens are hashed (SHA-256) before storage so a
+  // database leak never exposes usable credentials. Revocation = row deletion.
+  createSession(record: SessionRecord): Promise<void>;
+  findSession(tokenHash: string): Promise<SessionRecord | null>;
+  deleteSession(tokenHash: string): Promise<void>;
   close?(): Promise<void>;
 }

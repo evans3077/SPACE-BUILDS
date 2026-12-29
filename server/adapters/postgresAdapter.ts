@@ -2,11 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Pool } from 'pg';
 import type { PoolClient } from 'pg';
-import type { Order } from '../../src/types';
+import type { Order, ReferralLedgerEntry, SavedBuild } from '../../src/types';
 import type {
   CustomerRecord,
   PasswordResetRecord,
   ProcessedWebhookEvent,
+  SessionRecord,
   SpaceBuildsDatabase,
   StoreRepository,
 } from './types';
@@ -21,6 +22,8 @@ const SNAPSHOT_DOC_KEY = 'primary_store';
 const TABLE_BACKED_KEYS = [
   'orders',
   'customers',
+  'savedBuilds',
+  'referralLedger',
   'passwordResetTokens',
   'processedWebhookEvents',
 ] as const;
@@ -28,6 +31,8 @@ const TABLE_BACKED_KEYS = [
 interface EntityState {
   orders: Order[];
   customers: CustomerRecord[];
+  savedBuilds: SavedBuild[];
+  referralLedger: ReferralLedgerEntry[];
   passwordResetTokens: PasswordResetRecord[];
   processedWebhookEvents: ProcessedWebhookEvent[];
 }
@@ -36,6 +41,8 @@ function extractEntities(db: SpaceBuildsDatabase): EntityState {
   return {
     orders: db.orders || [],
     customers: db.customers || [],
+    savedBuilds: db.savedBuilds || [],
+    referralLedger: db.referralLedger || [],
     passwordResetTokens: db.passwordResetTokens || [],
     processedWebhookEvents: db.processedWebhookEvents || [],
   };
@@ -53,6 +60,8 @@ function cloneEntities(entities: EntityState): EntityState {
   return {
     orders: [...entities.orders],
     customers: [...entities.customers],
+    savedBuilds: [...entities.savedBuilds],
+    referralLedger: [...entities.referralLedger],
     passwordResetTokens: [...entities.passwordResetTokens],
     processedWebhookEvents: [...entities.processedWebhookEvents],
   };
@@ -156,6 +165,46 @@ async function insertWebhookEventIgnore(
   );
 }
 
+async function upsertSavedBuild(client: PoolClient, record: SavedBuild): Promise<void> {
+  await client.query(
+    `INSERT INTO sb_saved_builds (id, customer_id, payload, updated_at)
+     VALUES ($1, $2, $3::jsonb, COALESCE($4::timestamptz, NOW()))
+     ON CONFLICT (id) DO UPDATE SET
+       customer_id = EXCLUDED.customer_id,
+       payload = EXCLUDED.payload,
+       updated_at = EXCLUDED.updated_at`,
+    [record.id, record.customerId ?? null, JSON.stringify(record), record.updatedAt ?? null]
+  );
+}
+
+async function upsertReferralLedgerEntry(
+  client: PoolClient,
+  record: ReferralLedgerEntry
+): Promise<void> {
+  await client.query(
+    `INSERT INTO sb_referral_ledger
+       (id, referrer_customer_id, order_number, order_total_usd, commission_usd, status, payload, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, COALESCE($8::timestamptz, NOW()))
+     ON CONFLICT (id) DO UPDATE SET
+       referrer_customer_id = EXCLUDED.referrer_customer_id,
+       order_number = EXCLUDED.order_number,
+       order_total_usd = EXCLUDED.order_total_usd,
+       commission_usd = EXCLUDED.commission_usd,
+       status = EXCLUDED.status,
+       payload = EXCLUDED.payload`,
+    [
+      record.id,
+      record.referrerCustomerId,
+      record.orderNumber,
+      record.orderTotalUsd,
+      record.commissionUsd,
+      record.status,
+      JSON.stringify(record),
+      record.createdAt ?? null,
+    ]
+  );
+}
+
 const EMBEDDED_INIT_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS sb_store_documents (
   doc_key TEXT PRIMARY KEY,
@@ -210,6 +259,39 @@ CREATE TABLE IF NOT EXISTS sb_webhook_events (
   order_number TEXT,
   processed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS sb_saved_builds (
+  id TEXT PRIMARY KEY,
+  customer_id TEXT,
+  payload JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sb_saved_builds_customer ON sb_saved_builds (customer_id);
+
+CREATE TABLE IF NOT EXISTS sb_referral_ledger (
+  id TEXT PRIMARY KEY,
+  referrer_customer_id TEXT NOT NULL,
+  order_number TEXT NOT NULL,
+  order_total_usd NUMERIC(14, 2) NOT NULL,
+  commission_usd NUMERIC(14, 2) NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending_hold',
+  payload JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sb_referral_ledger_order ON sb_referral_ledger (order_number);
+
+CREATE TABLE IF NOT EXISTS sb_sessions (
+  token_hash TEXT PRIMARY KEY,
+  sub TEXT NOT NULL,
+  role TEXT NOT NULL,
+  email TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sb_sessions_expires ON sb_sessions (expires_at);
 
 CREATE SEQUENCE IF NOT EXISTS sb_order_seq START WITH 2000 INCREMENT BY 1;
 `;
@@ -426,6 +508,91 @@ export class PostgresStoreAdapter implements StoreRepository {
     return isNew;
   }
 
+  async insertSavedBuild(record: SavedBuild): Promise<void> {
+    await this.withTx(async (client) => {
+      await upsertSavedBuild(client, record);
+    });
+    const db = this.getSnapshot();
+    if (!db.savedBuilds.some((s) => s.id === record.id)) db.savedBuilds.unshift(record);
+  }
+
+  async updateSavedBuild(record: SavedBuild): Promise<void> {
+    await this.withTx(async (client) => {
+      await upsertSavedBuild(client, record);
+    });
+    const db = this.getSnapshot();
+    const idx = db.savedBuilds.findIndex((s) => s.id === record.id);
+    if (idx >= 0) db.savedBuilds[idx] = record;
+  }
+
+  async deleteSavedBuild(id: string): Promise<void> {
+    await this.withTx(async (client) => {
+      await client.query('DELETE FROM sb_saved_builds WHERE id = $1', [id]);
+    });
+    const db = this.getSnapshot();
+    const idx = db.savedBuilds.findIndex((s) => s.id === id);
+    if (idx >= 0) db.savedBuilds.splice(idx, 1);
+  }
+
+  async insertReferralLedgerEntry(entry: ReferralLedgerEntry): Promise<void> {
+    await this.withTx(async (client) => {
+      await upsertReferralLedgerEntry(client, entry);
+    });
+    const db = this.getSnapshot();
+    if (!db.referralLedger.some((e) => e.id === entry.id)) db.referralLedger.unshift(entry);
+  }
+
+  async updateReferralLedgerEntry(entry: ReferralLedgerEntry): Promise<void> {
+    await this.withTx(async (client) => {
+      await upsertReferralLedgerEntry(client, entry);
+    });
+    const db = this.getSnapshot();
+    const idx = db.referralLedger.findIndex((e) => e.id === entry.id);
+    if (idx >= 0) db.referralLedger[idx] = entry;
+  }
+
+  async createSession(record: SessionRecord): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO sb_sessions (token_hash, sub, role, email, expires_at, created_at)
+       VALUES ($1, $2, $3, $4, $5::timestamptz, $6::timestamptz)
+       ON CONFLICT (token_hash) DO NOTHING`,
+      [record.tokenHash, record.sub, record.role, record.email, record.expiresAt, record.createdAt]
+    );
+    // Opportunistically purge expired sessions so the table stays bounded.
+    await this.pool
+      .query(`DELETE FROM sb_sessions WHERE expires_at < NOW()`)
+      .catch(() => {});
+  }
+
+  async findSession(tokenHash: string): Promise<SessionRecord | null> {
+    const res = await this.pool.query<{
+      token_hash: string;
+      sub: string;
+      role: string;
+      email: string;
+      expires_at: Date;
+      created_at: Date;
+    }>(
+      `SELECT token_hash, sub, role, email, expires_at, created_at
+       FROM sb_sessions WHERE token_hash = $1`,
+      [tokenHash]
+    );
+    const row = res.rows[0];
+    if (!row) return null;
+    return {
+      tokenHash: row.token_hash,
+      sub: row.sub,
+      role: row.role as SessionRecord['role'],
+      email: row.email,
+      expiresAt: row.expires_at.toISOString(),
+      createdAt: row.created_at.toISOString(),
+    };
+  }
+
+  async deleteSession(tokenHash: string): Promise<void> {
+    await this.pool.query(`DELETE FROM sb_sessions WHERE token_hash = $1`, [tokenHash]);
+  }
+
   async close(): Promise<void> {
     await this.pool.end();
   }
@@ -496,9 +663,18 @@ export class PostgresStoreAdapter implements StoreRepository {
        FROM sb_webhook_events ORDER BY processed_at ASC`
     );
 
+    const savedBuilds = await client.query<{ payload: SavedBuild }>(
+      'SELECT payload FROM sb_saved_builds ORDER BY updated_at DESC'
+    );
+    const referralLedger = await client.query<{ payload: ReferralLedgerEntry }>(
+      'SELECT payload FROM sb_referral_ledger ORDER BY created_at DESC'
+    );
+
     return {
       orders: orders.rows.map((r) => r.payload),
       customers: customers.rows.map((r) => r.payload),
+      savedBuilds: savedBuilds.rows.map((r) => r.payload),
+      referralLedger: referralLedger.rows.map((r) => r.payload),
       passwordResetTokens: tokens.rows.map((r) => ({
         id: r.id,
         customerId: r.customer_id,
@@ -570,6 +746,26 @@ export class PostgresStoreAdapter implements StoreRepository {
         eventDiff.deletes,
       ]);
     }
+
+    const savedBuildDiff = diffByKey(beforeEntities.savedBuilds, afterEntities.savedBuilds, (s) => s.id);
+    for (const record of savedBuildDiff.upserts) await upsertSavedBuild(client, record);
+    if (savedBuildDiff.deletes.length > 0) {
+      await client.query('DELETE FROM sb_saved_builds WHERE id = ANY($1::text[])', [
+        savedBuildDiff.deletes,
+      ]);
+    }
+
+    const referralDiff = diffByKey(
+      beforeEntities.referralLedger,
+      afterEntities.referralLedger,
+      (e) => e.id
+    );
+    for (const entry of referralDiff.upserts) await upsertReferralLedgerEntry(client, entry);
+    if (referralDiff.deletes.length > 0) {
+      await client.query('DELETE FROM sb_referral_ledger WHERE id = ANY($1::text[])', [
+        referralDiff.deletes,
+      ]);
+    }
   }
 
   private async backfillEntities(client: PoolClient, entities: EntityState): Promise<void> {
@@ -578,6 +774,8 @@ export class PostgresStoreAdapter implements StoreRepository {
     for (const record of entities.passwordResetTokens) await insertResetToken(client, record);
     for (const order of entities.orders) await upsertOrder(client, order);
     for (const event of entities.processedWebhookEvents) await insertWebhookEventIgnore(client, event);
+    for (const record of entities.savedBuilds) await upsertSavedBuild(client, record);
+    for (const entry of entities.referralLedger) await upsertReferralLedgerEntry(client, entry);
 
     const maxSeq = entities.orders.reduce((max, o) => {
       const match = o.orderNumber.match(/^SB-\d{4}-(\d+)$/);

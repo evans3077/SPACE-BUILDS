@@ -32,7 +32,6 @@ interface CartDrawerProps {
   paymentCapabilities?: StorefrontBootstrap['paymentCapabilities'];
   standaloneItems: CartQuoteLineInput[];
   buildGroups: CartQuoteBuildGroupInput[];
-  customerToken: string | null;
   customerEmail?: string;
   customerName?: string;
   capturedReferralCode: string;
@@ -50,7 +49,6 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   paymentCapabilities,
   standaloneItems,
   buildGroups,
-  customerToken,
   customerEmail = '',
   customerName = '',
   capturedReferralCode,
@@ -182,7 +180,6 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         payment?: CheckoutPaymentResult;
       }>('/api/orders/checkout', {
         method: 'POST',
-        token: customerToken,
         body: {
           customerName: buyerName,
           customerEmail: buyerEmail,

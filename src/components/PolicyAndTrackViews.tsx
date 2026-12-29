@@ -141,7 +141,6 @@ interface OrderTrackViewProps {
     supportsRetry: boolean;
   };
   paymentRedirectHint?: string;
-  customerToken?: string | null;
   onNavigate?: (path: string) => void;
 }
 
@@ -167,7 +166,6 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
   initialOrderNumber = storeConfig.seo.sampleOrderNumber,
   paymentCapabilities,
   paymentRedirectHint = '',
-  customerToken = null,
   onNavigate,
 }) => {
   const [orderNumber, setOrderNumber] = React.useState(initialOrderNumber);
@@ -239,7 +237,6 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
         payment: { checkoutUrl?: string; message: string };
       }>(`/api/orders/${encodeURIComponent(order.orderNumber)}/retry-payment`, {
         method: 'POST',
-        token: customerToken,
         body: { email: email.trim() || undefined },
       });
       if (res.payment.checkoutUrl) {
@@ -265,7 +262,6 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
         `/api/orders/${encodeURIComponent(order.orderNumber)}/cancel`,
         {
           method: 'POST',
-          token: customerToken,
           body: { email: email.trim() || undefined },
         }
       );

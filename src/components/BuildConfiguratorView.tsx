@@ -99,7 +99,7 @@ interface BuildConfiguratorViewProps {
   onOpenAccount?: () => void;
   onOpenCommunity?: (buildSlug?: string) => void;
   onSavedBuildCreated?: (saved: SavedBuild) => void;
-  customerToken: string | null;
+  customerAuthenticated: boolean;
   initialResumeBuild?: SavedBuild | null;
   preselectedSku?: string;
   onBackHome: () => void;
@@ -148,7 +148,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
   onOpenAccount,
   onOpenCommunity,
   onSavedBuildCreated,
-  customerToken,
+  customerAuthenticated,
   initialResumeBuild,
   preselectedSku,
   onBackHome,
@@ -531,7 +531,6 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
     try {
       const res = await apiRequest<{ savedBuild: SavedBuild }>('/api/builds/save', {
         method: 'POST',
-        token: customerToken,
         body: {
           buildSlug: build.slug,
           customName: customName.trim() || build.name,
@@ -549,7 +548,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
       setSaveMessage(
         res.savedBuild.isPublic
           ? `Published "${res.savedBuild.customName}" to the Community Gallery.`
-          : customerToken
+          : customerAuthenticated
             ? `Saved "${res.savedBuild.customName}" to your account.`
             : `Snapshot saved! Copy your share link below or sign in to keep it in your portal.`
       );
@@ -855,7 +854,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                 className="inline-flex h-8 items-center gap-1 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 font-semibold text-[var(--brand-primary-ink)] hover:border-[var(--brand-primary)]"
                 style={{ borderRadius: 'var(--radius-button)' }}
               >
-                {customerToken ? 'View in My Builds' : 'Sign In to Sync'}
+                {customerAuthenticated ? 'View in My Builds' : 'Sign In to Sync'}
               </button>
             )}
           </div>

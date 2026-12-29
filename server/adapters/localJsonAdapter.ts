@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Order } from '../../src/types';
+import type { Order, ReferralLedgerEntry, SavedBuild } from '../../src/types';
 import type {
   CustomerRecord,
   PasswordResetRecord,
   ProcessedWebhookEvent,
+  SessionRecord,
   SpaceBuildsDatabase,
   StoreRepository,
 } from './types';
@@ -17,6 +18,9 @@ export class LocalJsonStoreAdapter implements StoreRepository {
   private readonly normalizeLoaded: (raw: SpaceBuildsDatabase) => SpaceBuildsDatabase;
   private cache: SpaceBuildsDatabase | null = null;
   private writeQueue: Promise<void> = Promise.resolve();
+  // Sessions are ephemeral by design: never serialized to the JSON document so a
+  // config snapshot can never resurrect a revoked session after a cold reload.
+  private readonly sessions = new Map<string, SessionRecord>();
 
   constructor(options: {
     filePath: string | null;
@@ -176,5 +180,62 @@ export class LocalJsonStoreAdapter implements StoreRepository {
       }
     });
     return isNew;
+  }
+
+  async insertSavedBuild(record: SavedBuild): Promise<void> {
+    await this.mutate((db) => {
+      if (!db.savedBuilds.some((s) => s.id === record.id)) db.savedBuilds.unshift(record);
+    });
+  }
+
+  async updateSavedBuild(record: SavedBuild): Promise<void> {
+    await this.mutate((db) => {
+      const idx = db.savedBuilds.findIndex((s) => s.id === record.id);
+      if (idx >= 0) db.savedBuilds[idx] = record;
+    });
+  }
+
+  async deleteSavedBuild(id: string): Promise<void> {
+    await this.mutate((db) => {
+      const idx = db.savedBuilds.findIndex((s) => s.id === id);
+      if (idx >= 0) db.savedBuilds.splice(idx, 1);
+    });
+  }
+
+  async insertReferralLedgerEntry(entry: ReferralLedgerEntry): Promise<void> {
+    await this.mutate((db) => {
+      if (!db.referralLedger.some((e) => e.id === entry.id)) db.referralLedger.unshift(entry);
+    });
+  }
+
+  async updateReferralLedgerEntry(entry: ReferralLedgerEntry): Promise<void> {
+    await this.mutate((db) => {
+      const idx = db.referralLedger.findIndex((e) => e.id === entry.id);
+      if (idx >= 0) db.referralLedger[idx] = entry;
+    });
+  }
+
+  async createSession(record: SessionRecord): Promise<void> {
+    const now = Date.now();
+    for (const [hash, existing] of this.sessions) {
+      if (new Date(existing.expiresAt).getTime() <= now) {
+        this.sessions.delete(hash);
+      }
+    }
+    this.sessions.set(record.tokenHash, record);
+  }
+
+  async findSession(tokenHash: string): Promise<SessionRecord | null> {
+    const record = this.sessions.get(tokenHash);
+    if (!record) return null;
+    if (new Date(record.expiresAt).getTime() <= Date.now()) {
+      this.sessions.delete(tokenHash);
+      return null;
+    }
+    return record;
+  }
+
+  async deleteSession(tokenHash: string): Promise<void> {
+    this.sessions.delete(tokenHash);
   }
 }

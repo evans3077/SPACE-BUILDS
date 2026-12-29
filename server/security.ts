@@ -5,11 +5,6 @@ import {
   normalizeHex,
   pickContrastForeground,
 } from '../src/theme/contrast';
-import { validateEnvConfig } from './env';
-
-function getSessionSecret(): string {
-  return validateEnvConfig().sessionSecret;
-}
 
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -34,45 +29,14 @@ export interface SessionTokenPayload {
   exp: number;
 }
 
-export function signSessionToken(
-  payload: Omit<SessionTokenPayload, 'exp'>,
-  ttlSeconds = 60 * 60 * 24 * 7
-): string {
-  const fullPayload: SessionTokenPayload = {
-    ...payload,
-    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
-  };
-  const encoded = Buffer.from(JSON.stringify(fullPayload), 'utf8').toString('base64url');
-  const sig = crypto
-    .createHmac('sha256', getSessionSecret())
-    .update(encoded)
-    .digest('base64url');
-  return `${encoded}.${sig}`;
+export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
+
+export function generateSessionToken(): string {
+  return crypto.randomBytes(32).toString('base64url');
 }
 
-export function verifySessionToken(token: string | undefined): SessionTokenPayload | null {
-  if (!token) return null;
-  const parts = token.split('.');
-  if (parts.length !== 2) return null;
-  const [encoded, sig] = parts;
-  const expectedSig = crypto
-    .createHmac('sha256', getSessionSecret())
-    .update(encoded)
-    .digest('base64url');
-  const sigBuf = Buffer.from(sig);
-  const expBuf = Buffer.from(expectedSig);
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-    return null;
-  }
-  try {
-    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as SessionTokenPayload;
-    if (!parsed.exp || parsed.exp < Math.floor(Date.now() / 1000)) {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
+export function hashSessionToken(rawToken: string): string {
+  return crypto.createHash('sha256').update(rawToken.trim(), 'utf8').digest('hex');
 }
 
 const HEX_REGEX = /^#[0-9A-Fa-f]{6}$/;

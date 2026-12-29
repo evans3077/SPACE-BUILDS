@@ -727,6 +727,9 @@ var LocalJsonStoreAdapter = class {
   normalizeLoaded;
   cache = null;
   writeQueue = Promise.resolve();
+  // Sessions are ephemeral by design: never serialized to the JSON document so a
+  // config snapshot can never resurrect a revoked session after a cold reload.
+  sessions = /* @__PURE__ */ new Map();
   constructor(options) {
     this.adapterName = options.mode;
     this.filePath = options.mode === "memory" ? null : options.filePath;
@@ -865,6 +868,55 @@ var LocalJsonStoreAdapter = class {
     });
     return isNew;
   }
+  async insertSavedBuild(record) {
+    await this.mutate((db) => {
+      if (!db.savedBuilds.some((s) => s.id === record.id)) db.savedBuilds.unshift(record);
+    });
+  }
+  async updateSavedBuild(record) {
+    await this.mutate((db) => {
+      const idx = db.savedBuilds.findIndex((s) => s.id === record.id);
+      if (idx >= 0) db.savedBuilds[idx] = record;
+    });
+  }
+  async deleteSavedBuild(id) {
+    await this.mutate((db) => {
+      const idx = db.savedBuilds.findIndex((s) => s.id === id);
+      if (idx >= 0) db.savedBuilds.splice(idx, 1);
+    });
+  }
+  async insertReferralLedgerEntry(entry) {
+    await this.mutate((db) => {
+      if (!db.referralLedger.some((e) => e.id === entry.id)) db.referralLedger.unshift(entry);
+    });
+  }
+  async updateReferralLedgerEntry(entry) {
+    await this.mutate((db) => {
+      const idx = db.referralLedger.findIndex((e) => e.id === entry.id);
+      if (idx >= 0) db.referralLedger[idx] = entry;
+    });
+  }
+  async createSession(record) {
+    const now = Date.now();
+    for (const [hash, existing] of this.sessions) {
+      if (new Date(existing.expiresAt).getTime() <= now) {
+        this.sessions.delete(hash);
+      }
+    }
+    this.sessions.set(record.tokenHash, record);
+  }
+  async findSession(tokenHash) {
+    const record = this.sessions.get(tokenHash);
+    if (!record) return null;
+    if (new Date(record.expiresAt).getTime() <= Date.now()) {
+      this.sessions.delete(tokenHash);
+      return null;
+    }
+    return record;
+  }
+  async deleteSession(tokenHash) {
+    this.sessions.delete(tokenHash);
+  }
 };
 
 // server/adapters/postgresAdapter.ts
@@ -875,6 +927,8 @@ var SNAPSHOT_DOC_KEY = "primary_store";
 var TABLE_BACKED_KEYS = [
   "orders",
   "customers",
+  "savedBuilds",
+  "referralLedger",
   "passwordResetTokens",
   "processedWebhookEvents"
 ];
@@ -882,6 +936,8 @@ function extractEntities(db) {
   return {
     orders: db.orders || [],
     customers: db.customers || [],
+    savedBuilds: db.savedBuilds || [],
+    referralLedger: db.referralLedger || [],
     passwordResetTokens: db.passwordResetTokens || [],
     processedWebhookEvents: db.processedWebhookEvents || []
   };
@@ -897,6 +953,8 @@ function cloneEntities(entities) {
   return {
     orders: [...entities.orders],
     customers: [...entities.customers],
+    savedBuilds: [...entities.savedBuilds],
+    referralLedger: [...entities.referralLedger],
     passwordResetTokens: [...entities.passwordResetTokens],
     processedWebhookEvents: [...entities.processedWebhookEvents]
   };
@@ -987,6 +1045,41 @@ async function insertWebhookEventIgnore(client, event) {
     [event.eventId, event.provider, event.eventType, event.orderNumber ?? null, event.processedAt]
   );
 }
+async function upsertSavedBuild(client, record) {
+  await client.query(
+    `INSERT INTO sb_saved_builds (id, customer_id, payload, updated_at)
+     VALUES ($1, $2, $3::jsonb, COALESCE($4::timestamptz, NOW()))
+     ON CONFLICT (id) DO UPDATE SET
+       customer_id = EXCLUDED.customer_id,
+       payload = EXCLUDED.payload,
+       updated_at = EXCLUDED.updated_at`,
+    [record.id, record.customerId ?? null, JSON.stringify(record), record.updatedAt ?? null]
+  );
+}
+async function upsertReferralLedgerEntry(client, record) {
+  await client.query(
+    `INSERT INTO sb_referral_ledger
+       (id, referrer_customer_id, order_number, order_total_usd, commission_usd, status, payload, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, COALESCE($8::timestamptz, NOW()))
+     ON CONFLICT (id) DO UPDATE SET
+       referrer_customer_id = EXCLUDED.referrer_customer_id,
+       order_number = EXCLUDED.order_number,
+       order_total_usd = EXCLUDED.order_total_usd,
+       commission_usd = EXCLUDED.commission_usd,
+       status = EXCLUDED.status,
+       payload = EXCLUDED.payload`,
+    [
+      record.id,
+      record.referrerCustomerId,
+      record.orderNumber,
+      record.orderTotalUsd,
+      record.commissionUsd,
+      record.status,
+      JSON.stringify(record),
+      record.createdAt ?? null
+    ]
+  );
+}
 var EMBEDDED_INIT_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS sb_store_documents (
   doc_key TEXT PRIMARY KEY,
@@ -1041,6 +1134,39 @@ CREATE TABLE IF NOT EXISTS sb_webhook_events (
   order_number TEXT,
   processed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS sb_saved_builds (
+  id TEXT PRIMARY KEY,
+  customer_id TEXT,
+  payload JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sb_saved_builds_customer ON sb_saved_builds (customer_id);
+
+CREATE TABLE IF NOT EXISTS sb_referral_ledger (
+  id TEXT PRIMARY KEY,
+  referrer_customer_id TEXT NOT NULL,
+  order_number TEXT NOT NULL,
+  order_total_usd NUMERIC(14, 2) NOT NULL,
+  commission_usd NUMERIC(14, 2) NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending_hold',
+  payload JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sb_referral_ledger_order ON sb_referral_ledger (order_number);
+
+CREATE TABLE IF NOT EXISTS sb_sessions (
+  token_hash TEXT PRIMARY KEY,
+  sub TEXT NOT NULL,
+  role TEXT NOT NULL,
+  email TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sb_sessions_expires ON sb_sessions (expires_at);
 
 CREATE SEQUENCE IF NOT EXISTS sb_order_seq START WITH 2000 INCREMENT BY 1;
 `;
@@ -1231,6 +1357,74 @@ var PostgresStoreAdapter = class {
     }
     return isNew;
   }
+  async insertSavedBuild(record) {
+    await this.withTx(async (client) => {
+      await upsertSavedBuild(client, record);
+    });
+    const db = this.getSnapshot();
+    if (!db.savedBuilds.some((s) => s.id === record.id)) db.savedBuilds.unshift(record);
+  }
+  async updateSavedBuild(record) {
+    await this.withTx(async (client) => {
+      await upsertSavedBuild(client, record);
+    });
+    const db = this.getSnapshot();
+    const idx = db.savedBuilds.findIndex((s) => s.id === record.id);
+    if (idx >= 0) db.savedBuilds[idx] = record;
+  }
+  async deleteSavedBuild(id) {
+    await this.withTx(async (client) => {
+      await client.query("DELETE FROM sb_saved_builds WHERE id = $1", [id]);
+    });
+    const db = this.getSnapshot();
+    const idx = db.savedBuilds.findIndex((s) => s.id === id);
+    if (idx >= 0) db.savedBuilds.splice(idx, 1);
+  }
+  async insertReferralLedgerEntry(entry) {
+    await this.withTx(async (client) => {
+      await upsertReferralLedgerEntry(client, entry);
+    });
+    const db = this.getSnapshot();
+    if (!db.referralLedger.some((e) => e.id === entry.id)) db.referralLedger.unshift(entry);
+  }
+  async updateReferralLedgerEntry(entry) {
+    await this.withTx(async (client) => {
+      await upsertReferralLedgerEntry(client, entry);
+    });
+    const db = this.getSnapshot();
+    const idx = db.referralLedger.findIndex((e) => e.id === entry.id);
+    if (idx >= 0) db.referralLedger[idx] = entry;
+  }
+  async createSession(record) {
+    await this.pool.query(
+      `INSERT INTO sb_sessions (token_hash, sub, role, email, expires_at, created_at)
+       VALUES ($1, $2, $3, $4, $5::timestamptz, $6::timestamptz)
+       ON CONFLICT (token_hash) DO NOTHING`,
+      [record.tokenHash, record.sub, record.role, record.email, record.expiresAt, record.createdAt]
+    );
+    await this.pool.query(`DELETE FROM sb_sessions WHERE expires_at < NOW()`).catch(() => {
+    });
+  }
+  async findSession(tokenHash) {
+    const res = await this.pool.query(
+      `SELECT token_hash, sub, role, email, expires_at, created_at
+       FROM sb_sessions WHERE token_hash = $1`,
+      [tokenHash]
+    );
+    const row = res.rows[0];
+    if (!row) return null;
+    return {
+      tokenHash: row.token_hash,
+      sub: row.sub,
+      role: row.role,
+      email: row.email,
+      expiresAt: row.expires_at.toISOString(),
+      createdAt: row.created_at.toISOString()
+    };
+  }
+  async deleteSession(tokenHash) {
+    await this.pool.query(`DELETE FROM sb_sessions WHERE token_hash = $1`, [tokenHash]);
+  }
   async close() {
     await this.pool.end();
   }
@@ -1283,9 +1477,17 @@ var PostgresStoreAdapter = class {
       `SELECT event_id, provider, event_type, order_number, processed_at
        FROM sb_webhook_events ORDER BY processed_at ASC`
     );
+    const savedBuilds = await client.query(
+      "SELECT payload FROM sb_saved_builds ORDER BY updated_at DESC"
+    );
+    const referralLedger = await client.query(
+      "SELECT payload FROM sb_referral_ledger ORDER BY created_at DESC"
+    );
     return {
       orders: orders.rows.map((r) => r.payload),
       customers: customers.rows.map((r) => r.payload),
+      savedBuilds: savedBuilds.rows.map((r) => r.payload),
+      referralLedger: referralLedger.rows.map((r) => r.payload),
       passwordResetTokens: tokens.rows.map((r) => ({
         id: r.id,
         customerId: r.customer_id,
@@ -1346,12 +1548,32 @@ var PostgresStoreAdapter = class {
         eventDiff.deletes
       ]);
     }
+    const savedBuildDiff = diffByKey(beforeEntities.savedBuilds, afterEntities.savedBuilds, (s) => s.id);
+    for (const record of savedBuildDiff.upserts) await upsertSavedBuild(client, record);
+    if (savedBuildDiff.deletes.length > 0) {
+      await client.query("DELETE FROM sb_saved_builds WHERE id = ANY($1::text[])", [
+        savedBuildDiff.deletes
+      ]);
+    }
+    const referralDiff = diffByKey(
+      beforeEntities.referralLedger,
+      afterEntities.referralLedger,
+      (e) => e.id
+    );
+    for (const entry of referralDiff.upserts) await upsertReferralLedgerEntry(client, entry);
+    if (referralDiff.deletes.length > 0) {
+      await client.query("DELETE FROM sb_referral_ledger WHERE id = ANY($1::text[])", [
+        referralDiff.deletes
+      ]);
+    }
   }
   async backfillEntities(client, entities) {
     for (const record of entities.customers) await upsertCustomer(client, record);
     for (const record of entities.passwordResetTokens) await insertResetToken(client, record);
     for (const order of entities.orders) await upsertOrder(client, order);
     for (const event of entities.processedWebhookEvents) await insertWebhookEventIgnore(client, event);
+    for (const record of entities.savedBuilds) await upsertSavedBuild(client, record);
+    for (const entry of entities.referralLedger) await upsertReferralLedgerEntry(client, entry);
     const maxSeq = entities.orders.reduce((max, o) => {
       const match = o.orderNumber.match(/^SB-\d{4}-(\d+)$/);
       return match ? Math.max(max, Number(match[1])) : max;
@@ -1469,9 +1691,6 @@ function balanceSurfaceTint(preset, rawSurfaceTintHex, primaryHex) {
 }
 
 // server/security.ts
-function getSessionSecret() {
-  return validateEnvConfig().sessionSecret;
-}
 function hashPassword(password) {
   const salt = crypto3.randomBytes(16).toString("hex");
   const derived = crypto3.scryptSync(password, salt, 64).toString("hex");
@@ -1486,35 +1705,12 @@ function verifyPassword(password, storedHash) {
   if (expected.length !== actual.length) return false;
   return crypto3.timingSafeEqual(expected, actual);
 }
-function signSessionToken(payload, ttlSeconds = 60 * 60 * 24 * 7) {
-  const fullPayload = {
-    ...payload,
-    exp: Math.floor(Date.now() / 1e3) + ttlSeconds
-  };
-  const encoded = Buffer.from(JSON.stringify(fullPayload), "utf8").toString("base64url");
-  const sig = crypto3.createHmac("sha256", getSessionSecret()).update(encoded).digest("base64url");
-  return `${encoded}.${sig}`;
+var SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
+function generateSessionToken() {
+  return crypto3.randomBytes(32).toString("base64url");
 }
-function verifySessionToken(token) {
-  if (!token) return null;
-  const parts = token.split(".");
-  if (parts.length !== 2) return null;
-  const [encoded, sig] = parts;
-  const expectedSig = crypto3.createHmac("sha256", getSessionSecret()).update(encoded).digest("base64url");
-  const sigBuf = Buffer.from(sig);
-  const expBuf = Buffer.from(expectedSig);
-  if (sigBuf.length !== expBuf.length || !crypto3.timingSafeEqual(sigBuf, expBuf)) {
-    return null;
-  }
-  try {
-    const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
-    if (!parsed.exp || parsed.exp < Math.floor(Date.now() / 1e3)) {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
+function hashSessionToken(rawToken) {
+  return crypto3.createHash("sha256").update(rawToken.trim(), "utf8").digest("hex");
 }
 var HEX_REGEX = /^#[0-9A-Fa-f]{6}$/;
 function isValidHex(hex) {
@@ -3817,6 +4013,30 @@ function consumePasswordResetToken(id, consumedAt) {
 function recordWebhookEvent(event) {
   return getRepository().recordWebhookEvent(event);
 }
+function insertSavedBuild(record) {
+  return getRepository().insertSavedBuild(record);
+}
+function updateSavedBuild(record) {
+  return getRepository().updateSavedBuild(record);
+}
+function deleteSavedBuild(id) {
+  return getRepository().deleteSavedBuild(id);
+}
+function insertReferralLedgerEntry(entry) {
+  return getRepository().insertReferralLedgerEntry(entry);
+}
+function updateReferralLedgerEntry(entry) {
+  return getRepository().updateReferralLedgerEntry(entry);
+}
+function createSession(record) {
+  return getRepository().createSession(record);
+}
+function findSession(tokenHash) {
+  return getRepository().findSession(tokenHash);
+}
+function deleteSession(tokenHash) {
+  return getRepository().deleteSession(tokenHash);
+}
 function getCategorySummaries(db) {
   const map = /* @__PURE__ */ new Map();
   for (const p of db.products) {
@@ -5247,8 +5467,81 @@ function extractBearerToken(req) {
   if (!header || !header.startsWith("Bearer ")) return void 0;
   return header.slice(7).trim();
 }
-function requireCustomer(req, res, next) {
-  const payload = verifySessionToken(extractBearerToken(req));
+var SESSION_COOKIE_NAME = "sb_session";
+function parseCookies(req) {
+  const header = req.headers.cookie;
+  if (!header) return {};
+  const out = {};
+  for (const part of header.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq === -1) continue;
+    const key = part.slice(0, eq).trim();
+    const value = part.slice(eq + 1).trim();
+    if (key) out[key] = value;
+  }
+  return out;
+}
+function getSessionCookie(req) {
+  const value = parseCookies(req)[SESSION_COOKIE_NAME];
+  return value ? value : void 0;
+}
+function serializeSessionCookie(opts) {
+  const parts = [
+    `${SESSION_COOKIE_NAME}=${opts.token || ""}`,
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Lax"
+  ];
+  if (opts.secure) parts.push("Secure");
+  parts.push(opts.token ? `Max-Age=${opts.maxAgeSeconds}` : "Max-Age=0");
+  return parts.join("; ");
+}
+function setSessionCookie(res, token, secure) {
+  res.setHeader("Set-Cookie", serializeSessionCookie({ token, secure, maxAgeSeconds: SESSION_TTL_SECONDS }));
+}
+function clearSessionCookie(res, secure) {
+  res.setHeader("Set-Cookie", serializeSessionCookie({ secure, maxAgeSeconds: 0 }));
+}
+async function resolveSession(req) {
+  const raw = getSessionCookie(req) || extractBearerToken(req);
+  if (!raw) return null;
+  const tokenHash = hashSessionToken(raw);
+  let record;
+  try {
+    record = await findSession(tokenHash);
+  } catch {
+    return null;
+  }
+  if (!record) return null;
+  const expiresMs = new Date(record.expiresAt).getTime();
+  if (!Number.isFinite(expiresMs) || expiresMs <= Date.now()) {
+    await deleteSession(tokenHash).catch(() => {
+    });
+    return null;
+  }
+  return {
+    sub: record.sub,
+    role: record.role,
+    email: record.email,
+    exp: Math.floor(expiresMs / 1e3)
+  };
+}
+async function issueSession(res, payload, secure) {
+  const token = generateSessionToken();
+  const now = Date.now();
+  await createSession({
+    tokenHash: hashSessionToken(token),
+    sub: payload.sub,
+    role: payload.role,
+    email: payload.email,
+    expiresAt: new Date(now + SESSION_TTL_SECONDS * 1e3).toISOString(),
+    createdAt: new Date(now).toISOString()
+  });
+  setSessionCookie(res, token, secure);
+  return token;
+}
+async function requireCustomer(req, res, next) {
+  const payload = await resolveSession(req);
   if (!payload || payload.role !== "customer") {
     res.status(401).json({ error: "Customer authentication required." });
     return;
@@ -5256,8 +5549,8 @@ function requireCustomer(req, res, next) {
   req.auth = payload;
   next();
 }
-function requireAdmin(req, res, next) {
-  const payload = verifySessionToken(extractBearerToken(req));
+async function requireAdmin(req, res, next) {
+  const payload = await resolveSession(req);
   if (!payload || payload.role !== "admin") {
     res.status(401).json({ error: "Admin authentication required." });
     return;
@@ -5560,9 +5853,9 @@ function createApiApp(options = {}) {
     const quote = calculateCartQuote(db, body);
     res.json(quote);
   });
-  app.post("/api/builds/save", (req, res) => {
+  app.post("/api/builds/save", async (req, res) => {
     const db = getDb();
-    const payload = verifySessionToken(extractBearerToken(req));
+    const payload = await resolveSession(req);
     const customer = payload?.role === "customer" ? db.customers.find((c) => c.id === payload.sub) : void 0;
     const body = req.body;
     if (!body.buildSlug || !body.customName?.trim()) {
@@ -5585,8 +5878,7 @@ function createApiApp(options = {}) {
       cloneCount: 0,
       updatedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
-    db.savedBuilds.unshift(saved);
-    saveDb(db);
+    await insertSavedBuild(saved);
     res.status(201).json({ savedBuild: saved });
   });
   app.get("/api/builds/shared/:token", (req, res) => {
@@ -5606,7 +5898,7 @@ function createApiApp(options = {}) {
     const monthlyOrdersByBuild = computeMonthlyBuildCounts(db.builds, db.orders);
     res.json({ communityBuilds, monthlyOrdersByBuild });
   });
-  app.post("/api/community/builds/:id/clone", (req, res) => {
+  app.post("/api/community/builds/:id/clone", async (req, res) => {
     const db = getDb();
     const found = db.savedBuilds.find(
       (s) => s.isPublic && (s.id === req.params.id || s.shareToken === req.params.id)
@@ -5616,11 +5908,11 @@ function createApiApp(options = {}) {
       return;
     }
     found.cloneCount = (found.cloneCount ?? 0) + 1;
-    saveDb(db);
+    await updateSavedBuild(found);
     res.json({ savedBuild: found });
   });
   app.post("/api/orders/checkout", checkoutLimiter, async (req, res) => {
-    const auth = verifySessionToken(extractBearerToken(req));
+    const auth = await resolveSession(req);
     const body = req.body;
     if (!body.customerEmail?.trim() || !body.customerName?.trim() || !body.shippingAddress?.trim()) {
       res.status(400).json({ error: "Customer name, email, and shipping address are required." });
@@ -5711,16 +6003,14 @@ function createApiApp(options = {}) {
           } else {
             commissionUsd = Math.round(orderUsd * (db.referralRules.baseRatePercent / 100) * 100) / 100;
           }
-          await mutateDb((draft) => {
-            draft.referralLedger.unshift({
-              id: `ref-${crypto4.randomBytes(4).toString("hex")}`,
-              referrerCustomerId: referrerId,
-              orderNumber,
-              orderTotalUsd: orderUsd,
-              commissionUsd,
-              status: "pending_hold",
-              createdAt: nowIso
-            });
+          await insertReferralLedgerEntry({
+            id: `ref-${crypto4.randomBytes(4).toString("hex")}`,
+            referrerCustomerId: referrerId,
+            orderNumber,
+            orderTotalUsd: orderUsd,
+            commissionUsd,
+            status: "pending_hold",
+            createdAt: nowIso
           });
         }
       }
@@ -5775,7 +6065,7 @@ function createApiApp(options = {}) {
       res.status(400).json({ error: "Online payment retry is not active in Manual / Demo mode." });
       return;
     }
-    const auth = verifySessionToken(extractBearerToken(req));
+    const auth = await resolveSession(req);
     const email = String(req.body?.email || "").trim().toLowerCase();
     const db = getDb();
     const targetOrderNumber = String(req.params.orderNumber || "").trim().toLowerCase();
@@ -5819,7 +6109,7 @@ function createApiApp(options = {}) {
     res.json({ payment });
   });
   app.post("/api/orders/:orderNumber/cancel", async (req, res) => {
-    const auth = verifySessionToken(extractBearerToken(req));
+    const auth = await resolveSession(req);
     const email = String(req.body?.email || "").trim().toLowerCase();
     let updatedOrder = null;
     try {
@@ -5844,13 +6134,12 @@ function createApiApp(options = {}) {
       });
       updatedOrder = order;
       await updateOrder(order);
-      await mutateDb((draft) => {
-        for (const entry of draft.referralLedger) {
-          if (entry.orderNumber === order.orderNumber && entry.status === "pending_hold") {
-            entry.status = "voided";
-          }
+      for (const entry of db.referralLedger) {
+        if (entry.orderNumber === order.orderNumber && entry.status === "pending_hold") {
+          entry.status = "voided";
+          await updateReferralLedgerEntry(entry);
         }
-      });
+      }
       res.json({ order: updatedOrder });
     } catch (err) {
       const code = err.message;
@@ -5921,13 +6210,12 @@ function createApiApp(options = {}) {
           note: event.reason || "Payment did not complete.",
           timestamp: nowIso
         });
-        await mutateDb((draft) => {
-          for (const ref of draft.referralLedger) {
-            if (ref.orderNumber === order.orderNumber && ref.status === "pending_hold") {
-              ref.status = "voided";
-            }
+        for (const ref of db.referralLedger) {
+          if (ref.orderNumber === order.orderNumber && ref.status === "pending_hold") {
+            ref.status = "voided";
+            await updateReferralLedgerEntry(ref);
           }
-        });
+        }
       }
       await updateOrder(order);
     }
@@ -5984,7 +6272,7 @@ function createApiApp(options = {}) {
       };
       await insertCustomer(newCustomer);
       const created = newCustomer;
-      const token = signSessionToken({ sub: created.id, role: "customer", email: created.email });
+      const token = await issueSession(res, { sub: created.id, role: "customer", email: created.email }, env.isProduction);
       res.status(201).json({
         token,
         customer: {
@@ -6003,7 +6291,7 @@ function createApiApp(options = {}) {
       throw err;
     }
   });
-  app.post("/api/auth/login", authLimiter, (req, res) => {
+  app.post("/api/auth/login", authLimiter, async (req, res) => {
     const db = getDb();
     const { email, password } = req.body;
     if (!email || !password) {
@@ -6016,7 +6304,7 @@ function createApiApp(options = {}) {
       res.status(401).json({ error: "Invalid email or password." });
       return;
     }
-    const token = signSessionToken({ sub: customer.id, role: "customer", email: customer.email });
+    const token = await issueSession(res, { sub: customer.id, role: "customer", email: customer.email }, env.isProduction);
     res.json({
       token,
       customer: {
@@ -6108,11 +6396,11 @@ If you did not request this reset, you can safely ignore this message.`
       customer.passwordHash = hashPassword(newPassword);
       await updateCustomer(customer);
       const updatedCustomer = customer;
-      const token = signSessionToken({
-        sub: updatedCustomer.id,
-        role: "customer",
-        email: updatedCustomer.email
-      });
+      const token = await issueSession(
+        res,
+        { sub: updatedCustomer.id, role: "customer", email: updatedCustomer.email },
+        env.isProduction
+      );
       res.json({
         token,
         customer: {
@@ -6130,6 +6418,38 @@ If you did not request this reset, you can safely ignore this message.`
       }
       throw err;
     }
+  });
+  app.get("/api/auth/session", async (req, res) => {
+    const payload = await resolveSession(req);
+    if (payload?.role !== "customer") {
+      res.json({ authenticated: false });
+      return;
+    }
+    const customer = getDb().customers.find((c) => c.id === payload.sub);
+    if (!customer) {
+      res.json({ authenticated: false });
+      return;
+    }
+    res.json({
+      authenticated: true,
+      role: "customer",
+      customer: {
+        id: customer.id,
+        email: customer.email,
+        fullName: customer.fullName,
+        referralCode: customer.referralCode,
+        createdAt: customer.createdAt
+      }
+    });
+  });
+  app.post("/api/auth/logout", async (req, res) => {
+    const raw = getSessionCookie(req) || extractBearerToken(req);
+    if (raw) {
+      await deleteSession(hashSessionToken(raw)).catch(() => {
+      });
+    }
+    clearSessionCookie(res, env.isProduction);
+    res.json({ ok: true });
   });
   app.get("/api/account/me", requireCustomer, (req, res) => {
     const db = getDb();
@@ -6169,7 +6489,7 @@ If you did not request this reset, you can safely ignore this message.`
       insights
     });
   });
-  app.patch("/api/account/builds/:id", requireCustomer, (req, res) => {
+  app.patch("/api/account/builds/:id", requireCustomer, async (req, res) => {
     const db = getDb();
     const saved = db.savedBuilds.find(
       (b) => b.id === req.params.id && b.customerId === req.auth.sub
@@ -6219,10 +6539,10 @@ If you did not request this reset, you can safely ignore this message.`
       targetSlotLabel = applied.targetSlotLabel;
     }
     saved.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-    saveDb(db);
+    await updateSavedBuild(saved);
     res.json({ savedBuild: saved, appliedAction, targetSlotLabel });
   });
-  app.delete("/api/account/builds/:id", requireCustomer, (req, res) => {
+  app.delete("/api/account/builds/:id", requireCustomer, async (req, res) => {
     const db = getDb();
     const idx = db.savedBuilds.findIndex(
       (b) => b.id === req.params.id && b.customerId === req.auth.sub
@@ -6231,8 +6551,7 @@ If you did not request this reset, you can safely ignore this message.`
       res.status(404).json({ error: "Saved build not found." });
       return;
     }
-    db.savedBuilds.splice(idx, 1);
-    saveDb(db);
+    await deleteSavedBuild(String(req.params.id));
     res.json({ deleted: true });
   });
   app.get("/api/admin/auth/status", (_req, res) => {
@@ -6282,7 +6601,11 @@ If you did not request this reset, you can safely ignore this message.`
         db.adminCredentialHash = hashPassword(passcode);
         db.adminSetupConsumed = true;
       });
-      const token = signSessionToken({ sub: "admin-owner", role: "admin", email: "admin@spacebuilds" });
+      const token = await issueSession(
+        res,
+        { sub: "admin-owner", role: "admin", email: "admin@spacebuilds" },
+        env.isProduction
+      );
       res.status(201).json({ token });
     } catch (err) {
       if (err.message === "ALREADY_CLAIMED") {
@@ -6292,7 +6615,7 @@ If you did not request this reset, you can safely ignore this message.`
       throw err;
     }
   });
-  app.post("/api/admin/auth/login", adminAuthLimiter, (req, res) => {
+  app.post("/api/admin/auth/login", adminAuthLimiter, async (req, res) => {
     const db = getDb();
     const { passcode } = req.body;
     if (!passcode) {
@@ -6310,8 +6633,29 @@ If you did not request this reset, you can safely ignore this message.`
       res.status(401).json({ error: "Invalid admin credentials." });
       return;
     }
-    const token = signSessionToken({ sub: "admin-owner", role: "admin", email: "admin@spacebuilds" });
+    const token = await issueSession(
+      res,
+      { sub: "admin-owner", role: "admin", email: "admin@spacebuilds" },
+      env.isProduction
+    );
     res.json({ token });
+  });
+  app.get("/api/admin/auth/session", async (req, res) => {
+    const payload = await resolveSession(req);
+    if (payload?.role !== "admin") {
+      res.json({ authenticated: false });
+      return;
+    }
+    res.json({ authenticated: true, role: "admin" });
+  });
+  app.post("/api/admin/auth/logout", async (req, res) => {
+    const raw = getSessionCookie(req) || extractBearerToken(req);
+    if (raw) {
+      await deleteSession(hashSessionToken(raw)).catch(() => {
+      });
+    }
+    clearSessionCookie(res, env.isProduction);
+    res.json({ ok: true });
   });
   app.get("/api/admin/demo/overview", (_req, res) => {
     if (!storeConfig.features.enableAdminDemo) {
@@ -6801,7 +7145,7 @@ If you did not request this reset, you can safely ignore this message.`
     saveDb(db);
     res.json({ promotions: db.promotions });
   });
-  app.put("/api/admin/referrals/ledger/:id", requireAdmin, (req, res) => {
+  app.put("/api/admin/referrals/ledger/:id", requireAdmin, async (req, res) => {
     const db = getDb();
     const entry = db.referralLedger.find((r) => r.id === req.params.id);
     if (!entry) {
@@ -6814,7 +7158,7 @@ If you did not request this reset, you can safely ignore this message.`
       return;
     }
     entry.status = status;
-    saveDb(db);
+    await updateReferralLedgerEntry(entry);
     res.json({ entry });
   });
   app.use("/api/{*splat}", (_req, res) => {

@@ -65,12 +65,11 @@ function renderAccountPersonaIcon(iconKey: PersonaIconKey, className = 'h-3.5 w-
 export type CustomerAuthMode = 'login' | 'register' | 'reset';
 
 interface CustomerPortalViewProps {
-  customerToken: string | null;
   customer: PublicCustomer | null;
   currency: CurrencyConfig;
   allBuilds?: CustomBuild[];
   initialMode?: CustomerAuthMode;
-  onAuthSuccess: (token: string, customer: PublicCustomer) => void;
+  onAuthSuccess: (customer: PublicCustomer) => void;
   onLogout: () => void;
   onResumeSavedBuild: (saved: SavedBuild) => void;
   onTrackOrder: (orderNumber: string) => void;
@@ -96,7 +95,6 @@ interface AccountOverviewPayload {
 }
 
 export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
-  customerToken,
   customer,
   currency,
   allBuilds = [],
@@ -140,21 +138,21 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
     setAuthNotice('');
   }, [initialMode]);
 
-  const loadAccountOverview = React.useCallback(async (token: string) => {
-    const res = await apiRequest<AccountOverviewPayload>('/api/account/me', { token });
+  const loadAccountOverview = React.useCallback(async () => {
+    const res = await apiRequest<AccountOverviewPayload>('/api/account/me');
     setOverview(res);
     onSavedBuildsChanged?.(res.savedBuilds);
   }, [onSavedBuildsChanged]);
 
   React.useEffect(() => {
-    if (!customerToken) {
+    if (!customer) {
       setOverview(null);
       return;
     }
-    loadAccountOverview(customerToken).catch(() => {
+    loadAccountOverview().catch(() => {
       // ignore
     });
-  }, [customerToken, loadAccountOverview]);
+  }, [customer, loadAccountOverview]);
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -167,13 +165,13 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
           method: 'POST',
           body: { email, password },
         });
-        onAuthSuccess(res.token, res.customer);
+        onAuthSuccess(res.customer);
       } else if (mode === 'register') {
         const res = await apiRequest<{ token: string; customer: PublicCustomer }>('/api/auth/register', {
           method: 'POST',
           body: { email, password, fullName, referralCode: referralCode.trim() || undefined },
         });
-        onAuthSuccess(res.token, res.customer);
+        onAuthSuccess(res.customer);
       } else if (mode === 'reset') {
         if (!resetRequested) {
           const res = await apiRequest<{ ok: true; message: string }>(
@@ -201,7 +199,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
           setResetRequested(false);
           setResetTokenInput('');
           setNewPassword('');
-          onAuthSuccess(res.token, res.customer);
+          onAuthSuccess(res.customer);
         }
       }
     } catch (err) {
@@ -212,27 +210,23 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
   };
 
   const handleToggleBuildPublic = async (sb: SavedBuild) => {
-    if (!customerToken) return;
     try {
       await apiRequest<{ savedBuild: SavedBuild }>(`/api/account/builds/${encodeURIComponent(sb.id)}`, {
         method: 'PATCH',
-        token: customerToken,
         body: { isPublic: !sb.isPublic },
       });
-      await loadAccountOverview(customerToken);
+      await loadAccountOverview();
     } catch {
       // ignore
     }
   };
 
   const handleDeleteSavedBuild = async (buildId: string) => {
-    if (!customerToken) return;
     try {
       await apiRequest<{ deleted: boolean }>(`/api/account/builds/${encodeURIComponent(buildId)}`, {
         method: 'DELETE',
-        token: customerToken,
       });
-      await loadAccountOverview(customerToken);
+      await loadAccountOverview();
     } catch {
       // ignore
     }
@@ -246,7 +240,16 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
     setPassword('SpaceDemo#2026');
   };
 
-  if (!customerToken || !customer) {
+  const handleLogout = async () => {
+    try {
+      await apiRequest('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // ignore network errors; the cookie is cleared server-side when possible
+    }
+    onLogout();
+  };
+
+  if (!customer) {
     return (
       <div className="mx-auto max-w-lg px-4 py-12 sm:px-6">
         <Breadcrumbs
@@ -595,7 +598,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
 
         <button
           type="button"
-          onClick={onLogout}
+          onClick={handleLogout}
           className="inline-flex h-10 items-center gap-2 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 text-xs font-semibold text-[var(--text-primary)] hover:border-red-500"
           style={{ borderRadius: 'var(--radius-button)' }}
         >

@@ -71,11 +71,11 @@ export const App: React.FC = () => {
   const [locationKey, setLocationKey] = React.useState<string>(getLocationKey);
   const [selectedCurrency, setSelectedCurrency] = React.useState<CurrencyCode>('USD');
 
-  // Memory-held auth tokens (never localStorage)
-  const [customerToken, setCustomerToken] = React.useState<string | null>(null);
+  // Auth state is restored from the HttpOnly session cookie on load; no token is
+  // ever held in memory or persisted to localStorage.
   const [customer, setCustomer] = React.useState<PublicCustomer | null>(null);
   const [customerSavedBuilds, setCustomerSavedBuilds] = React.useState<SavedBuild[]>([]);
-  const [adminToken, setAdminToken] = React.useState<string | null>(null);
+  const [adminAuthenticated, setAdminAuthenticated] = React.useState(false);
 
   // Shopping bag state
   const [standaloneItems, setStandaloneItems] = React.useState<CartQuoteLineInput[]>([]);
@@ -127,14 +127,26 @@ export const App: React.FC = () => {
   }, []);
 
   React.useEffect(() => {
-    if (!customerToken) {
+    if (!customer) {
       setCustomerSavedBuilds([]);
       return;
     }
-    apiRequest<{ savedBuilds: SavedBuild[] }>('/api/account/me', { token: customerToken })
+    apiRequest<{ savedBuilds: SavedBuild[] }>('/api/account/me')
       .then((res) => setCustomerSavedBuilds(res.savedBuilds || []))
       .catch(() => {});
-  }, [customerToken]);
+  }, [customer?.id]);
+
+  // Restore any existing customer/admin session from the HttpOnly cookie.
+  React.useEffect(() => {
+    apiRequest<{ authenticated: boolean; customer?: PublicCustomer }>('/api/auth/session')
+      .then((res) => {
+        if (res.authenticated && res.customer) setCustomer(res.customer);
+      })
+      .catch(() => {});
+    apiRequest<{ authenticated: boolean }>('/api/admin/auth/session')
+      .then((res) => setAdminAuthenticated(Boolean(res.authenticated)))
+      .catch(() => {});
+  }, []);
 
   const fetchBootstrapAndHome = React.useCallback(async () => {
     setLoadError('');
@@ -438,11 +450,11 @@ export const App: React.FC = () => {
               navigate(bSlug ? `/community?build=${encodeURIComponent(bSlug)}` : '/community')
             }
             onSavedBuildCreated={(saved) => {
-              if (customerToken && saved.customerId) {
+              if (customer && saved.customerId) {
                 upsertCustomerSavedBuild(saved);
               }
             }}
-            customerToken={customerToken}
+            customerAuthenticated={Boolean(customer)}
             initialResumeBuild={resumeBuild}
             preselectedSku={initialPreselectedSku}
             onBackHome={() => navigate('/')}
@@ -455,7 +467,7 @@ export const App: React.FC = () => {
             allBuilds={allBuilds}
             currency={activeCurrency}
             layoutVariant={activeLayoutVariant}
-            customerToken={customerToken}
+            customerAuthenticated={Boolean(customer)}
             customerSavedBuilds={customerSavedBuilds}
             onSavedBuildUpdated={upsertCustomerSavedBuild}
             onResumeSavedBuild={(sb) => {
@@ -504,22 +516,18 @@ export const App: React.FC = () => {
             initialOrderNumber={initialOrderQuery || trackOrderParam}
             paymentCapabilities={bootstrap.paymentCapabilities}
             paymentRedirectHint={initialPaymentHint}
-            customerToken={customerToken}
             onNavigate={navigate}
           />
         ) : isAccountOrAuthRoute ? (
           <CustomerPortalView
-            customerToken={customerToken}
             customer={customer}
             currency={activeCurrency}
             allBuilds={allBuilds}
             initialMode={initialAuthMode}
-            onAuthSuccess={(token, cust) => {
-              setCustomerToken(token);
+            onAuthSuccess={(cust) => {
               setCustomer(cust);
             }}
             onLogout={() => {
-              setCustomerToken(null);
               setCustomer(null);
               setCustomerSavedBuilds([]);
             }}
@@ -538,12 +546,12 @@ export const App: React.FC = () => {
           />
         ) : isAdminRoute ? (
           <AdminDashboardView
-            adminToken={adminToken}
+            adminAuthenticated={adminAuthenticated}
             isDemoRoute={isAdminDemo}
             onNavigateAdminMode={(demo) => navigate(demo ? '/admin/demo' : '/admin')}
             onNavigate={navigate}
-            onAdminAuthenticated={(token) => setAdminToken(token)}
-            onAdminLogout={() => setAdminToken(null)}
+            onAdminAuthenticated={() => setAdminAuthenticated(true)}
+            onAdminLogout={() => setAdminAuthenticated(false)}
             onRefreshStorefront={fetchBootstrapAndHome}
           />
         ) : currentPath === '/shop' || categoryMatch ? (
@@ -638,7 +646,6 @@ export const App: React.FC = () => {
             paymentCapabilities={bootstrap.paymentCapabilities}
             standaloneItems={standaloneItems}
             buildGroups={buildGroups}
-            customerToken={customerToken}
             customerEmail={customer?.email}
             customerName={customer?.fullName}
             capturedReferralCode={capturedReferralCode}

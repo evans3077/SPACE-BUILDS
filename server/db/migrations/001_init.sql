@@ -55,4 +55,37 @@ CREATE TABLE IF NOT EXISTS sb_webhook_events (
   processed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS sb_saved_builds (
+  id TEXT PRIMARY KEY,
+  customer_id TEXT,
+  payload JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sb_saved_builds_customer ON sb_saved_builds (customer_id);
+
+CREATE TABLE IF NOT EXISTS sb_referral_ledger (
+  id TEXT PRIMARY KEY,
+  referrer_customer_id TEXT NOT NULL,
+  order_number TEXT NOT NULL,
+  order_total_usd NUMERIC(14, 2) NOT NULL,
+  commission_usd NUMERIC(14, 2) NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending_hold',
+  payload JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sb_referral_ledger_order ON sb_referral_ledger (order_number);
+
+CREATE TABLE IF NOT EXISTS sb_sessions (
+  token_hash TEXT PRIMARY KEY,
+  sub TEXT NOT NULL,
+  role TEXT NOT NULL,
+  email TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sb_sessions_expires ON sb_sessions (expires_at);
+
 CREATE SEQUENCE IF NOT EXISTS sb_order_seq START WITH 2000 INCREMENT BY 1;
