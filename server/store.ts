@@ -42,6 +42,8 @@ import {
   type SpaceBuildsDatabase,
   type StoreRepository,
   type StoreTransaction,
+  type WebhookEventClaimResult,
+  type WebhookEventStatus,
 } from './adapters/types';
 import { validateEnvConfig, type AppMode } from './env';
 import { buildValidatedColorScheme, hashPassword } from './security';
@@ -64,6 +66,8 @@ export type {
   SpaceBuildsDatabase,
   StoreRepository,
   StoreTransaction,
+  WebhookEventClaimResult,
+  WebhookEventStatus,
 };
 
 const CURRENT_CATALOG_SEED_VERSION = 2;
@@ -1783,6 +1787,26 @@ export function consumePasswordResetToken(id: string, consumedAt: string): Promi
 
 export function recordWebhookEvent(event: ProcessedWebhookEvent): Promise<boolean> {
   return getRepository().recordWebhookEvent(event);
+}
+
+export function claimWebhookEvent(
+  event: ProcessedWebhookEvent
+): Promise<import('./adapters/types').WebhookEventClaimResult> {
+  return getRepository().claimWebhookEvent(event);
+}
+
+export function completeWebhookEvent(
+  eventId: string,
+  status: Exclude<import('./adapters/types').WebhookEventStatus, 'received'>,
+  details?: { orderNumber?: string; errorMessage?: string }
+): Promise<void> {
+  return getRepository().completeWebhookEvent(eventId, status, details);
+}
+
+export function listWebhookEvents(
+  query?: import('./adapters/types').PageQuery
+): Promise<PaginatedResult<ProcessedWebhookEvent>> {
+  return getRepository().listWebhookEvents(query);
 }
 
 export function findSavedBuildById(id: string): Promise<SavedBuild | null> {

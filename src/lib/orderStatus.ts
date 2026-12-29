@@ -4,6 +4,12 @@ export function formatPaymentStatusLabel(status?: Order['paymentStatus']): strin
   switch (status) {
     case 'paid':
       return 'Paid (Verified)';
+    case 'partially_refunded':
+      return 'Partially Refunded';
+    case 'refunded':
+      return 'Refunded';
+    case 'disputed':
+      return 'Disputed / Chargeback';
     case 'manual_demo':
       return 'Manual / Demo (No Online Charge)';
     case 'pending_payment':
@@ -18,5 +24,5 @@ export function formatPaymentStatusLabel(status?: Order['paymentStatus']): strin
 }
 
 export function isOrderPaymentVerified(status?: Order['paymentStatus']): boolean {
-  return status === 'paid';
+  return status === 'paid' || status === 'partially_refunded';
 }

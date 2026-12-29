@@ -70,12 +70,24 @@ export interface PasswordResetRecord {
   createdAt: string;
 }
 
+export type WebhookEventStatus = 'received' | 'processed' | 'failed' | 'ignored';
+
 export interface ProcessedWebhookEvent {
   eventId: string;
   provider: string;
   eventType: string;
   orderNumber?: string;
+  status?: WebhookEventStatus;
+  attempts?: number;
+  errorMessage?: string;
   processedAt: string;
+  updatedAt?: string;
+}
+
+export interface WebhookEventClaimResult {
+  claimed: boolean;
+  status?: WebhookEventStatus;
+  attempts?: number;
 }
 
 export interface SessionRecord {
@@ -188,6 +200,12 @@ export interface StoreTransaction {
   consumePasswordResetToken(id: string, consumedAt: string): Promise<boolean>;
   revokeSessionsForSubject(sub: string, role?: SessionRecord['role']): Promise<number>;
   recordWebhookEvent(event: ProcessedWebhookEvent): Promise<boolean>;
+  claimWebhookEvent(event: ProcessedWebhookEvent): Promise<WebhookEventClaimResult>;
+  completeWebhookEvent(
+    eventId: string,
+    status: Exclude<WebhookEventStatus, 'received'>,
+    details?: { orderNumber?: string; errorMessage?: string }
+  ): Promise<void>;
   insertReferralLedgerEntry(entry: ReferralLedgerEntry): Promise<void>;
   updateReferralLedgerEntry(entry: ReferralLedgerEntry, expectedVersion?: number): Promise<void>;
   voidPendingReferralsForOrder(orderNumber: string): Promise<number>;
@@ -269,8 +287,15 @@ export interface StoreRepository {
   ): Promise<PasswordResetRecord[]>;
   consumePasswordResetToken(id: string, consumedAt: string): Promise<boolean>;
 
-  // Webhook idempotency
+  // Webhook idempotency & recoverable lifecycle
   recordWebhookEvent(event: ProcessedWebhookEvent): Promise<boolean>;
+  claimWebhookEvent(event: ProcessedWebhookEvent): Promise<WebhookEventClaimResult>;
+  completeWebhookEvent(
+    eventId: string,
+    status: Exclude<WebhookEventStatus, 'received'>,
+    details?: { orderNumber?: string; errorMessage?: string }
+  ): Promise<void>;
+  listWebhookEvents(query?: PageQuery): Promise<PaginatedResult<ProcessedWebhookEvent>>;
 
   // Targeted Saved Build queries & writes
   findSavedBuildById(id: string): Promise<SavedBuild | null>;

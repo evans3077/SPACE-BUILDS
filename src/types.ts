@@ -262,8 +262,20 @@ export type PaymentStatus =
   | 'paid'
   | 'failed'
   | 'cancelled'
+  | 'partially_refunded'
   | 'refunded'
+  | 'disputed'
   | 'manual_demo';
+
+export interface OrderRefundRecord {
+  id: string;
+  amountDisplay: number;
+  amountMinor: number;
+  currencyCode: CurrencyCode;
+  reason?: string;
+  status: string;
+  createdAt: string;
+}
 
 export interface Order {
   orderNumber: string;
@@ -282,6 +294,19 @@ export interface Order {
   paymentProvider?: PaymentProviderId;
   paymentSessionId?: string;
   paymentReference?: string;
+  paymentIntentId?: string;
+  amountMinorExpected?: number;
+  paidAmountMinor?: number;
+  paidCurrencyCode?: string;
+  paymentSettledAt?: string;
+  refundedAmountDisplay?: number;
+  refundedAmountMinor?: number;
+  refunds?: OrderRefundRecord[];
+  disputeId?: string;
+  disputeStatus?: string;
+  disputeReason?: string;
+  disputedAt?: string;
+  paymentMismatchNote?: string;
   referralCodeUsed?: string;
   buildSlugs?: string[];
   itemsSummary: Array<{ sku: string; name: string; qty: number; buildName?: string; unitDisplay: number }>;

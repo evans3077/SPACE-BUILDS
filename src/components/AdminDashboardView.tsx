@@ -39,7 +39,7 @@ import { AdminGuideTab } from './admin/AdminGuideTab';
 import { AdminLegalTab } from './admin/AdminLegalTab';
 import { AdminLoginPanel } from './admin/AdminLoginPanel';
 import { AdminMarketingTab } from './admin/AdminMarketingTab';
-import { AdminOrdersTab } from './admin/AdminOrdersTab';
+import { AdminOrdersTab, type ReconciliationReport } from './admin/AdminOrdersTab';
 import { AdminStoreSetupTab } from './admin/AdminStoreSetupTab';
 import { AdminThemeColorsTab } from './admin/AdminThemeColorsTab';
 import { Breadcrumbs } from './Breadcrumbs';
@@ -141,6 +141,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [renameCatOldSlug, setRenameCatOldSlug] = React.useState('');
   const [renameCatNewName, setRenameCatNewName] = React.useState('');
   const [orderStatusDrafts, setOrderStatusDrafts] = React.useState<Record<string, OrderStatusDraft>>({});
+  const [reconciliation, setReconciliation] = React.useState<ReconciliationReport | null>(null);
+  const [reconcileLoading, setReconcileLoading] = React.useState(false);
+  const [refundingOrder, setRefundingOrder] = React.useState<string | null>(null);
   const [newPromoForm, setNewPromoForm] = React.useState<NewPromoFormState>({
     code: '',
     title: '',
@@ -610,6 +613,66 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     }
   };
 
+  const handleRefundOrder = async (
+    orderNumber: string,
+    payload: {
+      amountDisplay?: number;
+      reason: 'duplicate' | 'fraudulent' | 'requested_by_customer';
+    }
+  ) => {
+    if (guardDemoMutation('issuing refunds')) return;
+    setRefundingOrder(orderNumber);
+    setErrorBanner('');
+    try {
+      const res = await apiRequest<{ refund: { amountDisplay: number; currencyCode: string; isFullRefund: boolean } }>(
+        `/api/admin/orders/${encodeURIComponent(orderNumber)}/refund`,
+        {
+          method: 'POST',
+          body: payload,
+        }
+      );
+      await loadAdminOverview();
+      showNotice(
+        `${res.refund.isFullRefund ? 'Full' : 'Partial'} refund of ${res.refund.amountDisplay} ${res.refund.currencyCode} issued for ${orderNumber}.`
+      );
+    } catch (err) {
+      setErrorBanner((err as Error).message);
+    } finally {
+      setRefundingOrder(null);
+    }
+  };
+
+  const handleRunReconciliation = async () => {
+    if (guardDemoMutation('reconciling payments')) return;
+    setReconcileLoading(true);
+    setErrorBanner('');
+    try {
+      const report = await apiRequest<ReconciliationReport>('/api/admin/payments/reconcile');
+      setReconciliation(report);
+      showNotice(
+        `Reconciled ${report.summary.checked} orders (${report.summary.inSync} in sync, ${report.summary.mismatches} mismatches).`
+      );
+    } catch (err) {
+      setErrorBanner((err as Error).message);
+    } finally {
+      setReconcileLoading(false);
+    }
+  };
+
+  const handleSyncReconcileOrder = async (orderNumber: string) => {
+    if (guardDemoMutation('syncing order payment status')) return;
+    setErrorBanner('');
+    try {
+      await apiRequest(`/api/admin/payments/reconcile/${encodeURIComponent(orderNumber)}/sync`, {
+        method: 'POST',
+      });
+      await Promise.all([loadAdminOverview(), handleRunReconciliation()]);
+      showNotice(`Synced order ${orderNumber} payment status from Stripe.`);
+    } catch (err) {
+      setErrorBanner((err as Error).message);
+    }
+  };
+
   const handleSaveMarketing = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!referralDraft || !analyticsDraft || guardDemoMutation('saving referral rules')) return;
@@ -1027,8 +1090,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           city={data.storeProfile.city}
           orderStatusDrafts={orderStatusDrafts}
           isDemoMode={isDemoMode}
+          reconciliation={reconciliation}
+          reconcileLoading={reconcileLoading}
+          refundingOrder={refundingOrder}
           onOrderStatusDraftsChange={setOrderStatusDrafts}
           onUpdateOrder={handleUpdateOrder}
+          onRefundOrder={handleRefundOrder}
+          onRunReconciliation={handleRunReconciliation}
+          onSyncReconcileOrder={handleSyncReconcileOrder}
         />
       )}
 

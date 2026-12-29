@@ -359,26 +359,28 @@ function makeOrder(orderNumber: string, overrides: Partial<Order> = {}): Order {
 test('versioned migrations initialize a fresh empty DB idempotently and roll back on failure', async () => {
   const fake = createFakePool();
 
-  // First run applies 001, 002, and 003
+  // First run applies 001, 002, 003, and 004
   const firstRun = await runMigrations(fake.pool);
   assert.deepEqual(firstRun.applied, [
     '001_init.sql',
     '002_phase2_scalability.sql',
     '003_phase3_security.sql',
+    '004_phase4_stripe_payments.sql',
   ]);
   assert.deepEqual(firstRun.skipped, []);
 
-  // Second run skips all three cleanly
+  // Second run skips all four cleanly
   const secondRun = await runMigrations(fake.pool);
   assert.deepEqual(secondRun.applied, []);
   assert.deepEqual(secondRun.skipped, [
     '001_init.sql',
     '002_phase2_scalability.sql',
     '003_phase3_security.sql',
+    '004_phase4_stripe_payments.sql',
   ]);
 
   const status = await getMigrationStatus(fake.pool);
-  assert.equal(status.applied.length, 3);
+  assert.equal(status.applied.length, 4);
   assert.equal(status.pending.length, 0);
 
   // Failing migration rolls back and never records partial version
@@ -386,11 +388,11 @@ test('versioned migrations initialize a fresh empty DB idempotently and roll bac
   await assert.rejects(() =>
     runMigrations(fake.pool, {
       migrations: [
-        { version: '004', name: '004_broken.sql', sql: 'SELECT BROKEN_SQL_MARKER;', checksum: 'abc' },
+        { version: '005', name: '005_broken.sql', sql: 'SELECT BROKEN_SQL_MARKER;', checksum: 'abc' },
       ],
     })
   );
-  assert.equal(fake.state.migrations.has('004'), false);
+  assert.equal(fake.state.migrations.has('005'), false);
 });
 
 test('fresh empty PostgresStoreAdapter init stores config only (no full in-memory entity snapshots) and guards stale overwrites', async () => {
@@ -402,7 +404,7 @@ test('fresh empty PostgresStoreAdapter init stores config only (no full in-memor
   });
 
   await adapterA.init();
-  assert.equal(fake.state.migrations.size, 3);
+  assert.equal(fake.state.migrations.size, 4);
 
   // Add an order directly in Postgres
   await adapterA.insertOrder(makeOrder('SB-2026-2001'));

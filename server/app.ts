@@ -31,7 +31,13 @@ import {
   type HealthPaymentStatus,
 } from './httpMaintenance';
 import { applySecurityAndCorsMiddleware, createRateLimiter, getClientIp } from './httpSecurity';
-import { createPaymentAdapter, type PaymentAdapter } from './payments';
+import {
+  createPaymentAdapter,
+  minorUnitsToDisplay,
+  StripeValidationError,
+  verifyPaymentMatchesOrder,
+  type PaymentAdapter,
+} from './payments';
 import { calculateCartQuote, getAllowedSwapProductsForSlot, validateStrictCategorySwap } from './pricing';
 import {
   buildValidatedColorScheme,
@@ -77,6 +83,8 @@ import {
 import {
   activateTheme,
   appendAdminAuditLog,
+  claimWebhookEvent,
+  completeWebhookEvent,
   ConcurrencyConflictError,
   createSession,
   deleteSavedBuild,
@@ -107,6 +115,7 @@ import {
   listOrdersSince,
   listReferralLedger,
   listSavedBuilds,
+  listWebhookEvents,
   mutateDb,
   revokeSessionsForSubject,
   saveDb,
@@ -995,6 +1004,12 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
         throw new Error('EMPTY_CART');
       }
 
+      // Pre-validate exact chargeable minor units BEFORE creating an order row (never inflate charges)
+      const expectedMinor = paymentAdapter.validateCheckoutAmount(
+        quote.grandTotalDisplay,
+        quote.currency.code
+      );
+
       const itemsSummary: Order['itemsSummary'] = [
         ...quote.standaloneLines.map((l) => ({
           sku: l.sku,
@@ -1050,6 +1065,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
           status: 'Pending Payment',
           paymentStatus: isDemoMode ? 'manual_demo' : 'pending_payment',
           paymentProvider: paymentAdapter.providerId,
+          amountMinorExpected: expectedMinor,
           referralCodeUsed: attributedReferrerId ? cleanReferralCode : undefined,
           buildSlugs: Array.from(new Set(quote.buildResults.map((b) => b.buildSlug))),
           itemsSummary,
@@ -1112,6 +1128,10 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
         res.status(400).json({ error: 'Your cart is empty.' });
         return;
       }
+      if (err instanceof StripeValidationError) {
+        res.status(400).json({ error: err.message });
+        return;
+      }
       throw err;
     }
 
@@ -1128,12 +1148,16 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
         amountDisplay: quote.grandTotalDisplay,
         successUrl: `${trackingUrl}&payment=submitted`,
         cancelUrl: `${trackingUrl}&payment=cancelled`,
+        idempotencyKey: `checkout-${order.orderNumber}-${order.amountMinorExpected ?? 0}-${quote.currency.code}`,
       });
 
       const createdTarget = await findOrderByNumber(order.orderNumber);
       if (createdTarget) {
         createdTarget.paymentSessionId = payment.sessionId;
         createdTarget.paymentStatus = payment.paymentStatus;
+        if (typeof payment.amountMinorExpected === 'number') {
+          createdTarget.amountMinorExpected = payment.amountMinorExpected;
+        }
         createdOrder = createdTarget;
         await updateOrder(createdTarget);
       }
@@ -1196,19 +1220,34 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     const baseUrl = resolveRequestBaseUrl(req, env.appUrl);
     const guestToken = extractGuestTrackingToken(req);
     const tokenQuery = guestToken ? `&token=${encodeURIComponent(guestToken)}` : '';
-    const payment = await paymentAdapter.createCheckout({
-      order,
-      currency: order.currencyCode,
-      amountDisplay: order.grandTotalDisplay,
-      successUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}${tokenQuery}&payment=submitted`,
-      cancelUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}${tokenQuery}&payment=cancelled`,
-    });
+    const retryBucket = Math.floor(Date.now() / 60_000);
+    let payment;
+    try {
+      payment = await paymentAdapter.createCheckout({
+        order,
+        currency: order.currencyCode,
+        amountDisplay: order.grandTotalDisplay,
+        successUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}${tokenQuery}&payment=submitted`,
+        cancelUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}${tokenQuery}&payment=cancelled`,
+        idempotencyKey: `checkout-retry-${order.orderNumber}-${retryBucket}`,
+      });
+    } catch (err) {
+      if (err instanceof StripeValidationError) {
+        res.status(400).json({ error: err.message });
+        return;
+      }
+      res.status(502).json({ error: (err as Error).message || 'Unable to retry payment session.' });
+      return;
+    }
 
     const retryTarget = await findOrderByNumber(order.orderNumber);
     if (retryTarget) {
       retryTarget.status = 'Pending Payment';
       retryTarget.paymentStatus = 'pending_payment';
       retryTarget.paymentSessionId = payment.sessionId;
+      if (typeof payment.amountMinorExpected === 'number') {
+        retryTarget.amountMinorExpected = payment.amountMinorExpected;
+      }
       retryTarget.trackingEvents.push({
         statusLabel: 'Payment Retry Initiated',
         location: `${getDb().storeProfile.city} Hub`,
@@ -1302,52 +1341,228 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     }
 
     const db = getDb();
-    // Atomic idempotency + order state transition + referral voiding
-    const outcome = await withTransaction(async (tx) => {
-      const isNew = await tx.recordWebhookEvent({
-        eventId: event.eventId,
-        provider: event.provider,
-        eventType: event.type,
-        orderNumber: event.orderNumber,
-        processedAt: new Date().toISOString(),
-      });
-      if (!isNew) {
-        return { duplicate: true, orderNumber: event.orderNumber };
-      }
+    const nowIso = new Date().toISOString();
 
-      const order =
-        (event.orderNumber ? await tx.findOrderByNumber(event.orderNumber) : null) ||
-        (event.sessionId ? await tx.findOrderByPaymentSession(event.sessionId) : null);
-
-      if (order) {
-        const nowIso = new Date().toISOString();
-        if (event.type === 'payment_succeeded') {
-          order.paymentStatus = 'paid';
-          order.status = 'Confirmed';
-          order.paymentReference = event.paymentReference;
-          order.trackingEvents.push({
-            statusLabel: 'Payment Confirmed',
-            location: `${db.storeProfile.city} Hub`,
-            note: 'Payment verified via payment provider webhook. Order queued for fulfillment.',
-            timestamp: nowIso,
-          });
-        } else if (event.type === 'payment_failed' || event.type === 'payment_expired') {
-          order.paymentStatus = event.type === 'payment_expired' ? 'cancelled' : 'failed';
-          order.trackingEvents.push({
-            statusLabel: event.type === 'payment_expired' ? 'Checkout Session Expired' : 'Payment Failed',
-            location: `${db.storeProfile.city} Hub`,
-            note: event.reason || 'Payment did not complete.',
-            timestamp: nowIso,
-          });
-          await tx.voidPendingReferralsForOrder(order.orderNumber);
-        }
-        await tx.updateOrder(order);
-      }
-
-      return { duplicate: false, orderNumber: order?.orderNumber };
+    // Stage 1: Claim event as 'received' (NEVER mark 'processed' before business work succeeds).
+    // Already-processed/ignored events return 200 duplicate immediately; failed or stale events retry cleanly.
+    const claim = await claimWebhookEvent({
+      eventId: event.eventId,
+      provider: event.provider,
+      eventType: event.rawEventType || event.type,
+      orderNumber: event.orderNumber,
+      processedAt: nowIso,
     });
+    if (!claim.claimed) {
+      if (claim.status === 'received') {
+        res.status(409).json({
+          received: false,
+          inProgress: true,
+          error: 'Webhook event is currently being processed by another worker.',
+        });
+        return;
+      }
+      res.json({
+        received: true,
+        duplicate: true,
+        status: claim.status,
+        orderNumber: event.orderNumber,
+      });
+      return;
+    }
 
-    res.json({ received: true, duplicate: outcome.duplicate, orderNumber: outcome.orderNumber });
+    // Stage 2: Execute order/payment/referral updates AND final event completion atomically.
+    try {
+      const outcome = await withTransaction(async (tx) => {
+        const order =
+          (event.orderNumber ? await tx.findOrderByNumber(event.orderNumber) : null) ||
+          (event.sessionId ? await tx.findOrderByPaymentSession(event.sessionId) : null);
+
+        if (event.type === 'ignored') {
+          await tx.completeWebhookEvent(event.eventId, 'ignored', { orderNumber: order?.orderNumber });
+          return { status: 'ignored' as const, mismatch: false, orderNumber: order?.orderNumber };
+        }
+
+        if (!order) {
+          await tx.completeWebhookEvent(event.eventId, 'processed', { orderNumber: event.orderNumber });
+          return { status: 'processed' as const, mismatch: false, orderNumber: event.orderNumber };
+        }
+
+        const eventTs = new Date().toISOString();
+        const pushUniqueEvent = (label: string, note: string) => {
+          const exists = order.trackingEvents.some(
+            (ev) => ev.statusLabel === label && ev.note === note
+          );
+          if (!exists) {
+            order.trackingEvents.push({
+              statusLabel: label,
+              location: `${db.storeProfile.city} Hub`,
+              note,
+              timestamp: eventTs,
+            });
+          }
+        };
+
+        if (event.type === 'payment_succeeded') {
+          const verification = verifyPaymentMatchesOrder(event, order);
+          if (!verification.ok) {
+            order.paymentMismatchNote = verification.reason;
+            pushUniqueEvent(
+              'Payment Verification Mismatch',
+              `${verification.reason} Order held pending manual review.`
+            );
+            await tx.updateOrder(order);
+            await tx.completeWebhookEvent(event.eventId, 'failed', {
+              orderNumber: order.orderNumber,
+              errorMessage: verification.reason,
+            });
+            return {
+              status: 'failed' as const,
+              mismatch: true,
+              reason: verification.reason,
+              orderNumber: order.orderNumber,
+            };
+          }
+
+          const alreadyPaid =
+            order.paymentStatus === 'paid' ||
+            order.paymentStatus === 'partially_refunded' ||
+            order.paymentStatus === 'refunded';
+          if (!alreadyPaid) {
+            order.paymentStatus = 'paid';
+            order.status = order.status === 'Pending Payment' ? 'Confirmed' : order.status;
+            order.paymentSettledAt = eventTs;
+            order.paymentMismatchNote = undefined;
+            if (typeof event.amountTotalMinor === 'number') {
+              order.paidAmountMinor = event.amountTotalMinor;
+            }
+            if (event.currencyCode) {
+              order.paidCurrencyCode = event.currencyCode;
+            }
+            if (event.paymentIntentId) order.paymentIntentId = event.paymentIntentId;
+            if (event.paymentReference) order.paymentReference = event.paymentReference;
+            pushUniqueEvent(
+              'Payment Confirmed',
+              'Payment settled and verified (amount, currency, and order ID matched) via Stripe webhook.'
+            );
+            await tx.updateOrder(order);
+          }
+        } else if (event.type === 'payment_processing') {
+          // Checkout completed, but async payment method (ACH/SEPA/Bacs) has NOT settled yet.
+          if (order.paymentStatus !== 'paid' && order.paymentStatus !== 'partially_refunded' && order.paymentStatus !== 'refunded') {
+            order.paymentStatus = 'pending_payment';
+            if (event.paymentIntentId) order.paymentIntentId = event.paymentIntentId;
+            if (event.paymentReference) order.paymentReference = event.paymentReference;
+            pushUniqueEvent(
+              'Checkout Completed — Awaiting Settlement',
+              event.reason || 'Customer completed checkout with a delayed payment method. Waiting for final settlement.'
+            );
+            await tx.updateOrder(order);
+          }
+        } else if (event.type === 'payment_failed' || event.type === 'payment_expired') {
+          if (
+            order.paymentStatus !== 'paid' &&
+            order.paymentStatus !== 'partially_refunded' &&
+            order.paymentStatus !== 'refunded'
+          ) {
+            order.paymentStatus = event.type === 'payment_expired' ? 'cancelled' : 'failed';
+            pushUniqueEvent(
+              event.type === 'payment_expired' ? 'Checkout Session Expired' : 'Payment Failed',
+              event.reason || 'Payment did not complete.'
+            );
+            await tx.voidPendingReferralsForOrder(order.orderNumber);
+            await tx.updateOrder(order);
+          }
+        } else if (event.type === 'charge_refunded') {
+          const expectedMinor =
+            order.paidAmountMinor ??
+            order.amountMinorExpected ??
+            Math.round(order.grandTotalDisplay * 100);
+          const refundedMinor = event.amountRefundedMinor ?? 0;
+          order.refundedAmountMinor = Math.max(order.refundedAmountMinor ?? 0, refundedMinor);
+          order.refundedAmountDisplay = minorUnitsToDisplay(
+            order.refundedAmountMinor,
+            order.currencyCode
+          );
+          const isFull = expectedMinor > 0 && order.refundedAmountMinor >= expectedMinor;
+          if (order.paymentStatus !== 'disputed') {
+            order.paymentStatus = isFull ? 'refunded' : 'partially_refunded';
+          }
+          if (isFull) {
+            await tx.voidPendingReferralsForOrder(order.orderNumber);
+          }
+          pushUniqueEvent(
+            isFull ? 'Payment Fully Refunded' : 'Partial Refund Recorded',
+            `Stripe reported total refunded amount of ${order.refundedAmountDisplay} ${order.currencyCode}.`
+          );
+          await tx.updateOrder(order);
+        } else if (event.type === 'dispute_opened') {
+          order.paymentStatus = 'disputed';
+          order.disputeId = event.disputeId || order.disputeId;
+          order.disputeStatus = event.disputeStatus || 'open';
+          order.disputeReason = event.disputeReason || order.disputeReason;
+          order.disputedAt = order.disputedAt || eventTs;
+          await tx.voidPendingReferralsForOrder(order.orderNumber);
+          pushUniqueEvent(
+            'Payment Dispute Opened',
+            `Chargeback/dispute flagged by Stripe (${order.disputeReason || 'under review'}).`
+          );
+          await tx.updateOrder(order);
+        } else if (event.type === 'dispute_closed') {
+          order.disputeStatus = event.disputeStatus || 'closed';
+          if (event.disputeStatus === 'won') {
+            const expectedMinor =
+              order.paidAmountMinor ??
+              order.amountMinorExpected ??
+              Math.round(order.grandTotalDisplay * 100);
+            const refundedMinor = order.refundedAmountMinor ?? 0;
+            order.paymentStatus =
+              refundedMinor >= expectedMinor && expectedMinor > 0
+                ? 'refunded'
+                : refundedMinor > 0
+                  ? 'partially_refunded'
+                  : 'paid';
+          }
+          pushUniqueEvent(
+            `Payment Dispute Closed (${order.disputeStatus})`,
+            event.disputeStatus === 'won'
+              ? 'Dispute resolved in merchant favor.'
+              : `Dispute closed with status: ${order.disputeStatus}.`
+          );
+          await tx.updateOrder(order);
+        }
+
+        await tx.completeWebhookEvent(event.eventId, 'processed', { orderNumber: order.orderNumber });
+        return { status: 'processed' as const, mismatch: false, orderNumber: order.orderNumber };
+      });
+
+      if (outcome.mismatch) {
+        res.status(422).json({
+          received: true,
+          mismatch: true,
+          error: outcome.reason,
+          orderNumber: outcome.orderNumber,
+        });
+        return;
+      }
+
+      res.json({
+        received: true,
+        duplicate: false,
+        status: outcome.status,
+        orderNumber: outcome.orderNumber,
+      });
+    } catch (err) {
+      const msg = (err as Error).message || 'Webhook processing error.';
+      try {
+        await completeWebhookEvent(event.eventId, 'failed', {
+          orderNumber: event.orderNumber,
+          errorMessage: msg.slice(0, 500),
+        });
+      } catch {
+        // Keep original error response so Stripe retries safely
+      }
+      res.status(500).json({ error: 'Temporary error processing webhook event. Will retry.' });
+    }
   });
 
   app.get('/api/orders/track/:orderNumber', async (req, res) => {
@@ -2855,6 +3070,331 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       }
     );
     res.json({ order });
+  });
+
+  app.post('/api/admin/orders/:orderNumber/refund', requireAdminWith2fa, async (req: AuthenticatedRequest, res) => {
+    if (!paymentAdapter.supportsRefunds) {
+      res.status(400).json({
+        error: 'Live refunds require PAYMENT_PROVIDER=stripe to be active.',
+      });
+      return;
+    }
+
+    const order = await findOrderByNumber(String(req.params.orderNumber || ''));
+    if (!order) {
+      res.status(404).json({ error: 'Order not found.' });
+      return;
+    }
+    if (order.paymentStatus !== 'paid' && order.paymentStatus !== 'partially_refunded') {
+      res.status(409).json({
+        error: `Only paid or partially refunded orders can be refunded (current status: ${order.paymentStatus || 'unknown'}).`,
+      });
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      amountDisplay?: number;
+      amountMinor?: number;
+      reason?: 'duplicate' | 'fraudulent' | 'requested_by_customer';
+      idempotencyKey?: string;
+    };
+    const allowedReasons = new Set(['duplicate', 'fraudulent', 'requested_by_customer']);
+    const cleanReason =
+      body.reason && allowedReasons.has(body.reason) ? body.reason : 'requested_by_customer';
+    const headerIdem = String(req.headers['idempotency-key'] || '').trim();
+    const idempotencyKey =
+      (body.idempotencyKey || headerIdem || '').trim() ||
+      `refund-${order.orderNumber}-${body.amountMinor ?? body.amountDisplay ?? 'full'}-${order.refundedAmountMinor ?? 0}`;
+
+    let refundResult;
+    try {
+      refundResult = await paymentAdapter.createRefund({
+        order,
+        amountDisplay: typeof body.amountDisplay === 'number' ? body.amountDisplay : undefined,
+        amountMinor: typeof body.amountMinor === 'number' ? body.amountMinor : undefined,
+        reason: cleanReason,
+        idempotencyKey,
+      });
+    } catch (err) {
+      if (err instanceof StripeValidationError) {
+        res.status(400).json({ error: err.message });
+        return;
+      }
+      res.status(502).json({ error: (err as Error).message || 'Stripe refund request failed.' });
+      return;
+    }
+
+    const db = getDb();
+    const before = {
+      paymentStatus: order.paymentStatus,
+      refundedAmountMinor: order.refundedAmountMinor ?? 0,
+      refundedAmountDisplay: order.refundedAmountDisplay ?? 0,
+    };
+    const nowIso = new Date().toISOString();
+
+    const updatedOrder = await withTransaction(async (tx) => {
+      const target = await tx.findOrderByNumber(order.orderNumber);
+      if (!target) throw new Error('NOT_FOUND');
+      const refunds = Array.isArray(target.refunds) ? [...target.refunds] : [];
+      if (!refunds.some((r) => r.id === refundResult.refundId)) {
+        refunds.push({
+          id: refundResult.refundId,
+          amountDisplay: refundResult.amountDisplay,
+          amountMinor: refundResult.amountMinor,
+          currencyCode: refundResult.currencyCode,
+          reason: cleanReason,
+          status: refundResult.status,
+          createdAt: nowIso,
+        });
+        target.refunds = refunds;
+        target.refundedAmountMinor = (target.refundedAmountMinor ?? 0) + refundResult.amountMinor;
+        target.refundedAmountDisplay = minorUnitsToDisplay(
+          target.refundedAmountMinor,
+          target.currencyCode
+        );
+      }
+      target.paymentStatus = refundResult.isFullRefund ? 'refunded' : 'partially_refunded';
+      target.trackingEvents.push({
+        statusLabel: refundResult.isFullRefund ? 'Full Refund Issued' : 'Partial Refund Issued',
+        location: `${db.storeProfile.city} Hub`,
+        note: `Refund ${refundResult.refundId} for ${refundResult.amountDisplay} ${refundResult.currencyCode} (${cleanReason}).`,
+        timestamp: nowIso,
+      });
+      if (refundResult.isFullRefund) {
+        await tx.voidPendingReferralsForOrder(target.orderNumber);
+      }
+      await tx.updateOrder(target);
+      return target;
+    });
+
+    await logAdminAudit(
+      req,
+      refundResult.isFullRefund ? 'order.refunded' : 'order.partially_refunded',
+      'order',
+      order.orderNumber,
+      {
+        before,
+        after: {
+          paymentStatus: updatedOrder.paymentStatus,
+          refundedAmountMinor: updatedOrder.refundedAmountMinor,
+          refundedAmountDisplay: updatedOrder.refundedAmountDisplay,
+        },
+        metadata: {
+          refundId: refundResult.refundId,
+          amountMinor: refundResult.amountMinor,
+          reason: cleanReason,
+          idempotencyKey,
+        },
+      }
+    );
+
+    res.json({ order: updatedOrder, refund: refundResult });
+  });
+
+  app.get('/api/admin/payments/reconcile', requireAdmin, async (req, res) => {
+    const page = req.query.page ? Number(req.query.page) : 1;
+    const pageSize = Math.min(50, req.query.pageSize ? Number(req.query.pageSize) : 25);
+    const ordersPage = await listOrders({ page, pageSize });
+
+    if (!paymentAdapter.supportsReconciliation) {
+      res.json({
+        mode: paymentAdapter.mode,
+        provider: paymentAdapter.providerId,
+        summary: { checked: ordersPage.items.length, inSync: 0, mismatches: 0, errors: 0, demoSkipped: ordersPage.items.length },
+        results: ordersPage.items.map((o) => ({
+          orderNumber: o.orderNumber,
+          localStatus: o.paymentStatus || 'unknown',
+          localAmountMinor: o.amountMinorExpected ?? null,
+          currencyCode: o.currencyCode,
+          state: 'not_applicable_demo',
+          issues: [],
+        })),
+      });
+      return;
+    }
+
+    const results = await Promise.all(
+      ordersPage.items.map(async (order) => {
+        if (order.paymentProvider === 'manual_demo') {
+          return {
+            orderNumber: order.orderNumber,
+            localStatus: order.paymentStatus || 'manual_demo',
+            localAmountMinor: order.amountMinorExpected ?? null,
+            currencyCode: order.currencyCode,
+            state: 'not_applicable_demo' as const,
+            issues: [] as string[],
+          };
+        }
+        if (!order.paymentSessionId && !order.paymentIntentId && !order.paymentReference?.startsWith('pi_')) {
+          return {
+            orderNumber: order.orderNumber,
+            localStatus: order.paymentStatus || 'unknown',
+            localAmountMinor: order.amountMinorExpected ?? null,
+            currencyCode: order.currencyCode,
+            state: 'stripe_error' as const,
+            issues: ['No Stripe session or PaymentIntent reference stored on order.'],
+          };
+        }
+        try {
+          const remote = await paymentAdapter.fetchPaymentState(order);
+          const issues: string[] = [];
+          const normalizedLocal =
+            order.paymentStatus === 'cancelled'
+              ? 'expired'
+              : order.paymentStatus === 'pending_payment'
+                ? 'unpaid'
+                : order.paymentStatus || 'unknown';
+          const normalizedRemote =
+            remote.paymentStatus === 'processing' ? 'unpaid' : remote.paymentStatus;
+
+          if (normalizedLocal !== normalizedRemote) {
+            issues.push(`Status differs: local="${order.paymentStatus}" vs stripe="${remote.paymentStatus}"`);
+          }
+          if (
+            typeof remote.amountTotalMinor === 'number' &&
+            typeof order.amountMinorExpected === 'number' &&
+            remote.amountTotalMinor !== order.amountMinorExpected
+          ) {
+            issues.push(
+              `Amount differs: local=${order.amountMinorExpected} vs stripe=${remote.amountTotalMinor} minor units`
+            );
+          }
+          if (
+            typeof remote.amountRefundedMinor === 'number' &&
+            remote.amountRefundedMinor !== (order.refundedAmountMinor ?? 0)
+          ) {
+            issues.push(
+              `Refund total differs: local=${order.refundedAmountMinor ?? 0} vs stripe=${remote.amountRefundedMinor} minor units`
+            );
+          }
+          if (
+            remote.currencyCode &&
+            remote.currencyCode.toUpperCase() !== order.currencyCode.toUpperCase()
+          ) {
+            issues.push(`Currency differs: local=${order.currencyCode} vs stripe=${remote.currencyCode}`);
+          }
+
+          return {
+            orderNumber: order.orderNumber,
+            localStatus: order.paymentStatus || 'unknown',
+            remoteStatus: remote.paymentStatus,
+            localAmountMinor: order.amountMinorExpected ?? null,
+            remoteAmountMinor: remote.amountTotalMinor ?? null,
+            localRefundedMinor: order.refundedAmountMinor ?? 0,
+            remoteRefundedMinor: remote.amountRefundedMinor ?? 0,
+            currencyCode: order.currencyCode,
+            state: issues.length === 0 ? ('in_sync' as const) : ('mismatch' as const),
+            issues,
+          };
+        } catch (err) {
+          return {
+            orderNumber: order.orderNumber,
+            localStatus: order.paymentStatus || 'unknown',
+            localAmountMinor: order.amountMinorExpected ?? null,
+            currencyCode: order.currencyCode,
+            state: 'stripe_error' as const,
+            issues: [(err as Error).message || 'Unable to fetch payment state from Stripe.'],
+          };
+        }
+      })
+    );
+
+    const summary = {
+      checked: results.length,
+      inSync: results.filter((r) => r.state === 'in_sync').length,
+      mismatches: results.filter((r) => r.state === 'mismatch').length,
+      errors: results.filter((r) => r.state === 'stripe_error').length,
+      demoSkipped: results.filter((r) => r.state === 'not_applicable_demo').length,
+    };
+
+    res.json({ mode: paymentAdapter.mode, provider: paymentAdapter.providerId, summary, results });
+  });
+
+  app.post('/api/admin/payments/reconcile/:orderNumber/sync', requireAdminWith2fa, async (req: AuthenticatedRequest, res) => {
+    if (!paymentAdapter.supportsReconciliation) {
+      res.status(400).json({ error: 'Stripe reconciliation sync requires PAYMENT_PROVIDER=stripe.' });
+      return;
+    }
+    const order = await findOrderByNumber(String(req.params.orderNumber || ''));
+    if (!order) {
+      res.status(404).json({ error: 'Order not found.' });
+      return;
+    }
+
+    let remote;
+    try {
+      remote = await paymentAdapter.fetchPaymentState(order);
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message || 'Unable to reach Stripe.' });
+      return;
+    }
+
+    // Never mark an order paid if Stripe amount or currency disagrees with local expected totals
+    if (remote.paymentStatus === 'paid' || remote.paymentStatus === 'partially_refunded') {
+      const check = verifyPaymentMatchesOrder(
+        {
+          orderNumber: order.orderNumber,
+          currencyCode: remote.currencyCode,
+          amountTotalMinor: remote.amountTotalMinor,
+        },
+        order
+      );
+      if (!check.ok) {
+        order.paymentMismatchNote = check.reason;
+        await updateOrder(order);
+        res.status(422).json({ error: check.reason, order });
+        return;
+      }
+    }
+
+    const before = {
+      paymentStatus: order.paymentStatus,
+      refundedAmountMinor: order.refundedAmountMinor ?? 0,
+    };
+    const nowIso = new Date().toISOString();
+    if (remote.paymentIntentId) order.paymentIntentId = remote.paymentIntentId;
+    if (typeof remote.amountRefundedMinor === 'number') {
+      order.refundedAmountMinor = remote.amountRefundedMinor;
+      order.refundedAmountDisplay = minorUnitsToDisplay(remote.amountRefundedMinor, order.currencyCode);
+    }
+    if (remote.paymentStatus === 'paid') {
+      order.paymentStatus = 'paid';
+      order.paidAmountMinor = remote.amountTotalMinor ?? order.paidAmountMinor;
+      order.paidCurrencyCode = remote.currencyCode ?? order.paidCurrencyCode;
+      order.paymentSettledAt = order.paymentSettledAt || nowIso;
+      if (order.status === 'Pending Payment') order.status = 'Confirmed';
+    } else if (remote.paymentStatus === 'partially_refunded' || remote.paymentStatus === 'refunded' || remote.paymentStatus === 'disputed') {
+      order.paymentStatus = remote.paymentStatus;
+    } else if (remote.paymentStatus === 'expired') {
+      order.paymentStatus = 'cancelled';
+    } else if (remote.paymentStatus === 'failed') {
+      order.paymentStatus = 'failed';
+    } else if (remote.paymentStatus === 'processing' || remote.paymentStatus === 'unpaid') {
+      order.paymentStatus = 'pending_payment';
+    }
+    order.trackingEvents.push({
+      statusLabel: 'Reconciled with Stripe',
+      location: `${getDb().storeProfile.city} Hub`,
+      note: `Admin synced payment status from Stripe (${remote.paymentStatus}).`,
+      timestamp: nowIso,
+    });
+    await updateOrder(order);
+    await logAdminAudit(req, 'payment.reconciled', 'order', order.orderNumber, {
+      before,
+      after: {
+        paymentStatus: order.paymentStatus,
+        refundedAmountMinor: order.refundedAmountMinor ?? 0,
+      },
+      metadata: { remoteStatus: remote.paymentStatus },
+    });
+    res.json({ order, remote });
+  });
+
+  app.get('/api/admin/webhooks', requireAdmin, async (req, res) => {
+    const page = req.query.page ? Number(req.query.page) : 1;
+    const pageSize = req.query.pageSize ? Number(req.query.pageSize) : 50;
+    const result = await listWebhookEvents({ page, pageSize });
+    res.json(result);
   });
 
   app.post('/api/admin/promotions', requireAdminWith2fa, async (req: AuthenticatedRequest, res) => {

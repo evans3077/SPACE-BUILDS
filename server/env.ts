@@ -139,13 +139,21 @@ export function validateEnvConfig(env: NodeJS.ProcessEnv = process.env): Validat
   if (paymentProvider === 'stripe') {
     if (!stripeSecretKey) {
       missingOrInvalid.push('STRIPE_SECRET_KEY (required when PAYMENT_PROVIDER=stripe)');
-    } else if (isProduction && stripeSecretKey.startsWith('sk_test_')) {
+    } else if (
+      isProduction &&
+      !stripeSecretKey.startsWith('sk_live_') &&
+      !stripeSecretKey.startsWith('rk_live_')
+    ) {
       missingOrInvalid.push(
-        'STRIPE_SECRET_KEY (APP_MODE=production requires a live Stripe secret key, not a test key)'
+        'STRIPE_SECRET_KEY (APP_MODE=production requires a live Stripe secret key starting with sk_live_ or rk_live_)'
       );
     }
     if (!stripeWebhookSecret) {
       missingOrInvalid.push('STRIPE_WEBHOOK_SECRET (required when PAYMENT_PROVIDER=stripe)');
+    } else if (isProduction && !stripeWebhookSecret.startsWith('whsec_')) {
+      missingOrInvalid.push(
+        'STRIPE_WEBHOOK_SECRET (must be a valid Stripe webhook signing secret starting with whsec_)'
+      );
     }
   }
 

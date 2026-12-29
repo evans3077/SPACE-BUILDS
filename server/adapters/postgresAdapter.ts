@@ -10,6 +10,7 @@ import {
   type CustomerListQuery,
   type CustomerRecord,
   type OrderListQuery,
+  type PageQuery,
   type PaginatedResult,
   type PasswordResetRecord,
   type ProcessedWebhookEvent,
@@ -19,6 +20,8 @@ import {
   type SpaceBuildsDatabase,
   type StoreRepository,
   type StoreTransaction,
+  type WebhookEventClaimResult,
+  type WebhookEventStatus,
 } from './types';
 
 const SNAPSHOT_DOC_KEY = 'primary_store';
@@ -246,13 +249,88 @@ async function insertWebhookEventRow(
   client: Queryable,
   event: ProcessedWebhookEvent
 ): Promise<boolean> {
+  const status: WebhookEventStatus = event.status || 'processed';
   const res = await client.query(
-    `INSERT INTO sb_webhook_events (event_id, provider, event_type, order_number, processed_at)
-     VALUES ($1, $2, $3, $4, $5::timestamptz)
+    `INSERT INTO sb_webhook_events (event_id, provider, event_type, order_number, status, attempts, last_error, processed_at, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::timestamptz, NOW())
      ON CONFLICT (event_id) DO NOTHING`,
-    [event.eventId, event.provider, event.eventType, event.orderNumber ?? null, event.processedAt]
+    [
+      event.eventId,
+      event.provider,
+      event.eventType,
+      event.orderNumber ?? null,
+      status,
+      event.attempts ?? 1,
+      event.errorMessage ?? null,
+      event.processedAt,
+    ]
   );
   return (res.rowCount ?? 0) > 0;
+}
+
+const STALE_RECEIVED_LEASE_SECONDS = 120;
+
+async function claimWebhookEventRow(
+  client: Queryable,
+  event: ProcessedWebhookEvent
+): Promise<WebhookEventClaimResult> {
+  const insertRes = await client.query<{ status: WebhookEventStatus; attempts: number }>(
+    `INSERT INTO sb_webhook_events (event_id, provider, event_type, order_number, status, attempts, last_error, processed_at, updated_at)
+     VALUES ($1, $2, $3, $4, 'received', 1, NULL, $5::timestamptz, NOW())
+     ON CONFLICT (event_id) DO NOTHING
+     RETURNING status, attempts`,
+    [event.eventId, event.provider, event.eventType, event.orderNumber ?? null, event.processedAt]
+  );
+  if ((insertRes.rowCount ?? 0) > 0) {
+    return { claimed: true, status: 'received', attempts: insertRes.rows[0]?.attempts ?? 1 };
+  }
+
+  // Reclaim if previous attempt failed or its 'received' lease went stale (process crash/timeout).
+  const reclaimRes = await client.query<{ status: WebhookEventStatus; attempts: number }>(
+    `UPDATE sb_webhook_events
+        SET status = 'received',
+            attempts = attempts + 1,
+            order_number = COALESCE($2, order_number),
+            updated_at = NOW()
+      WHERE event_id = $1
+        AND (
+          status = 'failed'
+          OR (status = 'received' AND updated_at < NOW() - ($3::int * INTERVAL '1 second'))
+        )
+      RETURNING status, attempts`,
+    [event.eventId, event.orderNumber ?? null, STALE_RECEIVED_LEASE_SECONDS]
+  );
+  if ((reclaimRes.rowCount ?? 0) > 0) {
+    return { claimed: true, status: 'received', attempts: reclaimRes.rows[0]?.attempts ?? 1 };
+  }
+
+  const existing = await client.query<{ status: WebhookEventStatus; attempts: number }>(
+    `SELECT status, attempts FROM sb_webhook_events WHERE event_id = $1 LIMIT 1`,
+    [event.eventId]
+  );
+  return {
+    claimed: false,
+    status: existing.rows[0]?.status ?? 'processed',
+    attempts: existing.rows[0]?.attempts ?? 1,
+  };
+}
+
+async function completeWebhookEventRow(
+  client: Queryable,
+  eventId: string,
+  status: Exclude<WebhookEventStatus, 'received'>,
+  details?: { orderNumber?: string; errorMessage?: string }
+): Promise<void> {
+  await client.query(
+    `UPDATE sb_webhook_events
+        SET status = $2,
+            order_number = COALESCE($3, order_number),
+            last_error = $4,
+            processed_at = NOW(),
+            updated_at = NOW()
+      WHERE event_id = $1`,
+    [eventId, status, details?.orderNumber ?? null, details?.errorMessage ?? null]
+  );
 }
 
 async function insertSavedBuildRow(client: Queryable, record: SavedBuild): Promise<void> {
@@ -540,6 +618,9 @@ function createTxHandle(client: PoolClient): StoreTransaction {
     consumePasswordResetToken: (id, consumedAt) => consumeResetTokenRow(client, id, consumedAt),
     revokeSessionsForSubject: (sub, role) => revokeSessionsForSubjectRows(client, sub, role),
     recordWebhookEvent: (event) => insertWebhookEventRow(client, event),
+    claimWebhookEvent: (event) => claimWebhookEventRow(client, event),
+    completeWebhookEvent: (eventId, status, details) =>
+      completeWebhookEventRow(client, eventId, status, details),
     insertReferralLedgerEntry: (entry) => insertReferralLedgerRow(client, entry),
     updateReferralLedgerEntry: (entry, expectedVersion) =>
       updateReferralLedgerRow(client, entry, expectedVersion),
@@ -978,6 +1059,59 @@ export class PostgresStoreAdapter implements StoreRepository {
   // ---------------------------------------------------------------------------
   async recordWebhookEvent(event: ProcessedWebhookEvent): Promise<boolean> {
     return insertWebhookEventRow(this.pool, event);
+  }
+
+  async claimWebhookEvent(event: ProcessedWebhookEvent): Promise<WebhookEventClaimResult> {
+    return claimWebhookEventRow(this.pool, event);
+  }
+
+  async completeWebhookEvent(
+    eventId: string,
+    status: Exclude<WebhookEventStatus, 'received'>,
+    details?: { orderNumber?: string; errorMessage?: string }
+  ): Promise<void> {
+    await completeWebhookEventRow(this.pool, eventId, status, details);
+  }
+
+  async listWebhookEvents(query?: PageQuery): Promise<PaginatedResult<ProcessedWebhookEvent>> {
+    const { page, pageSize, offset } = normalizePageQuery(query, 50, 200);
+    const countRes = await this.pool.query<{ total: string }>(
+      `SELECT COUNT(*)::text AS total FROM sb_webhook_events`
+    );
+    const rowsRes = await this.pool.query<{
+      event_id: string;
+      provider: string;
+      event_type: string;
+      order_number: string | null;
+      status: WebhookEventStatus | null;
+      attempts: number | null;
+      last_error: string | null;
+      processed_at: Date | string;
+      updated_at: Date | string | null;
+    }>(
+      `SELECT event_id, provider, event_type, order_number, status, attempts, last_error, processed_at, updated_at
+         FROM sb_webhook_events
+        ORDER BY updated_at DESC NULLS LAST, processed_at DESC
+        LIMIT $1 OFFSET $2`,
+      [pageSize, offset]
+    );
+    const items: ProcessedWebhookEvent[] = rowsRes.rows.map((row) => ({
+      eventId: row.event_id,
+      provider: row.provider,
+      eventType: row.event_type,
+      orderNumber: row.order_number ?? undefined,
+      status: row.status ?? 'processed',
+      attempts: row.attempts ?? 1,
+      errorMessage: row.last_error ?? undefined,
+      processedAt:
+        row.processed_at instanceof Date ? row.processed_at.toISOString() : String(row.processed_at),
+      updatedAt: row.updated_at
+        ? row.updated_at instanceof Date
+          ? row.updated_at.toISOString()
+          : String(row.updated_at)
+        : undefined,
+    }));
+    return buildPaginatedResult(items, Number(countRes.rows[0]?.total || 0), page, pageSize);
   }
 
   // ---------------------------------------------------------------------------

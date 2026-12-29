@@ -304,18 +304,34 @@ test('Stripe webhook HMAC verification confirms pending_payment orders and dedup
     mode: 'live_gateway',
     displayName: 'Stripe Checkout (Test Stub)',
     supportsRetry: true,
+    supportsRefunds: true,
+    supportsReconciliation: true,
+    validateCheckoutAmount(amountDisplay, currency) {
+      return realStripeVerifier.validateCheckoutAmount(amountDisplay, currency);
+    },
     async createCheckout(input) {
+      const amountMinorExpected = realStripeVerifier.validateCheckoutAmount(
+        input.amountDisplay,
+        input.currency
+      );
       return {
         provider: 'stripe',
         mode: 'live_gateway',
         paymentStatus: 'pending_payment',
         sessionId: `cs_test_${input.order.orderNumber}`,
         checkoutUrl: `https://checkout.stripe.test/pay/${input.order.orderNumber}`,
+        amountMinorExpected,
         message: 'Checkout session created.',
       };
     },
     verifyWebhook(rawBody, headers) {
       return realStripeVerifier.verifyWebhook(rawBody, headers);
+    },
+    createRefund(input) {
+      return realStripeVerifier.createRefund(input);
+    },
+    fetchPaymentState(order) {
+      return realStripeVerifier.fetchPaymentState(order);
     },
   };
 
@@ -365,6 +381,8 @@ test('Stripe webhook HMAC verification confirms pending_payment orders and dedup
           id: `cs_test_${checkoutJson.order.orderNumber}`,
           client_reference_id: checkoutJson.order.orderNumber,
           payment_intent: 'pi_test_999',
+          payment_status: 'paid',
+          currency: 'usd',
           metadata: { orderNumber: checkoutJson.order.orderNumber },
         },
       },

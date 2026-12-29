@@ -9,6 +9,7 @@ import {
   type CustomerListQuery,
   type CustomerRecord,
   type OrderListQuery,
+  type PageQuery,
   type PaginatedResult,
   type PasswordResetRecord,
   type ProcessedWebhookEvent,
@@ -18,6 +19,8 @@ import {
   type SpaceBuildsDatabase,
   type StoreRepository,
   type StoreTransaction,
+  type WebhookEventClaimResult,
+  type WebhookEventStatus,
 } from './types';
 
 export class LocalJsonStoreAdapter implements StoreRepository {
@@ -193,12 +196,20 @@ export class LocalJsonStoreAdapter implements StoreRepository {
           if (current.processedWebhookEvents.some((e) => e.eventId === event.eventId)) {
             return false;
           }
-          current.processedWebhookEvents.push(event);
+          current.processedWebhookEvents.push({
+            ...event,
+            status: event.status || 'processed',
+            attempts: event.attempts ?? 1,
+            updatedAt: event.updatedAt || event.processedAt,
+          });
           if (current.processedWebhookEvents.length > 500) {
             current.processedWebhookEvents = current.processedWebhookEvents.slice(-500);
           }
           return true;
         },
+        claimWebhookEvent: async (event) => this.claimWebhookEventInDb(current, event),
+        completeWebhookEvent: async (eventId, status, details) =>
+          this.completeWebhookEventInDb(current, eventId, status, details),
         insertReferralLedgerEntry: async (entry) => {
           if (!current.referralLedger.some((e) => e.id === entry.id)) {
             current.referralLedger.unshift(entry);
@@ -431,12 +442,79 @@ export class LocalJsonStoreAdapter implements StoreRepository {
     return consumed;
   }
 
+  private claimWebhookEventInDb(
+    db: SpaceBuildsDatabase,
+    event: ProcessedWebhookEvent
+  ): WebhookEventClaimResult {
+    if (!Array.isArray(db.processedWebhookEvents)) db.processedWebhookEvents = [];
+    const nowIso = new Date().toISOString();
+    const existing = db.processedWebhookEvents.find((e) => e.eventId === event.eventId);
+    if (!existing) {
+      db.processedWebhookEvents.push({
+        ...event,
+        status: 'received',
+        attempts: 1,
+        errorMessage: undefined,
+        processedAt: event.processedAt || nowIso,
+        updatedAt: nowIso,
+      });
+      if (db.processedWebhookEvents.length > 500) {
+        db.processedWebhookEvents = db.processedWebhookEvents.slice(-500);
+      }
+      return { claimed: true, status: 'received', attempts: 1 };
+    }
+
+    const existingStatus: WebhookEventStatus = existing.status || 'processed';
+    const updatedMs = existing.updatedAt ? Date.parse(existing.updatedAt) : Date.parse(existing.processedAt);
+    const isStaleReceived =
+      existingStatus === 'received' &&
+      Number.isFinite(updatedMs) &&
+      Date.now() - updatedMs > 120_000;
+
+    if (existingStatus === 'failed' || isStaleReceived) {
+      existing.status = 'received';
+      existing.attempts = (existing.attempts ?? 1) + 1;
+      existing.errorMessage = undefined;
+      existing.orderNumber = event.orderNumber ?? existing.orderNumber;
+      existing.updatedAt = nowIso;
+      return { claimed: true, status: 'received', attempts: existing.attempts };
+    }
+
+    return {
+      claimed: false,
+      status: existingStatus,
+      attempts: existing.attempts ?? 1,
+    };
+  }
+
+  private completeWebhookEventInDb(
+    db: SpaceBuildsDatabase,
+    eventId: string,
+    status: Exclude<WebhookEventStatus, 'received'>,
+    details?: { orderNumber?: string; errorMessage?: string }
+  ): void {
+    if (!Array.isArray(db.processedWebhookEvents)) return;
+    const existing = db.processedWebhookEvents.find((e) => e.eventId === eventId);
+    if (!existing) return;
+    const nowIso = new Date().toISOString();
+    existing.status = status;
+    if (details?.orderNumber) existing.orderNumber = details.orderNumber;
+    existing.errorMessage = details?.errorMessage;
+    existing.processedAt = nowIso;
+    existing.updatedAt = nowIso;
+  }
+
   async recordWebhookEvent(event: ProcessedWebhookEvent): Promise<boolean> {
     let isNew = false;
     await this.mutate((db) => {
       if (!Array.isArray(db.processedWebhookEvents)) db.processedWebhookEvents = [];
       if (!db.processedWebhookEvents.some((e) => e.eventId === event.eventId)) {
-        db.processedWebhookEvents.push(event);
+        db.processedWebhookEvents.push({
+          ...event,
+          status: event.status || 'processed',
+          attempts: event.attempts ?? 1,
+          updatedAt: event.updatedAt || event.processedAt,
+        });
         if (db.processedWebhookEvents.length > 500) {
           db.processedWebhookEvents = db.processedWebhookEvents.slice(-500);
         }
@@ -444,6 +522,32 @@ export class LocalJsonStoreAdapter implements StoreRepository {
       }
     });
     return isNew;
+  }
+
+  async claimWebhookEvent(event: ProcessedWebhookEvent): Promise<WebhookEventClaimResult> {
+    let result: WebhookEventClaimResult = { claimed: false };
+    await this.mutate((db) => {
+      result = this.claimWebhookEventInDb(db, event);
+    });
+    return result;
+  }
+
+  async completeWebhookEvent(
+    eventId: string,
+    status: Exclude<WebhookEventStatus, 'received'>,
+    details?: { orderNumber?: string; errorMessage?: string }
+  ): Promise<void> {
+    await this.mutate((db) => {
+      this.completeWebhookEventInDb(db, eventId, status, details);
+    });
+  }
+
+  async listWebhookEvents(query?: PageQuery): Promise<PaginatedResult<ProcessedWebhookEvent>> {
+    const { page, pageSize, offset } = normalizePageQuery(query, 50, 200);
+    const all = [...(this.getSnapshot().processedWebhookEvents || [])].sort((a, b) =>
+      String(b.updatedAt || b.processedAt).localeCompare(String(a.updatedAt || a.processedAt))
+    );
+    return buildPaginatedResult(all.slice(offset, offset + pageSize), all.length, page, pageSize);
   }
 
   // ---------------------------------------------------------------------------

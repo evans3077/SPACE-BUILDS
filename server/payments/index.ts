@@ -1,18 +1,34 @@
 import { EnvironmentConfigError, type ValidatedEnvConfig } from '../env';
 import { ManualDemoPaymentAdapter } from './manualDemoAdapter';
-import { StripePaymentAdapter } from './stripeAdapter';
+import { StripePaymentAdapter, type StripeClientLike } from './stripeAdapter';
 import type { PaymentAdapter } from './types';
 
 export type {
   PaymentAdapter,
   PaymentCheckoutInput,
   PaymentCheckoutResult,
+  RefundRequestInput,
+  RefundResult,
+  RemotePaymentSnapshot,
   VerifiedPaymentEvent,
+  VerifiedPaymentEventType,
 } from './types';
 export { ManualDemoPaymentAdapter } from './manualDemoAdapter';
-export { StripePaymentAdapter } from './stripeAdapter';
+export {
+  StripePaymentAdapter,
+  StripeValidationError,
+  getCurrencyDecimals,
+  getStripeMinimumMinorUnits,
+  minorUnitsToDisplay,
+  toStrictMinorUnits,
+  verifyPaymentMatchesOrder,
+  type StripeClientLike,
+} from './stripeAdapter';
 
-export function createPaymentAdapter(env: ValidatedEnvConfig): PaymentAdapter {
+export function createPaymentAdapter(
+  env: ValidatedEnvConfig,
+  options?: { stripeClient?: StripeClientLike }
+): PaymentAdapter {
   if (env.paymentProvider === 'stripe') {
     if (!env.stripeSecretKey || !env.stripeWebhookSecret) {
       throw new EnvironmentConfigError(
@@ -20,7 +36,11 @@ export function createPaymentAdapter(env: ValidatedEnvConfig): PaymentAdapter {
         ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET']
       );
     }
-    return new StripePaymentAdapter(env.stripeSecretKey, env.stripeWebhookSecret);
+    return new StripePaymentAdapter(
+      env.stripeSecretKey,
+      env.stripeWebhookSecret,
+      options?.stripeClient
+    );
   }
   if (env.appMode === 'production') {
     throw new EnvironmentConfigError(
