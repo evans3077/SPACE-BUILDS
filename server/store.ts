@@ -1591,8 +1591,36 @@ export async function mutateDb<T>(fn: (db: SpaceBuildsDatabase) => T | Promise<T
   return getRepository().mutate(fn);
 }
 
-export function nextOrderNumber(db: SpaceBuildsDatabase): string {
-  return getRepository().nextOrderNumber(db);
+export function nextOrderNumber(): Promise<string> {
+  return getRepository().nextOrderNumber();
+}
+
+export function insertOrder(order: Order): Promise<void> {
+  return getRepository().insertOrder(order);
+}
+
+export function updateOrder(order: Order): Promise<void> {
+  return getRepository().updateOrder(order);
+}
+
+export function insertCustomer(record: CustomerRecord): Promise<void> {
+  return getRepository().insertCustomer(record);
+}
+
+export function updateCustomer(record: CustomerRecord): Promise<void> {
+  return getRepository().updateCustomer(record);
+}
+
+export function issuePasswordResetToken(record: PasswordResetRecord): Promise<void> {
+  return getRepository().issuePasswordResetToken(record);
+}
+
+export function consumePasswordResetToken(id: string, consumedAt: string): Promise<boolean> {
+  return getRepository().consumePasswordResetToken(id, consumedAt);
+}
+
+export function recordWebhookEvent(event: ProcessedWebhookEvent): Promise<boolean> {
+  return getRepository().recordWebhookEvent(event);
 }
 
 export function getCategorySummaries(db: SpaceBuildsDatabase): CategorySummary[] {

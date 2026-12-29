@@ -1,9 +1,160 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Pool } from 'pg';
-import type { SpaceBuildsDatabase, StoreRepository } from './types';
+import type { PoolClient } from 'pg';
+import type { Order } from '../../src/types';
+import type {
+  CustomerRecord,
+  PasswordResetRecord,
+  ProcessedWebhookEvent,
+  SpaceBuildsDatabase,
+  StoreRepository,
+} from './types';
 
 const SNAPSHOT_DOC_KEY = 'primary_store';
+
+// Entities that are stored in dedicated relational tables instead of the
+// single config document. These are the unbounded, high-write collections:
+// orders and customers grow without limit, and password reset tokens + webhook
+// events are append-only operational data. Keeping them out of the config blob
+// means a config write (theme edit, product edit) never rewrites order history.
+const TABLE_BACKED_KEYS = [
+  'orders',
+  'customers',
+  'passwordResetTokens',
+  'processedWebhookEvents',
+] as const;
+
+interface EntityState {
+  orders: Order[];
+  customers: CustomerRecord[];
+  passwordResetTokens: PasswordResetRecord[];
+  processedWebhookEvents: ProcessedWebhookEvent[];
+}
+
+function extractEntities(db: SpaceBuildsDatabase): EntityState {
+  return {
+    orders: db.orders || [],
+    customers: db.customers || [],
+    passwordResetTokens: db.passwordResetTokens || [],
+    processedWebhookEvents: db.processedWebhookEvents || [],
+  };
+}
+
+function stripTableBacked(db: SpaceBuildsDatabase): SpaceBuildsDatabase {
+  const config: Record<string, unknown> = { ...db };
+  for (const key of TABLE_BACKED_KEYS) {
+    delete config[key];
+  }
+  return config as unknown as SpaceBuildsDatabase;
+}
+
+function cloneEntities(entities: EntityState): EntityState {
+  return {
+    orders: [...entities.orders],
+    customers: [...entities.customers],
+    passwordResetTokens: [...entities.passwordResetTokens],
+    processedWebhookEvents: [...entities.processedWebhookEvents],
+  };
+}
+
+function diffByKey<T>(
+  before: T[],
+  after: T[],
+  key: (item: T) => string
+): { upserts: T[]; deletes: string[] } {
+  const beforeMap = new Map(before.map((item) => [key(item), item]));
+  const afterKeys = new Set(after.map((item) => key(item)));
+  const upserts: T[] = [];
+  for (const item of after) {
+    const prev = beforeMap.get(key(item));
+    if (!prev || JSON.stringify(prev) !== JSON.stringify(item)) {
+      upserts.push(item);
+    }
+  }
+  const deletes = before.filter((item) => !afterKeys.has(key(item))).map(key);
+  return { upserts, deletes };
+}
+
+async function upsertOrder(client: PoolClient, order: Order): Promise<void> {
+  await client.query(
+    `INSERT INTO sb_orders (
+       order_number, customer_id, customer_email, status, payment_status,
+       payment_provider, payment_session_id, grand_total_display, currency_code,
+       payload, created_at, updated_at
+     ) VALUES (
+       $1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb,
+       COALESCE($11::timestamptz, NOW()), NOW()
+     )
+     ON CONFLICT (order_number) DO UPDATE SET
+       customer_id = EXCLUDED.customer_id,
+       customer_email = EXCLUDED.customer_email,
+       status = EXCLUDED.status,
+       payment_status = EXCLUDED.payment_status,
+       payment_provider = EXCLUDED.payment_provider,
+       payment_session_id = EXCLUDED.payment_session_id,
+       grand_total_display = EXCLUDED.grand_total_display,
+       currency_code = EXCLUDED.currency_code,
+       payload = EXCLUDED.payload,
+       updated_at = NOW()`,
+    [
+      order.orderNumber,
+      order.customerId ?? null,
+      order.customerEmail,
+      order.status,
+      order.paymentStatus,
+      order.paymentProvider,
+      order.paymentSessionId ?? null,
+      order.grandTotalDisplay,
+      order.currencyCode,
+      JSON.stringify(order),
+      order.createdAt ?? null,
+    ]
+  );
+}
+
+async function upsertCustomer(client: PoolClient, record: CustomerRecord): Promise<void> {
+  await client.query(
+    `INSERT INTO sb_customers (id, email, referral_code, payload, created_at, updated_at)
+     VALUES ($1, $2, $3, $4::jsonb, COALESCE($5::timestamptz, NOW()), NOW())
+     ON CONFLICT (id) DO UPDATE SET
+       email = EXCLUDED.email,
+       referral_code = EXCLUDED.referral_code,
+       payload = EXCLUDED.payload,
+       updated_at = NOW()`,
+    [record.id, record.email, record.referralCode, JSON.stringify(record), record.createdAt ?? null]
+  );
+}
+
+async function insertResetToken(client: PoolClient, record: PasswordResetRecord): Promise<void> {
+  await client.query(
+    `INSERT INTO sb_password_reset_tokens
+       (id, customer_id, email, token_hash, expires_at, consumed_at, created_at)
+     VALUES ($1, $2, $3, $4, $5::timestamptz, $6::timestamptz, $7::timestamptz)
+     ON CONFLICT (id) DO NOTHING`,
+    [
+      record.id,
+      record.customerId,
+      record.email,
+      record.tokenHash,
+      record.expiresAt,
+      record.consumedAt ?? null,
+      record.createdAt,
+    ]
+  );
+}
+
+async function insertWebhookEventIgnore(
+  client: PoolClient,
+  event: ProcessedWebhookEvent
+): Promise<void> {
+  await client.query(
+    `INSERT INTO sb_webhook_events (event_id, provider, event_type, order_number, processed_at)
+     VALUES ($1, $2, $3, $4, $5::timestamptz)
+     ON CONFLICT (event_id) DO NOTHING`,
+    [event.eventId, event.provider, event.eventType, event.orderNumber ?? null, event.processedAt]
+  );
+}
 
 const EMBEDDED_INIT_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS sb_store_documents (
@@ -99,28 +250,44 @@ export class PostgresStoreAdapter implements StoreRepository {
       : EMBEDDED_INIT_SCHEMA_SQL;
     await this.pool.query(sql);
 
-    const res = await this.pool.query<{ payload: SpaceBuildsDatabase }>(
-      'SELECT payload FROM sb_store_documents WHERE doc_key = $1',
-      [SNAPSHOT_DOC_KEY]
-    );
-
-    if (res.rows.length > 0 && res.rows[0].payload) {
-      this.cache = this.normalizeLoaded(res.rows[0].payload);
-    } else {
-      const seeded = this.createSeed();
-      await this.pool.query(
-        `INSERT INTO sb_store_documents (doc_key, payload, version, updated_at)
-         VALUES ($1, $2::jsonb, 1, NOW())
-         ON CONFLICT (doc_key) DO NOTHING`,
-        [SNAPSHOT_DOC_KEY, JSON.stringify(seeded)]
-      );
-      const afterInsert = await this.pool.query<{ payload: SpaceBuildsDatabase }>(
+    const client = await this.pool.connect();
+    let config: SpaceBuildsDatabase | null = null;
+    try {
+      await client.query('BEGIN');
+      const res = await client.query<{ payload: SpaceBuildsDatabase }>(
         'SELECT payload FROM sb_store_documents WHERE doc_key = $1',
         [SNAPSHOT_DOC_KEY]
       );
-      this.cache = this.normalizeLoaded(afterInsert.rows[0]?.payload || seeded);
+
+      if (res.rows.length > 0 && res.rows[0].payload) {
+        const normalized = this.normalizeLoaded(res.rows[0].payload);
+        const entities = extractEntities(normalized);
+        config = stripTableBacked(normalized);
+        await this.backfillEntities(client, entities);
+        // Shrink the legacy document so it no longer carries order history.
+        await this.upsertConfig(client, config);
+      } else {
+        const seeded = this.normalizeLoaded(this.createSeed());
+        const entities = extractEntities(seeded);
+        config = stripTableBacked(seeded);
+        await this.backfillEntities(client, entities);
+        await client.query(
+          `INSERT INTO sb_store_documents (doc_key, payload, version, updated_at)
+           VALUES ($1, $2::jsonb, 1, NOW())
+           ON CONFLICT (doc_key) DO NOTHING`,
+          [SNAPSHOT_DOC_KEY, JSON.stringify(config)]
+        );
+      }
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
     }
 
+    const entities = await this.loadEntities(this.pool);
+    this.cache = { ...(config as SpaceBuildsDatabase), ...entities } as SpaceBuildsDatabase;
     this.initialized = true;
   }
 
@@ -134,41 +301,141 @@ export class PostgresStoreAdapter implements StoreRepository {
   }
 
   async saveSnapshot(db: SpaceBuildsDatabase): Promise<void> {
+    await this.withTx(async (client) => {
+      const beforeConfig = await this.loadConfigForUpdate(client);
+      const beforeEntities = await this.loadEntities(client);
+      await this.persistChanges(client, beforeConfig, beforeEntities, db);
+      return undefined;
+    });
     this.cache = db;
-    await this.pool.query(
-      `INSERT INTO sb_store_documents (doc_key, payload, version, updated_at)
-       VALUES ($1, $2::jsonb, 1, NOW())
-       ON CONFLICT (doc_key) DO UPDATE
-       SET payload = EXCLUDED.payload,
-           version = sb_store_documents.version + 1,
-           updated_at = NOW()`,
-      [SNAPSHOT_DOC_KEY, JSON.stringify(db)]
-    );
   }
 
   async mutate<T>(fn: (db: SpaceBuildsDatabase) => T | Promise<T>): Promise<T> {
+    return this.withTx(async (client) => {
+      const beforeConfig = await this.loadConfigForUpdate(client);
+      const beforeEntities = await this.loadEntities(client);
+      const beforeEntitiesSnapshot = cloneEntities(beforeEntities);
+      const db = { ...beforeConfig, ...beforeEntities } as SpaceBuildsDatabase;
+      const result = await fn(db);
+      await this.persistChanges(client, beforeConfig, beforeEntitiesSnapshot, db);
+      this.cache = db;
+      return result;
+    });
+  }
+
+  async nextOrderNumber(): Promise<string> {
+    const year = new Date().getFullYear();
+    const res = await this.pool.query<{ seq: string }>(
+      `SELECT nextval('sb_order_seq') AS seq`
+    );
+    return `SB-${year}-${Number(res.rows[0].seq)}`;
+  }
+
+  async insertOrder(order: Order): Promise<void> {
+    await this.withTx(async (client) => {
+      await upsertOrder(client, order);
+    });
+    this.applyOrderToCache(order, false);
+  }
+
+  async updateOrder(order: Order): Promise<void> {
+    await this.withTx(async (client) => {
+      await upsertOrder(client, order);
+    });
+    this.applyOrderToCache(order, true);
+  }
+
+  async insertCustomer(record: CustomerRecord): Promise<void> {
+    await this.withTx(async (client) => {
+      await upsertCustomer(client, record);
+    });
+    const db = this.getSnapshot();
+    if (!db.customers.some((c) => c.id === record.id)) db.customers.push(record);
+  }
+
+  async updateCustomer(record: CustomerRecord): Promise<void> {
+    await this.withTx(async (client) => {
+      await upsertCustomer(client, record);
+    });
+    const db = this.getSnapshot();
+    const idx = db.customers.findIndex((c) => c.id === record.id);
+    if (idx >= 0) db.customers[idx] = record;
+  }
+
+  async issuePasswordResetToken(record: PasswordResetRecord): Promise<void> {
+    await this.withTx(async (client) => {
+      await client.query(
+        `UPDATE sb_password_reset_tokens
+         SET consumed_at = $1::timestamptz
+         WHERE customer_id = $2 AND consumed_at IS NULL`,
+        [record.createdAt, record.customerId]
+      );
+      await insertResetToken(client, record);
+      const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      await client.query(
+        `DELETE FROM sb_password_reset_tokens WHERE created_at < $1::timestamptz`,
+        [cutoff]
+      );
+    });
+    const db = this.getSnapshot();
+    if (!Array.isArray(db.passwordResetTokens)) db.passwordResetTokens = [];
+    for (const existing of db.passwordResetTokens) {
+      if (existing.customerId === record.customerId && !existing.consumedAt) {
+        existing.consumedAt = record.createdAt;
+      }
+    }
+    db.passwordResetTokens.push(record);
+    const cutoffMs = Date.now() - 24 * 60 * 60 * 1000;
+    db.passwordResetTokens = db.passwordResetTokens.filter(
+      (t) => new Date(t.createdAt).getTime() >= cutoffMs
+    );
+  }
+
+  async consumePasswordResetToken(id: string, consumedAt: string): Promise<boolean> {
+    const res = await this.pool.query(
+      `UPDATE sb_password_reset_tokens
+       SET consumed_at = $1::timestamptz
+       WHERE id = $2 AND consumed_at IS NULL`,
+      [consumedAt, id]
+    );
+    const consumed = (res.rowCount ?? 0) > 0;
+    if (consumed) {
+      const db = this.getSnapshot();
+      const rec = (db.passwordResetTokens || []).find((r) => r.id === id);
+      if (rec) rec.consumedAt = consumedAt;
+    }
+    return consumed;
+  }
+
+  async recordWebhookEvent(event: ProcessedWebhookEvent): Promise<boolean> {
+    const res = await this.pool.query(
+      `INSERT INTO sb_webhook_events (event_id, provider, event_type, order_number, processed_at)
+       VALUES ($1, $2, $3, $4, $5::timestamptz)
+       ON CONFLICT (event_id) DO NOTHING`,
+      [event.eventId, event.provider, event.eventType, event.orderNumber ?? null, event.processedAt]
+    );
+    const isNew = (res.rowCount ?? 0) > 0;
+    if (isNew) {
+      const db = this.getSnapshot();
+      if (!Array.isArray(db.processedWebhookEvents)) db.processedWebhookEvents = [];
+      db.processedWebhookEvents.push(event);
+      if (db.processedWebhookEvents.length > 500) {
+        db.processedWebhookEvents = db.processedWebhookEvents.slice(-500);
+      }
+    }
+    return isNew;
+  }
+
+  async close(): Promise<void> {
+    await this.pool.end();
+  }
+
+  private async withTx<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      const row = await client.query<{ payload: SpaceBuildsDatabase }>(
-        'SELECT payload FROM sb_store_documents WHERE doc_key = $1 FOR UPDATE',
-        [SNAPSHOT_DOC_KEY]
-      );
-      const current = row.rows[0]?.payload
-        ? this.normalizeLoaded(row.rows[0].payload)
-        : this.createSeed();
-      const result = await fn(current);
-      await client.query(
-        `INSERT INTO sb_store_documents (doc_key, payload, version, updated_at)
-         VALUES ($1, $2::jsonb, 1, NOW())
-         ON CONFLICT (doc_key) DO UPDATE
-         SET payload = EXCLUDED.payload,
-             version = sb_store_documents.version + 1,
-             updated_at = NOW()`,
-        [SNAPSHOT_DOC_KEY, JSON.stringify(current)]
-      );
+      const result = await work(client);
       await client.query('COMMIT');
-      this.cache = current;
       return result;
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
@@ -178,18 +445,156 @@ export class PostgresStoreAdapter implements StoreRepository {
     }
   }
 
-  nextOrderNumber(db: SpaceBuildsDatabase): string {
-    const year = new Date().getFullYear();
-    const existingMax = db.orders.reduce((max, o) => {
+  private async upsertConfig(client: PoolClient, config: SpaceBuildsDatabase): Promise<void> {
+    await client.query(
+      `INSERT INTO sb_store_documents (doc_key, payload, version, updated_at)
+       VALUES ($1, $2::jsonb, 1, NOW())
+       ON CONFLICT (doc_key) DO UPDATE
+       SET payload = EXCLUDED.payload,
+           version = sb_store_documents.version + 1,
+           updated_at = NOW()`,
+      [SNAPSHOT_DOC_KEY, JSON.stringify(config)]
+    );
+  }
+
+  private async loadConfigForUpdate(client: PoolClient): Promise<SpaceBuildsDatabase> {
+    const res = await client.query<{ payload: SpaceBuildsDatabase }>(
+      'SELECT payload FROM sb_store_documents WHERE doc_key = $1 FOR UPDATE',
+      [SNAPSHOT_DOC_KEY]
+    );
+    const raw = res.rows[0]?.payload ?? this.createSeed();
+    return stripTableBacked(this.normalizeLoaded(raw));
+  }
+
+  private async loadEntities(client: Pool | PoolClient): Promise<EntityState> {
+    const orders = await client.query<{ payload: Order }>(
+      'SELECT payload FROM sb_orders ORDER BY created_at DESC, order_number DESC'
+    );
+    const customers = await client.query<{ payload: CustomerRecord }>(
+      'SELECT payload FROM sb_customers ORDER BY created_at ASC'
+    );
+    const tokens = await client.query<{
+      id: string;
+      customer_id: string;
+      email: string;
+      token_hash: string;
+      expires_at: Date;
+      consumed_at: Date | null;
+      created_at: Date;
+    }>(
+      `SELECT id, customer_id, email, token_hash, expires_at, consumed_at, created_at
+       FROM sb_password_reset_tokens ORDER BY created_at ASC`
+    );
+    const events = await client.query<{
+      event_id: string;
+      provider: string;
+      event_type: string;
+      order_number: string | null;
+      processed_at: Date;
+    }>(
+      `SELECT event_id, provider, event_type, order_number, processed_at
+       FROM sb_webhook_events ORDER BY processed_at ASC`
+    );
+
+    return {
+      orders: orders.rows.map((r) => r.payload),
+      customers: customers.rows.map((r) => r.payload),
+      passwordResetTokens: tokens.rows.map((r) => ({
+        id: r.id,
+        customerId: r.customer_id,
+        email: r.email,
+        tokenHash: r.token_hash,
+        expiresAt: r.expires_at.toISOString(),
+        consumedAt: r.consumed_at ? r.consumed_at.toISOString() : undefined,
+        createdAt: r.created_at.toISOString(),
+      })),
+      processedWebhookEvents: events.rows.map((r) => ({
+        eventId: r.event_id,
+        provider: r.provider,
+        eventType: r.event_type,
+        orderNumber: r.order_number ?? undefined,
+        processedAt: r.processed_at.toISOString(),
+      })),
+    };
+  }
+
+  private async persistChanges(
+    client: PoolClient,
+    beforeConfig: SpaceBuildsDatabase,
+    beforeEntities: EntityState,
+    after: SpaceBuildsDatabase
+  ): Promise<void> {
+    const afterConfig = stripTableBacked(after);
+    if (JSON.stringify(beforeConfig) !== JSON.stringify(afterConfig)) {
+      await this.upsertConfig(client, afterConfig);
+    }
+
+    const afterEntities = extractEntities(after);
+
+    const orderDiff = diffByKey(beforeEntities.orders, afterEntities.orders, (o) => o.orderNumber);
+    for (const order of orderDiff.upserts) await upsertOrder(client, order);
+    if (orderDiff.deletes.length > 0) {
+      await client.query('DELETE FROM sb_orders WHERE order_number = ANY($1::text[])', [
+        orderDiff.deletes,
+      ]);
+    }
+
+    const customerDiff = diffByKey(beforeEntities.customers, afterEntities.customers, (c) => c.id);
+    for (const record of customerDiff.upserts) await upsertCustomer(client, record);
+    if (customerDiff.deletes.length > 0) {
+      await client.query('DELETE FROM sb_customers WHERE id = ANY($1::text[])', [
+        customerDiff.deletes,
+      ]);
+    }
+
+    const tokenDiff = diffByKey(
+      beforeEntities.passwordResetTokens,
+      afterEntities.passwordResetTokens,
+      (t) => t.id
+    );
+    for (const record of tokenDiff.upserts) await insertResetToken(client, record);
+    if (tokenDiff.deletes.length > 0) {
+      await client.query('DELETE FROM sb_password_reset_tokens WHERE id = ANY($1::text[])', [
+        tokenDiff.deletes,
+      ]);
+    }
+
+    const eventDiff = diffByKey(
+      beforeEntities.processedWebhookEvents,
+      afterEntities.processedWebhookEvents,
+      (e) => e.eventId
+    );
+    for (const event of eventDiff.upserts) await insertWebhookEventIgnore(client, event);
+    if (eventDiff.deletes.length > 0) {
+      await client.query('DELETE FROM sb_webhook_events WHERE event_id = ANY($1::text[])', [
+        eventDiff.deletes,
+      ]);
+    }
+  }
+
+  private async backfillEntities(client: PoolClient, entities: EntityState): Promise<void> {
+    // Reset tokens reference customers, so seed customers first.
+    for (const record of entities.customers) await upsertCustomer(client, record);
+    for (const record of entities.passwordResetTokens) await insertResetToken(client, record);
+    for (const order of entities.orders) await upsertOrder(client, order);
+    for (const event of entities.processedWebhookEvents) await insertWebhookEventIgnore(client, event);
+
+    const maxSeq = entities.orders.reduce((max, o) => {
       const match = o.orderNumber.match(/^SB-\d{4}-(\d+)$/);
       return match ? Math.max(max, Number(match[1])) : max;
     }, 1042);
-    const seq = Math.max(db.orderSequence ?? 1042, existingMax) + 1;
-    db.orderSequence = seq;
-    return `SB-${year}-${seq}`;
+    await client.query(`SELECT setval('sb_order_seq', $1::bigint, true)`, [
+      Math.max(2000, maxSeq),
+    ]);
   }
 
-  async close(): Promise<void> {
-    await this.pool.end();
+  private applyOrderToCache(order: Order, replaceOnly: boolean): void {
+    const db = this.getSnapshot();
+    const idx = db.orders.findIndex((o) => o.orderNumber === order.orderNumber);
+    if (idx >= 0) {
+      db.orders[idx] = order;
+    } else if (!replaceOnly) {
+      db.orders.unshift(order);
+    }
   }
 }

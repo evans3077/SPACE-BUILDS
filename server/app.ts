@@ -55,12 +55,19 @@ import {
 } from './seo';
 import {
   activateTheme,
+  consumePasswordResetToken,
   getActiveTheme,
   getCategorySummaries,
   getDb,
+  insertCustomer,
+  insertOrder,
+  issuePasswordResetToken,
   mutateDb,
   nextOrderNumber,
+  recordWebhookEvent,
   saveDb,
+  updateCustomer,
+  updateOrder,
 } from './store';
 
 interface AuthenticatedRequest extends Request {
@@ -581,121 +588,123 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     let computedQuote: ReturnType<typeof calculateCartQuote> | null = null;
 
     try {
-      await mutateDb((db) => {
-        const quote = calculateCartQuote(db, body.quoteInput);
-        const totalLinesCount =
-          quote.standaloneLines.length +
-          quote.buildResults.reduce((sum, b) => sum + b.lines.length, 0);
+      const db = getDb();
+      const quote = calculateCartQuote(db, body.quoteInput);
+      const totalLinesCount =
+        quote.standaloneLines.length +
+        quote.buildResults.reduce((sum, b) => sum + b.lines.length, 0);
 
-        if (totalLinesCount === 0) {
-          throw new Error('EMPTY_CART');
-        }
+      if (totalLinesCount === 0) {
+        throw new Error('EMPTY_CART');
+      }
 
-        const itemsSummary: Order['itemsSummary'] = [
-          ...quote.standaloneLines.map((l) => ({
+      const itemsSummary: Order['itemsSummary'] = [
+        ...quote.standaloneLines.map((l) => ({
+          sku: l.sku,
+          name: l.name,
+          qty: l.qty,
+          unitDisplay: l.unitDisplay,
+        })),
+        ...quote.buildResults.flatMap((b) =>
+          b.lines.map((l) => ({
             sku: l.sku,
             name: l.name,
             qty: l.qty,
+            buildName: b.customName || b.buildName,
             unitDisplay: l.unitDisplay,
-          })),
-          ...quote.buildResults.flatMap((b) =>
-            b.lines.map((l) => ({
-              sku: l.sku,
-              name: l.name,
-              qty: l.qty,
-              buildName: b.customName || b.buildName,
-              unitDisplay: l.unitDisplay,
-            }))
-          ),
-        ];
+          }))
+        ),
+      ];
 
-        const orderNumber = nextOrderNumber(db);
-        const nowIso = new Date().toISOString();
+      const orderNumber = await nextOrderNumber();
+      const nowIso = new Date().toISOString();
 
-        const cleanReferralCode = (body.referralCodeUsed || '').trim().toUpperCase();
-        let attributedReferrerId: string | undefined;
-        if (cleanReferralCode && db.referralRules.isEnabled) {
-          const referrer = db.customers.find(
-            (c) => c.referralCode.toUpperCase() === cleanReferralCode
-          );
-          if (
-            referrer &&
-            referrer.email.toLowerCase() !== body.customerEmail.trim().toLowerCase() &&
-            referrer.id !== auth?.sub
-          ) {
-            attributedReferrerId = referrer.id;
-          }
+      const cleanReferralCode = (body.referralCodeUsed || '').trim().toUpperCase();
+      let attributedReferrerId: string | undefined;
+      if (cleanReferralCode && db.referralRules.isEnabled) {
+        const referrer = db.customers.find(
+          (c) => c.referralCode.toUpperCase() === cleanReferralCode
+        );
+        if (
+          referrer &&
+          referrer.email.toLowerCase() !== body.customerEmail.trim().toLowerCase() &&
+          referrer.id !== auth?.sub
+        ) {
+          attributedReferrerId = referrer.id;
         }
+      }
 
-        const isDemoMode = paymentAdapter.mode === 'demo_manual';
-        const order: Order = {
-          orderNumber,
-          customerId: auth?.role === 'customer' ? auth.sub : undefined,
-          customerEmail: body.customerEmail.trim(),
-          customerName: body.customerName.trim(),
-          shippingAddress: body.shippingAddress.trim(),
-          currencyCode: quote.currency.code,
-          subtotalDisplay: quote.subtotalDisplay,
-          storefrontSaleSavingsDisplay: quote.storefrontSaleSavingsDisplay,
-          buildTierDiscountDisplay: quote.buildTierDiscountDisplay,
-          promoDiscountDisplay: quote.promoDiscountDisplay,
-          grandTotalDisplay: quote.grandTotalDisplay,
-          status: 'Pending Payment',
-          paymentStatus: isDemoMode ? 'manual_demo' : 'pending_payment',
-          paymentProvider: paymentAdapter.providerId,
-          referralCodeUsed: attributedReferrerId ? cleanReferralCode : undefined,
-          buildSlugs: Array.from(new Set(quote.buildResults.map((b) => b.buildSlug))),
-          itemsSummary,
-          trackingEvents: [
-            {
-              statusLabel: isDemoMode ? 'Order Recorded (Manual / Demo)' : 'Awaiting Payment',
-              location: `${db.storeProfile.city} Hub`,
-              note: isDemoMode
-                ? 'Order recorded in Manual / Demo mode. No online payment was processed.'
-                : 'Checkout session initiated — awaiting verified payment webhook confirmation.',
-              timestamp: nowIso,
-            },
-          ],
-          createdAt: nowIso,
-        };
+      const isDemoMode = paymentAdapter.mode === 'demo_manual';
+      const order: Order = {
+        orderNumber,
+        customerId: auth?.role === 'customer' ? auth.sub : undefined,
+        customerEmail: body.customerEmail.trim(),
+        customerName: body.customerName.trim(),
+        shippingAddress: body.shippingAddress.trim(),
+        currencyCode: quote.currency.code,
+        subtotalDisplay: quote.subtotalDisplay,
+        storefrontSaleSavingsDisplay: quote.storefrontSaleSavingsDisplay,
+        buildTierDiscountDisplay: quote.buildTierDiscountDisplay,
+        promoDiscountDisplay: quote.promoDiscountDisplay,
+        grandTotalDisplay: quote.grandTotalDisplay,
+        status: 'Pending Payment',
+        paymentStatus: isDemoMode ? 'manual_demo' : 'pending_payment',
+        paymentProvider: paymentAdapter.providerId,
+        referralCodeUsed: attributedReferrerId ? cleanReferralCode : undefined,
+        buildSlugs: Array.from(new Set(quote.buildResults.map((b) => b.buildSlug))),
+        itemsSummary,
+        trackingEvents: [
+          {
+            statusLabel: isDemoMode ? 'Order Recorded (Manual / Demo)' : 'Awaiting Payment',
+            location: `${db.storeProfile.city} Hub`,
+            note: isDemoMode
+              ? 'Order recorded in Manual / Demo mode. No online payment was processed.'
+              : 'Checkout session initiated — awaiting verified payment webhook confirmation.',
+            timestamp: nowIso,
+          },
+        ],
+        createdAt: nowIso,
+      };
 
-        db.orders.unshift(order);
+      await insertOrder(order);
 
-        if (attributedReferrerId) {
-          const rate = quote.currency.exchangeRateFromUsd || 1;
-          const orderUsd = Math.round((quote.grandTotalDisplay / rate) * 100) / 100;
-          const eligible =
-            db.referralRules.eligibleScope !== 'custom_builds_only' || quote.buildResults.length > 0;
-          if (eligible) {
-            let commissionUsd = 0;
-            if (db.referralRules.commissionModel === 'flat') {
-              commissionUsd = db.referralRules.flatBonusUsd;
-            } else if (db.referralRules.commissionModel === 'tiered_order_value') {
-              const multiplier = orderUsd >= 2000 ? 1.5 : 1;
-              commissionUsd =
-                Math.round(
-                  orderUsd * ((db.referralRules.baseRatePercent * multiplier) / 100) * 100
-                ) / 100;
-            } else {
-              commissionUsd =
-                Math.round(orderUsd * (db.referralRules.baseRatePercent / 100) * 100) / 100;
-            }
+      if (attributedReferrerId) {
+        const referrerId = attributedReferrerId;
+        const rate = quote.currency.exchangeRateFromUsd || 1;
+        const orderUsd = Math.round((quote.grandTotalDisplay / rate) * 100) / 100;
+        const eligible =
+          db.referralRules.eligibleScope !== 'custom_builds_only' || quote.buildResults.length > 0;
+        if (eligible) {
+          let commissionUsd = 0;
+          if (db.referralRules.commissionModel === 'flat') {
+            commissionUsd = db.referralRules.flatBonusUsd;
+          } else if (db.referralRules.commissionModel === 'tiered_order_value') {
+            const multiplier = orderUsd >= 2000 ? 1.5 : 1;
+            commissionUsd =
+              Math.round(
+                orderUsd * ((db.referralRules.baseRatePercent * multiplier) / 100) * 100
+              ) / 100;
+          } else {
+            commissionUsd =
+              Math.round(orderUsd * (db.referralRules.baseRatePercent / 100) * 100) / 100;
+          }
 
-            db.referralLedger.unshift({
+          await mutateDb((draft) => {
+            draft.referralLedger.unshift({
               id: `ref-${crypto.randomBytes(4).toString('hex')}`,
-              referrerCustomerId: attributedReferrerId,
+              referrerCustomerId: referrerId,
               orderNumber,
               orderTotalUsd: orderUsd,
               commissionUsd,
               status: 'pending_hold',
               createdAt: nowIso,
             });
-          }
+          });
         }
+      }
 
-        createdOrder = order;
-        computedQuote = quote;
-      });
+      createdOrder = order;
+      computedQuote = quote;
     } catch (err) {
       if ((err as Error).message === 'EMPTY_CART') {
         res.status(400).json({ error: 'Your cart is empty.' });
@@ -717,29 +726,27 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
         cancelUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}&payment=cancelled`,
       });
 
-      await mutateDb((db) => {
-        const target = db.orders.find((o) => o.orderNumber === order.orderNumber);
-        if (target) {
-          target.paymentSessionId = payment.sessionId;
-          target.paymentStatus = payment.paymentStatus;
-          createdOrder = target;
-        }
-      });
+      const createdTarget = getDb().orders.find((o) => o.orderNumber === order.orderNumber);
+      if (createdTarget) {
+        createdTarget.paymentSessionId = payment.sessionId;
+        createdTarget.paymentStatus = payment.paymentStatus;
+        createdOrder = createdTarget;
+        await updateOrder(createdTarget);
+      }
 
       res.status(201).json({ order: createdOrder, quote, payment });
     } catch (err) {
-      await mutateDb((db) => {
-        const target = db.orders.find((o) => o.orderNumber === order.orderNumber);
-        if (target) {
-          target.paymentStatus = 'failed';
-          target.trackingEvents.push({
-            statusLabel: 'Payment Initialization Failed',
-            location: `${db.storeProfile.city} Hub`,
-            note: (err as Error).message,
-            timestamp: new Date().toISOString(),
-          });
-        }
-      });
+      const failedTarget = getDb().orders.find((o) => o.orderNumber === order.orderNumber);
+      if (failedTarget) {
+        failedTarget.paymentStatus = 'failed';
+        failedTarget.trackingEvents.push({
+          statusLabel: 'Payment Initialization Failed',
+          location: `${getDb().storeProfile.city} Hub`,
+          note: (err as Error).message,
+          timestamp: new Date().toISOString(),
+        });
+        await updateOrder(failedTarget);
+      }
       res.status(502).json({
         error: (err as Error).message || 'Unable to initialize payment session.',
         orderNumber: order.orderNumber,
@@ -786,20 +793,19 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       cancelUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}&payment=cancelled`,
     });
 
-    await mutateDb((draftDb) => {
-      const target = draftDb.orders.find((o) => o.orderNumber === order.orderNumber);
-      if (target) {
-        target.status = 'Pending Payment';
-        target.paymentStatus = 'pending_payment';
-        target.paymentSessionId = payment.sessionId;
-        target.trackingEvents.push({
-          statusLabel: 'Payment Retry Initiated',
-          location: `${draftDb.storeProfile.city} Hub`,
-          note: 'A new payment checkout session was generated.',
-          timestamp: new Date().toISOString(),
-        });
-      }
-    });
+    const retryTarget = getDb().orders.find((o) => o.orderNumber === order.orderNumber);
+    if (retryTarget) {
+      retryTarget.status = 'Pending Payment';
+      retryTarget.paymentStatus = 'pending_payment';
+      retryTarget.paymentSessionId = payment.sessionId;
+      retryTarget.trackingEvents.push({
+        statusLabel: 'Payment Retry Initiated',
+        location: `${getDb().storeProfile.city} Hub`,
+        note: 'A new payment checkout session was generated.',
+        timestamp: new Date().toISOString(),
+      });
+      await updateOrder(retryTarget);
+    }
 
     res.json({ payment });
   });
@@ -810,38 +816,41 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
 
     let updatedOrder: Order | null = null;
     try {
-      await mutateDb((db) => {
-        const targetOrderNumber = String(req.params.orderNumber || '').trim().toLowerCase();
-        const order = db.orders.find(
-          (o) => o.orderNumber.toLowerCase() === targetOrderNumber
-        );
-        if (!order) throw new Error('NOT_FOUND');
+      const db = getDb();
+      const targetOrderNumber = String(req.params.orderNumber || '').trim().toLowerCase();
+      const order = db.orders.find(
+        (o) => o.orderNumber.toLowerCase() === targetOrderNumber
+      );
+      if (!order) throw new Error('NOT_FOUND');
 
-        const ownsOrder =
-          (auth?.role === 'customer' &&
-            (order.customerId === auth.sub || order.customerEmail.toLowerCase() === auth.email.toLowerCase())) ||
-          (email && order.customerEmail.toLowerCase() === email);
-        if (!ownsOrder) throw new Error('FORBIDDEN');
-        if (order.paymentStatus === 'paid' || order.status === 'Shipped' || order.status === 'Delivered') {
-          throw new Error('CANNOT_CANCEL');
-        }
+      const ownsOrder =
+        (auth?.role === 'customer' &&
+          (order.customerId === auth.sub || order.customerEmail.toLowerCase() === auth.email.toLowerCase())) ||
+        (email && order.customerEmail.toLowerCase() === email);
+      if (!ownsOrder) throw new Error('FORBIDDEN');
+      if (order.paymentStatus === 'paid' || order.status === 'Shipped' || order.status === 'Delivered') {
+        throw new Error('CANNOT_CANCEL');
+      }
 
-        order.status = 'Cancelled';
-        order.paymentStatus = 'cancelled';
-        order.trackingEvents.push({
-          statusLabel: 'Order Cancelled',
-          location: `${db.storeProfile.city} Hub`,
-          note: 'Order cancelled prior to payment settlement.',
-          timestamp: new Date().toISOString(),
-        });
+      order.status = 'Cancelled';
+      order.paymentStatus = 'cancelled';
+      order.trackingEvents.push({
+        statusLabel: 'Order Cancelled',
+        location: `${db.storeProfile.city} Hub`,
+        note: 'Order cancelled prior to payment settlement.',
+        timestamp: new Date().toISOString(),
+      });
+      updatedOrder = order;
+      await updateOrder(order);
 
-        for (const entry of db.referralLedger) {
+      await mutateDb((draft) => {
+        for (const entry of draft.referralLedger) {
           if (entry.orderNumber === order.orderNumber && entry.status === 'pending_hold') {
             entry.status = 'voided';
           }
         }
-        updatedOrder = order;
       });
+
       res.json({ order: updatedOrder });
     } catch (err) {
       const code = (err as Error).message;
@@ -883,63 +892,57 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       return;
     }
 
-    const outcome = await mutateDb((db) => {
-      if (!Array.isArray(db.processedWebhookEvents)) {
-        db.processedWebhookEvents = [];
-      }
-      if (db.processedWebhookEvents.some((e) => e.eventId === event.eventId)) {
-        return { duplicate: true, orderNumber: event.orderNumber };
-      }
+    const isNew = await recordWebhookEvent({
+      eventId: event.eventId,
+      provider: event.provider,
+      eventType: event.type,
+      orderNumber: event.orderNumber,
+      processedAt: new Date().toISOString(),
+    });
+    if (!isNew) {
+      res.json({ received: true, duplicate: true, orderNumber: event.orderNumber });
+      return;
+    }
 
-      db.processedWebhookEvents.push({
-        eventId: event.eventId,
-        provider: event.provider,
-        eventType: event.type,
-        orderNumber: event.orderNumber,
-        processedAt: new Date().toISOString(),
-      });
-      if (db.processedWebhookEvents.length > 500) {
-        db.processedWebhookEvents = db.processedWebhookEvents.slice(-500);
-      }
+    const db = getDb();
+    const order = db.orders.find(
+      (o) =>
+        (event.orderNumber && o.orderNumber.toLowerCase() === event.orderNumber.toLowerCase()) ||
+        (event.sessionId && o.paymentSessionId === event.sessionId)
+    );
 
-      const order = db.orders.find(
-        (o) =>
-          (event.orderNumber && o.orderNumber.toLowerCase() === event.orderNumber.toLowerCase()) ||
-          (event.sessionId && o.paymentSessionId === event.sessionId)
-      );
-
-      if (order) {
-        const nowIso = new Date().toISOString();
-        if (event.type === 'payment_succeeded') {
-          order.paymentStatus = 'paid';
-          order.status = 'Confirmed';
-          order.paymentReference = event.paymentReference;
-          order.trackingEvents.push({
-            statusLabel: 'Payment Confirmed',
-            location: `${db.storeProfile.city} Hub`,
-            note: 'Payment verified via payment provider webhook. Order queued for fulfillment.',
-            timestamp: nowIso,
-          });
-        } else if (event.type === 'payment_failed' || event.type === 'payment_expired') {
-          order.paymentStatus = event.type === 'payment_expired' ? 'cancelled' : 'failed';
-          order.trackingEvents.push({
-            statusLabel: event.type === 'payment_expired' ? 'Checkout Session Expired' : 'Payment Failed',
-            location: `${db.storeProfile.city} Hub`,
-            note: event.reason || 'Payment did not complete.',
-            timestamp: nowIso,
-          });
-          for (const ref of db.referralLedger) {
+    if (order) {
+      const nowIso = new Date().toISOString();
+      if (event.type === 'payment_succeeded') {
+        order.paymentStatus = 'paid';
+        order.status = 'Confirmed';
+        order.paymentReference = event.paymentReference;
+        order.trackingEvents.push({
+          statusLabel: 'Payment Confirmed',
+          location: `${db.storeProfile.city} Hub`,
+          note: 'Payment verified via payment provider webhook. Order queued for fulfillment.',
+          timestamp: nowIso,
+        });
+      } else if (event.type === 'payment_failed' || event.type === 'payment_expired') {
+        order.paymentStatus = event.type === 'payment_expired' ? 'cancelled' : 'failed';
+        order.trackingEvents.push({
+          statusLabel: event.type === 'payment_expired' ? 'Checkout Session Expired' : 'Payment Failed',
+          location: `${db.storeProfile.city} Hub`,
+          note: event.reason || 'Payment did not complete.',
+          timestamp: nowIso,
+        });
+        await mutateDb((draft) => {
+          for (const ref of draft.referralLedger) {
             if (ref.orderNumber === order.orderNumber && ref.status === 'pending_hold') {
               ref.status = 'voided';
             }
           }
-        }
+        });
       }
+      await updateOrder(order);
+    }
 
-      return { duplicate: false, orderNumber: order?.orderNumber };
-    });
-
-    res.json({ received: true, ...outcome });
+    res.json({ received: true, duplicate: false, orderNumber: order?.orderNumber });
   });
 
   app.get('/api/orders/track/:orderNumber', (req, res) => {
@@ -986,28 +989,27 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     const cleanEmail = email.trim().toLowerCase();
 
     try {
-      const created = await mutateDb((db) => {
-        if (db.customers.some((c) => c.email.toLowerCase() === cleanEmail)) {
-          throw new Error('EMAIL_EXISTS');
-        }
-        const referrer = referralCode
-          ? db.customers.find(
-              (c) => c.referralCode.toUpperCase() === referralCode.trim().toUpperCase()
-            )
-          : undefined;
+      const db = getDb();
+      if (db.customers.some((c) => c.email.toLowerCase() === cleanEmail)) {
+        throw new Error('EMAIL_EXISTS');
+      }
+      const referrer = referralCode
+        ? db.customers.find(
+            (c) => c.referralCode.toUpperCase() === referralCode.trim().toUpperCase()
+          )
+        : undefined;
 
-        const newCustomer = {
-          id: `cust-${crypto.randomBytes(5).toString('hex')}`,
-          email: cleanEmail,
-          passwordHash: hashPassword(password),
-          fullName: fullName.trim(),
-          referralCode: `${fullName.trim().split(' ')[0].toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'SPACE'}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
-          referredByCustomerId: referrer?.id,
-          createdAt: new Date().toISOString(),
-        };
-        db.customers.push(newCustomer);
-        return newCustomer;
-      });
+      const newCustomer = {
+        id: `cust-${crypto.randomBytes(5).toString('hex')}`,
+        email: cleanEmail,
+        passwordHash: hashPassword(password),
+        fullName: fullName.trim(),
+        referralCode: `${fullName.trim().split(' ')[0].toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'SPACE'}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+        referredByCustomerId: referrer?.id,
+        createdAt: new Date().toISOString(),
+      };
+      await insertCustomer(newCustomer);
+      const created = newCustomer;
 
       const token = signSessionToken({ sub: created.id, role: 'customer', email: created.email });
       res.status(201).json({
@@ -1069,26 +1071,14 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     let recipientEmail = cleanEmail;
     let storeName = 'Space Builds';
 
-    await mutateDb((db) => {
-      storeName = db.storeProfile.storeName || 'Space Builds';
-      const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
-      if (!customer) return;
-
+    const db = getDb();
+    storeName = db.storeProfile.storeName || 'Space Builds';
+    const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
+    if (customer) {
       const nowIso = new Date().toISOString();
-      if (!Array.isArray(db.passwordResetTokens)) {
-        db.passwordResetTokens = [];
-      }
-
-      // Invalidate any prior unconsumed tokens for this customer
-      for (const existing of db.passwordResetTokens) {
-        if (existing.customerId === customer.id && !existing.consumedAt) {
-          existing.consumedAt = nowIso;
-        }
-      }
-
       const rawToken = generatePasswordResetToken();
       const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
-      db.passwordResetTokens.push({
+      await issuePasswordResetToken({
         id: `rst-${crypto.randomBytes(4).toString('hex')}`,
         customerId: customer.id,
         email: cleanEmail,
@@ -1097,15 +1087,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
         createdAt: nowIso,
       });
 
-      // Prune stale tokens older than 24h
-      const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-      db.passwordResetTokens = db.passwordResetTokens.filter(
-        (t) => new Date(t.createdAt).getTime() >= cutoff
-      );
-
       rawTokenToSend = rawToken;
       recipientEmail = customer.email;
-    });
+    }
 
     if (rawTokenToSend) {
       try {
@@ -1139,32 +1123,37 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     const cleanEmail = email.trim().toLowerCase();
 
     try {
-      const updatedCustomer = await mutateDb((db) => {
-        const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
-        if (!customer) {
-          throw new Error('INVALID_TOKEN');
-        }
+      const db = getDb();
+      const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
+      if (!customer) {
+        throw new Error('INVALID_TOKEN');
+      }
 
-        const nowMs = Date.now();
-        const records = (db.passwordResetTokens || []).filter(
-          (r) =>
-            r.customerId === customer.id &&
-            r.email === cleanEmail &&
-            !r.consumedAt &&
-            new Date(r.expiresAt).getTime() > nowMs
-        );
+      const nowMs = Date.now();
+      const records = (db.passwordResetTokens || []).filter(
+        (r) =>
+          r.customerId === customer.id &&
+          r.email === cleanEmail &&
+          !r.consumedAt &&
+          new Date(r.expiresAt).getTime() > nowMs
+      );
 
-        const matchedRecord = records.find((r) =>
-          verifyPasswordResetHash(resetToken.trim(), r.tokenHash)
-        );
-        if (!matchedRecord) {
-          throw new Error('INVALID_TOKEN');
-        }
+      const matchedRecord = records.find((r) =>
+        verifyPasswordResetHash(resetToken.trim(), r.tokenHash)
+      );
+      if (!matchedRecord) {
+        throw new Error('INVALID_TOKEN');
+      }
 
-        matchedRecord.consumedAt = new Date().toISOString();
-        customer.passwordHash = hashPassword(newPassword);
-        return customer;
-      });
+      const consumedAt = new Date().toISOString();
+      const consumed = await consumePasswordResetToken(matchedRecord.id, consumedAt);
+      if (!consumed) {
+        throw new Error('INVALID_TOKEN');
+      }
+
+      customer.passwordHash = hashPassword(newPassword);
+      await updateCustomer(customer);
+      const updatedCustomer = customer;
 
       const token = signSessionToken({
         sub: updatedCustomer.id,
@@ -1883,7 +1872,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     res.json({ updatedCount, categories: getCategorySummaries(db) });
   });
 
-  app.put('/api/admin/orders/:orderNumber', requireAdmin, (req, res) => {
+  app.put('/api/admin/orders/:orderNumber', requireAdmin, async (req, res) => {
     const db = getDb();
     const orderParam = String(req.params.orderNumber || '').toLowerCase();
     const order = db.orders.find((o) => o.orderNumber.toLowerCase() === orderParam);
@@ -1908,7 +1897,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
         timestamp: new Date().toISOString(),
       });
     }
-    saveDb(db);
+    await updateOrder(order);
     res.json({ order });
   });
 

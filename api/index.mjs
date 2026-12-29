@@ -792,7 +792,8 @@ var LocalJsonStoreAdapter = class {
     );
     return task;
   }
-  nextOrderNumber(db) {
+  async nextOrderNumber() {
+    const db = this.getSnapshot();
     const year = (/* @__PURE__ */ new Date()).getFullYear();
     const existingMax = db.orders.reduce((max, o) => {
       const match = o.orderNumber.match(/^SB-\d{4}-(\d+)$/);
@@ -802,6 +803,68 @@ var LocalJsonStoreAdapter = class {
     db.orderSequence = seq;
     return `SB-${year}-${seq}`;
   }
+  async insertOrder(order) {
+    await this.mutate((db) => {
+      db.orders.unshift(order);
+    });
+  }
+  async updateOrder(order) {
+    await this.mutate((db) => {
+      const idx = db.orders.findIndex((o) => o.orderNumber === order.orderNumber);
+      if (idx >= 0) db.orders[idx] = order;
+    });
+  }
+  async insertCustomer(record) {
+    await this.mutate((db) => {
+      db.customers.push(record);
+    });
+  }
+  async updateCustomer(record) {
+    await this.mutate((db) => {
+      const idx = db.customers.findIndex((c) => c.id === record.id);
+      if (idx >= 0) db.customers[idx] = record;
+    });
+  }
+  async issuePasswordResetToken(record) {
+    await this.mutate((db) => {
+      if (!Array.isArray(db.passwordResetTokens)) db.passwordResetTokens = [];
+      for (const existing of db.passwordResetTokens) {
+        if (existing.customerId === record.customerId && !existing.consumedAt) {
+          existing.consumedAt = record.createdAt;
+        }
+      }
+      db.passwordResetTokens.push(record);
+      const cutoff = Date.now() - 24 * 60 * 60 * 1e3;
+      db.passwordResetTokens = db.passwordResetTokens.filter(
+        (t) => new Date(t.createdAt).getTime() >= cutoff
+      );
+    });
+  }
+  async consumePasswordResetToken(id, consumedAt) {
+    let consumed = false;
+    await this.mutate((db) => {
+      const rec = (db.passwordResetTokens || []).find((r) => r.id === id);
+      if (rec && !rec.consumedAt) {
+        rec.consumedAt = consumedAt;
+        consumed = true;
+      }
+    });
+    return consumed;
+  }
+  async recordWebhookEvent(event) {
+    let isNew = false;
+    await this.mutate((db) => {
+      if (!Array.isArray(db.processedWebhookEvents)) db.processedWebhookEvents = [];
+      if (!db.processedWebhookEvents.some((e) => e.eventId === event.eventId)) {
+        db.processedWebhookEvents.push(event);
+        if (db.processedWebhookEvents.length > 500) {
+          db.processedWebhookEvents = db.processedWebhookEvents.slice(-500);
+        }
+        isNew = true;
+      }
+    });
+    return isNew;
+  }
 };
 
 // server/adapters/postgresAdapter.ts
@@ -809,6 +872,121 @@ import fs2 from "node:fs";
 import path2 from "node:path";
 import { Pool } from "pg";
 var SNAPSHOT_DOC_KEY = "primary_store";
+var TABLE_BACKED_KEYS = [
+  "orders",
+  "customers",
+  "passwordResetTokens",
+  "processedWebhookEvents"
+];
+function extractEntities(db) {
+  return {
+    orders: db.orders || [],
+    customers: db.customers || [],
+    passwordResetTokens: db.passwordResetTokens || [],
+    processedWebhookEvents: db.processedWebhookEvents || []
+  };
+}
+function stripTableBacked(db) {
+  const config = { ...db };
+  for (const key of TABLE_BACKED_KEYS) {
+    delete config[key];
+  }
+  return config;
+}
+function cloneEntities(entities) {
+  return {
+    orders: [...entities.orders],
+    customers: [...entities.customers],
+    passwordResetTokens: [...entities.passwordResetTokens],
+    processedWebhookEvents: [...entities.processedWebhookEvents]
+  };
+}
+function diffByKey(before, after, key) {
+  const beforeMap = new Map(before.map((item) => [key(item), item]));
+  const afterKeys = new Set(after.map((item) => key(item)));
+  const upserts = [];
+  for (const item of after) {
+    const prev = beforeMap.get(key(item));
+    if (!prev || JSON.stringify(prev) !== JSON.stringify(item)) {
+      upserts.push(item);
+    }
+  }
+  const deletes = before.filter((item) => !afterKeys.has(key(item))).map(key);
+  return { upserts, deletes };
+}
+async function upsertOrder(client, order) {
+  await client.query(
+    `INSERT INTO sb_orders (
+       order_number, customer_id, customer_email, status, payment_status,
+       payment_provider, payment_session_id, grand_total_display, currency_code,
+       payload, created_at, updated_at
+     ) VALUES (
+       $1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb,
+       COALESCE($11::timestamptz, NOW()), NOW()
+     )
+     ON CONFLICT (order_number) DO UPDATE SET
+       customer_id = EXCLUDED.customer_id,
+       customer_email = EXCLUDED.customer_email,
+       status = EXCLUDED.status,
+       payment_status = EXCLUDED.payment_status,
+       payment_provider = EXCLUDED.payment_provider,
+       payment_session_id = EXCLUDED.payment_session_id,
+       grand_total_display = EXCLUDED.grand_total_display,
+       currency_code = EXCLUDED.currency_code,
+       payload = EXCLUDED.payload,
+       updated_at = NOW()`,
+    [
+      order.orderNumber,
+      order.customerId ?? null,
+      order.customerEmail,
+      order.status,
+      order.paymentStatus,
+      order.paymentProvider,
+      order.paymentSessionId ?? null,
+      order.grandTotalDisplay,
+      order.currencyCode,
+      JSON.stringify(order),
+      order.createdAt ?? null
+    ]
+  );
+}
+async function upsertCustomer(client, record) {
+  await client.query(
+    `INSERT INTO sb_customers (id, email, referral_code, payload, created_at, updated_at)
+     VALUES ($1, $2, $3, $4::jsonb, COALESCE($5::timestamptz, NOW()), NOW())
+     ON CONFLICT (id) DO UPDATE SET
+       email = EXCLUDED.email,
+       referral_code = EXCLUDED.referral_code,
+       payload = EXCLUDED.payload,
+       updated_at = NOW()`,
+    [record.id, record.email, record.referralCode, JSON.stringify(record), record.createdAt ?? null]
+  );
+}
+async function insertResetToken(client, record) {
+  await client.query(
+    `INSERT INTO sb_password_reset_tokens
+       (id, customer_id, email, token_hash, expires_at, consumed_at, created_at)
+     VALUES ($1, $2, $3, $4, $5::timestamptz, $6::timestamptz, $7::timestamptz)
+     ON CONFLICT (id) DO NOTHING`,
+    [
+      record.id,
+      record.customerId,
+      record.email,
+      record.tokenHash,
+      record.expiresAt,
+      record.consumedAt ?? null,
+      record.createdAt
+    ]
+  );
+}
+async function insertWebhookEventIgnore(client, event) {
+  await client.query(
+    `INSERT INTO sb_webhook_events (event_id, provider, event_type, order_number, processed_at)
+     VALUES ($1, $2, $3, $4, $5::timestamptz)
+     ON CONFLICT (event_id) DO NOTHING`,
+    [event.eventId, event.provider, event.eventType, event.orderNumber ?? null, event.processedAt]
+  );
+}
 var EMBEDDED_INIT_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS sb_store_documents (
   doc_key TEXT PRIMARY KEY,
@@ -891,26 +1069,42 @@ var PostgresStoreAdapter = class {
     const migrationPath = path2.resolve(process.cwd(), "server/db/migrations/001_init.sql");
     const sql = fs2.existsSync(migrationPath) ? fs2.readFileSync(migrationPath, "utf-8") : EMBEDDED_INIT_SCHEMA_SQL;
     await this.pool.query(sql);
-    const res = await this.pool.query(
-      "SELECT payload FROM sb_store_documents WHERE doc_key = $1",
-      [SNAPSHOT_DOC_KEY]
-    );
-    if (res.rows.length > 0 && res.rows[0].payload) {
-      this.cache = this.normalizeLoaded(res.rows[0].payload);
-    } else {
-      const seeded = this.createSeed();
-      await this.pool.query(
-        `INSERT INTO sb_store_documents (doc_key, payload, version, updated_at)
-         VALUES ($1, $2::jsonb, 1, NOW())
-         ON CONFLICT (doc_key) DO NOTHING`,
-        [SNAPSHOT_DOC_KEY, JSON.stringify(seeded)]
-      );
-      const afterInsert = await this.pool.query(
+    const client = await this.pool.connect();
+    let config = null;
+    try {
+      await client.query("BEGIN");
+      const res = await client.query(
         "SELECT payload FROM sb_store_documents WHERE doc_key = $1",
         [SNAPSHOT_DOC_KEY]
       );
-      this.cache = this.normalizeLoaded(afterInsert.rows[0]?.payload || seeded);
+      if (res.rows.length > 0 && res.rows[0].payload) {
+        const normalized = this.normalizeLoaded(res.rows[0].payload);
+        const entities2 = extractEntities(normalized);
+        config = stripTableBacked(normalized);
+        await this.backfillEntities(client, entities2);
+        await this.upsertConfig(client, config);
+      } else {
+        const seeded = this.normalizeLoaded(this.createSeed());
+        const entities2 = extractEntities(seeded);
+        config = stripTableBacked(seeded);
+        await this.backfillEntities(client, entities2);
+        await client.query(
+          `INSERT INTO sb_store_documents (doc_key, payload, version, updated_at)
+           VALUES ($1, $2::jsonb, 1, NOW())
+           ON CONFLICT (doc_key) DO NOTHING`,
+          [SNAPSHOT_DOC_KEY, JSON.stringify(config)]
+        );
+      }
+      await client.query("COMMIT");
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => {
+      });
+      throw err;
+    } finally {
+      client.release();
     }
+    const entities = await this.loadEntities(this.pool);
+    this.cache = { ...config, ...entities };
     this.initialized = true;
   }
   getSnapshot() {
@@ -922,38 +1116,130 @@ var PostgresStoreAdapter = class {
     return this.cache;
   }
   async saveSnapshot(db) {
+    await this.withTx(async (client) => {
+      const beforeConfig = await this.loadConfigForUpdate(client);
+      const beforeEntities = await this.loadEntities(client);
+      await this.persistChanges(client, beforeConfig, beforeEntities, db);
+      return void 0;
+    });
     this.cache = db;
-    await this.pool.query(
-      `INSERT INTO sb_store_documents (doc_key, payload, version, updated_at)
-       VALUES ($1, $2::jsonb, 1, NOW())
-       ON CONFLICT (doc_key) DO UPDATE
-       SET payload = EXCLUDED.payload,
-           version = sb_store_documents.version + 1,
-           updated_at = NOW()`,
-      [SNAPSHOT_DOC_KEY, JSON.stringify(db)]
-    );
   }
   async mutate(fn) {
+    return this.withTx(async (client) => {
+      const beforeConfig = await this.loadConfigForUpdate(client);
+      const beforeEntities = await this.loadEntities(client);
+      const beforeEntitiesSnapshot = cloneEntities(beforeEntities);
+      const db = { ...beforeConfig, ...beforeEntities };
+      const result = await fn(db);
+      await this.persistChanges(client, beforeConfig, beforeEntitiesSnapshot, db);
+      this.cache = db;
+      return result;
+    });
+  }
+  async nextOrderNumber() {
+    const year = (/* @__PURE__ */ new Date()).getFullYear();
+    const res = await this.pool.query(
+      `SELECT nextval('sb_order_seq') AS seq`
+    );
+    return `SB-${year}-${Number(res.rows[0].seq)}`;
+  }
+  async insertOrder(order) {
+    await this.withTx(async (client) => {
+      await upsertOrder(client, order);
+    });
+    this.applyOrderToCache(order, false);
+  }
+  async updateOrder(order) {
+    await this.withTx(async (client) => {
+      await upsertOrder(client, order);
+    });
+    this.applyOrderToCache(order, true);
+  }
+  async insertCustomer(record) {
+    await this.withTx(async (client) => {
+      await upsertCustomer(client, record);
+    });
+    const db = this.getSnapshot();
+    if (!db.customers.some((c) => c.id === record.id)) db.customers.push(record);
+  }
+  async updateCustomer(record) {
+    await this.withTx(async (client) => {
+      await upsertCustomer(client, record);
+    });
+    const db = this.getSnapshot();
+    const idx = db.customers.findIndex((c) => c.id === record.id);
+    if (idx >= 0) db.customers[idx] = record;
+  }
+  async issuePasswordResetToken(record) {
+    await this.withTx(async (client) => {
+      await client.query(
+        `UPDATE sb_password_reset_tokens
+         SET consumed_at = $1::timestamptz
+         WHERE customer_id = $2 AND consumed_at IS NULL`,
+        [record.createdAt, record.customerId]
+      );
+      await insertResetToken(client, record);
+      const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1e3).toISOString();
+      await client.query(
+        `DELETE FROM sb_password_reset_tokens WHERE created_at < $1::timestamptz`,
+        [cutoff]
+      );
+    });
+    const db = this.getSnapshot();
+    if (!Array.isArray(db.passwordResetTokens)) db.passwordResetTokens = [];
+    for (const existing of db.passwordResetTokens) {
+      if (existing.customerId === record.customerId && !existing.consumedAt) {
+        existing.consumedAt = record.createdAt;
+      }
+    }
+    db.passwordResetTokens.push(record);
+    const cutoffMs = Date.now() - 24 * 60 * 60 * 1e3;
+    db.passwordResetTokens = db.passwordResetTokens.filter(
+      (t) => new Date(t.createdAt).getTime() >= cutoffMs
+    );
+  }
+  async consumePasswordResetToken(id, consumedAt) {
+    const res = await this.pool.query(
+      `UPDATE sb_password_reset_tokens
+       SET consumed_at = $1::timestamptz
+       WHERE id = $2 AND consumed_at IS NULL`,
+      [consumedAt, id]
+    );
+    const consumed = (res.rowCount ?? 0) > 0;
+    if (consumed) {
+      const db = this.getSnapshot();
+      const rec = (db.passwordResetTokens || []).find((r) => r.id === id);
+      if (rec) rec.consumedAt = consumedAt;
+    }
+    return consumed;
+  }
+  async recordWebhookEvent(event) {
+    const res = await this.pool.query(
+      `INSERT INTO sb_webhook_events (event_id, provider, event_type, order_number, processed_at)
+       VALUES ($1, $2, $3, $4, $5::timestamptz)
+       ON CONFLICT (event_id) DO NOTHING`,
+      [event.eventId, event.provider, event.eventType, event.orderNumber ?? null, event.processedAt]
+    );
+    const isNew = (res.rowCount ?? 0) > 0;
+    if (isNew) {
+      const db = this.getSnapshot();
+      if (!Array.isArray(db.processedWebhookEvents)) db.processedWebhookEvents = [];
+      db.processedWebhookEvents.push(event);
+      if (db.processedWebhookEvents.length > 500) {
+        db.processedWebhookEvents = db.processedWebhookEvents.slice(-500);
+      }
+    }
+    return isNew;
+  }
+  async close() {
+    await this.pool.end();
+  }
+  async withTx(work) {
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
-      const row = await client.query(
-        "SELECT payload FROM sb_store_documents WHERE doc_key = $1 FOR UPDATE",
-        [SNAPSHOT_DOC_KEY]
-      );
-      const current = row.rows[0]?.payload ? this.normalizeLoaded(row.rows[0].payload) : this.createSeed();
-      const result = await fn(current);
-      await client.query(
-        `INSERT INTO sb_store_documents (doc_key, payload, version, updated_at)
-         VALUES ($1, $2::jsonb, 1, NOW())
-         ON CONFLICT (doc_key) DO UPDATE
-         SET payload = EXCLUDED.payload,
-             version = sb_store_documents.version + 1,
-             updated_at = NOW()`,
-        [SNAPSHOT_DOC_KEY, JSON.stringify(current)]
-      );
+      const result = await work(client);
       await client.query("COMMIT");
-      this.cache = current;
       return result;
     } catch (err) {
       await client.query("ROLLBACK").catch(() => {
@@ -963,18 +1249,125 @@ var PostgresStoreAdapter = class {
       client.release();
     }
   }
-  nextOrderNumber(db) {
-    const year = (/* @__PURE__ */ new Date()).getFullYear();
-    const existingMax = db.orders.reduce((max, o) => {
+  async upsertConfig(client, config) {
+    await client.query(
+      `INSERT INTO sb_store_documents (doc_key, payload, version, updated_at)
+       VALUES ($1, $2::jsonb, 1, NOW())
+       ON CONFLICT (doc_key) DO UPDATE
+       SET payload = EXCLUDED.payload,
+           version = sb_store_documents.version + 1,
+           updated_at = NOW()`,
+      [SNAPSHOT_DOC_KEY, JSON.stringify(config)]
+    );
+  }
+  async loadConfigForUpdate(client) {
+    const res = await client.query(
+      "SELECT payload FROM sb_store_documents WHERE doc_key = $1 FOR UPDATE",
+      [SNAPSHOT_DOC_KEY]
+    );
+    const raw = res.rows[0]?.payload ?? this.createSeed();
+    return stripTableBacked(this.normalizeLoaded(raw));
+  }
+  async loadEntities(client) {
+    const orders = await client.query(
+      "SELECT payload FROM sb_orders ORDER BY created_at DESC, order_number DESC"
+    );
+    const customers = await client.query(
+      "SELECT payload FROM sb_customers ORDER BY created_at ASC"
+    );
+    const tokens = await client.query(
+      `SELECT id, customer_id, email, token_hash, expires_at, consumed_at, created_at
+       FROM sb_password_reset_tokens ORDER BY created_at ASC`
+    );
+    const events = await client.query(
+      `SELECT event_id, provider, event_type, order_number, processed_at
+       FROM sb_webhook_events ORDER BY processed_at ASC`
+    );
+    return {
+      orders: orders.rows.map((r) => r.payload),
+      customers: customers.rows.map((r) => r.payload),
+      passwordResetTokens: tokens.rows.map((r) => ({
+        id: r.id,
+        customerId: r.customer_id,
+        email: r.email,
+        tokenHash: r.token_hash,
+        expiresAt: r.expires_at.toISOString(),
+        consumedAt: r.consumed_at ? r.consumed_at.toISOString() : void 0,
+        createdAt: r.created_at.toISOString()
+      })),
+      processedWebhookEvents: events.rows.map((r) => ({
+        eventId: r.event_id,
+        provider: r.provider,
+        eventType: r.event_type,
+        orderNumber: r.order_number ?? void 0,
+        processedAt: r.processed_at.toISOString()
+      }))
+    };
+  }
+  async persistChanges(client, beforeConfig, beforeEntities, after) {
+    const afterConfig = stripTableBacked(after);
+    if (JSON.stringify(beforeConfig) !== JSON.stringify(afterConfig)) {
+      await this.upsertConfig(client, afterConfig);
+    }
+    const afterEntities = extractEntities(after);
+    const orderDiff = diffByKey(beforeEntities.orders, afterEntities.orders, (o) => o.orderNumber);
+    for (const order of orderDiff.upserts) await upsertOrder(client, order);
+    if (orderDiff.deletes.length > 0) {
+      await client.query("DELETE FROM sb_orders WHERE order_number = ANY($1::text[])", [
+        orderDiff.deletes
+      ]);
+    }
+    const customerDiff = diffByKey(beforeEntities.customers, afterEntities.customers, (c) => c.id);
+    for (const record of customerDiff.upserts) await upsertCustomer(client, record);
+    if (customerDiff.deletes.length > 0) {
+      await client.query("DELETE FROM sb_customers WHERE id = ANY($1::text[])", [
+        customerDiff.deletes
+      ]);
+    }
+    const tokenDiff = diffByKey(
+      beforeEntities.passwordResetTokens,
+      afterEntities.passwordResetTokens,
+      (t) => t.id
+    );
+    for (const record of tokenDiff.upserts) await insertResetToken(client, record);
+    if (tokenDiff.deletes.length > 0) {
+      await client.query("DELETE FROM sb_password_reset_tokens WHERE id = ANY($1::text[])", [
+        tokenDiff.deletes
+      ]);
+    }
+    const eventDiff = diffByKey(
+      beforeEntities.processedWebhookEvents,
+      afterEntities.processedWebhookEvents,
+      (e) => e.eventId
+    );
+    for (const event of eventDiff.upserts) await insertWebhookEventIgnore(client, event);
+    if (eventDiff.deletes.length > 0) {
+      await client.query("DELETE FROM sb_webhook_events WHERE event_id = ANY($1::text[])", [
+        eventDiff.deletes
+      ]);
+    }
+  }
+  async backfillEntities(client, entities) {
+    for (const record of entities.customers) await upsertCustomer(client, record);
+    for (const record of entities.passwordResetTokens) await insertResetToken(client, record);
+    for (const order of entities.orders) await upsertOrder(client, order);
+    for (const event of entities.processedWebhookEvents) await insertWebhookEventIgnore(client, event);
+    const maxSeq = entities.orders.reduce((max, o) => {
       const match = o.orderNumber.match(/^SB-\d{4}-(\d+)$/);
       return match ? Math.max(max, Number(match[1])) : max;
     }, 1042);
-    const seq = Math.max(db.orderSequence ?? 1042, existingMax) + 1;
-    db.orderSequence = seq;
-    return `SB-${year}-${seq}`;
+    await client.query(`SELECT setval('sb_order_seq', $1::bigint, true)`, [
+      Math.max(2e3, maxSeq)
+    ]);
   }
-  async close() {
-    await this.pool.end();
+  applyOrderToCache(order, replaceOnly) {
+    const db = this.getSnapshot();
+    const idx = db.orders.findIndex((o) => o.orderNumber === order.orderNumber);
+    if (idx >= 0) {
+      db.orders[idx] = order;
+    } else if (!replaceOnly) {
+      db.orders.unshift(order);
+    }
   }
 };
 
@@ -3400,8 +3793,29 @@ function saveDb(db) {
 async function mutateDb(fn) {
   return getRepository().mutate(fn);
 }
-function nextOrderNumber(db) {
-  return getRepository().nextOrderNumber(db);
+function nextOrderNumber() {
+  return getRepository().nextOrderNumber();
+}
+function insertOrder(order) {
+  return getRepository().insertOrder(order);
+}
+function updateOrder(order) {
+  return getRepository().updateOrder(order);
+}
+function insertCustomer(record) {
+  return getRepository().insertCustomer(record);
+}
+function updateCustomer(record) {
+  return getRepository().updateCustomer(record);
+}
+function issuePasswordResetToken(record) {
+  return getRepository().issuePasswordResetToken(record);
+}
+function consumePasswordResetToken(id, consumedAt) {
+  return getRepository().consumePasswordResetToken(id, consumedAt);
+}
+function recordWebhookEvent(event) {
+  return getRepository().recordWebhookEvent(event);
 }
 function getCategorySummaries(db) {
   const map = /* @__PURE__ */ new Map();
@@ -5215,101 +5629,103 @@ function createApiApp(options = {}) {
     let createdOrder = null;
     let computedQuote = null;
     try {
-      await mutateDb((db) => {
-        const quote2 = calculateCartQuote(db, body.quoteInput);
-        const totalLinesCount = quote2.standaloneLines.length + quote2.buildResults.reduce((sum, b) => sum + b.lines.length, 0);
-        if (totalLinesCount === 0) {
-          throw new Error("EMPTY_CART");
-        }
-        const itemsSummary = [
-          ...quote2.standaloneLines.map((l) => ({
+      const db = getDb();
+      const quote2 = calculateCartQuote(db, body.quoteInput);
+      const totalLinesCount = quote2.standaloneLines.length + quote2.buildResults.reduce((sum, b) => sum + b.lines.length, 0);
+      if (totalLinesCount === 0) {
+        throw new Error("EMPTY_CART");
+      }
+      const itemsSummary = [
+        ...quote2.standaloneLines.map((l) => ({
+          sku: l.sku,
+          name: l.name,
+          qty: l.qty,
+          unitDisplay: l.unitDisplay
+        })),
+        ...quote2.buildResults.flatMap(
+          (b) => b.lines.map((l) => ({
             sku: l.sku,
             name: l.name,
             qty: l.qty,
+            buildName: b.customName || b.buildName,
             unitDisplay: l.unitDisplay
-          })),
-          ...quote2.buildResults.flatMap(
-            (b) => b.lines.map((l) => ({
-              sku: l.sku,
-              name: l.name,
-              qty: l.qty,
-              buildName: b.customName || b.buildName,
-              unitDisplay: l.unitDisplay
-            }))
-          )
-        ];
-        const orderNumber = nextOrderNumber(db);
-        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-        const cleanReferralCode = (body.referralCodeUsed || "").trim().toUpperCase();
-        let attributedReferrerId;
-        if (cleanReferralCode && db.referralRules.isEnabled) {
-          const referrer = db.customers.find(
-            (c) => c.referralCode.toUpperCase() === cleanReferralCode
-          );
-          if (referrer && referrer.email.toLowerCase() !== body.customerEmail.trim().toLowerCase() && referrer.id !== auth?.sub) {
-            attributedReferrerId = referrer.id;
-          }
+          }))
+        )
+      ];
+      const orderNumber = await nextOrderNumber();
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const cleanReferralCode = (body.referralCodeUsed || "").trim().toUpperCase();
+      let attributedReferrerId;
+      if (cleanReferralCode && db.referralRules.isEnabled) {
+        const referrer = db.customers.find(
+          (c) => c.referralCode.toUpperCase() === cleanReferralCode
+        );
+        if (referrer && referrer.email.toLowerCase() !== body.customerEmail.trim().toLowerCase() && referrer.id !== auth?.sub) {
+          attributedReferrerId = referrer.id;
         }
-        const isDemoMode = paymentAdapter.mode === "demo_manual";
-        const order2 = {
-          orderNumber,
-          customerId: auth?.role === "customer" ? auth.sub : void 0,
-          customerEmail: body.customerEmail.trim(),
-          customerName: body.customerName.trim(),
-          shippingAddress: body.shippingAddress.trim(),
-          currencyCode: quote2.currency.code,
-          subtotalDisplay: quote2.subtotalDisplay,
-          storefrontSaleSavingsDisplay: quote2.storefrontSaleSavingsDisplay,
-          buildTierDiscountDisplay: quote2.buildTierDiscountDisplay,
-          promoDiscountDisplay: quote2.promoDiscountDisplay,
-          grandTotalDisplay: quote2.grandTotalDisplay,
-          status: "Pending Payment",
-          paymentStatus: isDemoMode ? "manual_demo" : "pending_payment",
-          paymentProvider: paymentAdapter.providerId,
-          referralCodeUsed: attributedReferrerId ? cleanReferralCode : void 0,
-          buildSlugs: Array.from(new Set(quote2.buildResults.map((b) => b.buildSlug))),
-          itemsSummary,
-          trackingEvents: [
-            {
-              statusLabel: isDemoMode ? "Order Recorded (Manual / Demo)" : "Awaiting Payment",
-              location: `${db.storeProfile.city} Hub`,
-              note: isDemoMode ? "Order recorded in Manual / Demo mode. No online payment was processed." : "Checkout session initiated \u2014 awaiting verified payment webhook confirmation.",
-              timestamp: nowIso
-            }
-          ],
-          createdAt: nowIso
-        };
-        db.orders.unshift(order2);
-        if (attributedReferrerId) {
-          const rate = quote2.currency.exchangeRateFromUsd || 1;
-          const orderUsd = Math.round(quote2.grandTotalDisplay / rate * 100) / 100;
-          const eligible = db.referralRules.eligibleScope !== "custom_builds_only" || quote2.buildResults.length > 0;
-          if (eligible) {
-            let commissionUsd = 0;
-            if (db.referralRules.commissionModel === "flat") {
-              commissionUsd = db.referralRules.flatBonusUsd;
-            } else if (db.referralRules.commissionModel === "tiered_order_value") {
-              const multiplier = orderUsd >= 2e3 ? 1.5 : 1;
-              commissionUsd = Math.round(
-                orderUsd * (db.referralRules.baseRatePercent * multiplier / 100) * 100
-              ) / 100;
-            } else {
-              commissionUsd = Math.round(orderUsd * (db.referralRules.baseRatePercent / 100) * 100) / 100;
-            }
-            db.referralLedger.unshift({
+      }
+      const isDemoMode = paymentAdapter.mode === "demo_manual";
+      const order2 = {
+        orderNumber,
+        customerId: auth?.role === "customer" ? auth.sub : void 0,
+        customerEmail: body.customerEmail.trim(),
+        customerName: body.customerName.trim(),
+        shippingAddress: body.shippingAddress.trim(),
+        currencyCode: quote2.currency.code,
+        subtotalDisplay: quote2.subtotalDisplay,
+        storefrontSaleSavingsDisplay: quote2.storefrontSaleSavingsDisplay,
+        buildTierDiscountDisplay: quote2.buildTierDiscountDisplay,
+        promoDiscountDisplay: quote2.promoDiscountDisplay,
+        grandTotalDisplay: quote2.grandTotalDisplay,
+        status: "Pending Payment",
+        paymentStatus: isDemoMode ? "manual_demo" : "pending_payment",
+        paymentProvider: paymentAdapter.providerId,
+        referralCodeUsed: attributedReferrerId ? cleanReferralCode : void 0,
+        buildSlugs: Array.from(new Set(quote2.buildResults.map((b) => b.buildSlug))),
+        itemsSummary,
+        trackingEvents: [
+          {
+            statusLabel: isDemoMode ? "Order Recorded (Manual / Demo)" : "Awaiting Payment",
+            location: `${db.storeProfile.city} Hub`,
+            note: isDemoMode ? "Order recorded in Manual / Demo mode. No online payment was processed." : "Checkout session initiated \u2014 awaiting verified payment webhook confirmation.",
+            timestamp: nowIso
+          }
+        ],
+        createdAt: nowIso
+      };
+      await insertOrder(order2);
+      if (attributedReferrerId) {
+        const referrerId = attributedReferrerId;
+        const rate = quote2.currency.exchangeRateFromUsd || 1;
+        const orderUsd = Math.round(quote2.grandTotalDisplay / rate * 100) / 100;
+        const eligible = db.referralRules.eligibleScope !== "custom_builds_only" || quote2.buildResults.length > 0;
+        if (eligible) {
+          let commissionUsd = 0;
+          if (db.referralRules.commissionModel === "flat") {
+            commissionUsd = db.referralRules.flatBonusUsd;
+          } else if (db.referralRules.commissionModel === "tiered_order_value") {
+            const multiplier = orderUsd >= 2e3 ? 1.5 : 1;
+            commissionUsd = Math.round(
+              orderUsd * (db.referralRules.baseRatePercent * multiplier / 100) * 100
+            ) / 100;
+          } else {
+            commissionUsd = Math.round(orderUsd * (db.referralRules.baseRatePercent / 100) * 100) / 100;
+          }
+          await mutateDb((draft) => {
+            draft.referralLedger.unshift({
               id: `ref-${crypto4.randomBytes(4).toString("hex")}`,
-              referrerCustomerId: attributedReferrerId,
+              referrerCustomerId: referrerId,
               orderNumber,
               orderTotalUsd: orderUsd,
               commissionUsd,
               status: "pending_hold",
               createdAt: nowIso
             });
-          }
+          });
         }
-        createdOrder = order2;
-        computedQuote = quote2;
-      });
+      }
+      createdOrder = order2;
+      computedQuote = quote2;
     } catch (err) {
       if (err.message === "EMPTY_CART") {
         res.status(400).json({ error: "Your cart is empty." });
@@ -5328,28 +5744,26 @@ function createApiApp(options = {}) {
         successUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}&payment=submitted`,
         cancelUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}&payment=cancelled`
       });
-      await mutateDb((db) => {
-        const target = db.orders.find((o) => o.orderNumber === order.orderNumber);
-        if (target) {
-          target.paymentSessionId = payment.sessionId;
-          target.paymentStatus = payment.paymentStatus;
-          createdOrder = target;
-        }
-      });
+      const createdTarget = getDb().orders.find((o) => o.orderNumber === order.orderNumber);
+      if (createdTarget) {
+        createdTarget.paymentSessionId = payment.sessionId;
+        createdTarget.paymentStatus = payment.paymentStatus;
+        createdOrder = createdTarget;
+        await updateOrder(createdTarget);
+      }
       res.status(201).json({ order: createdOrder, quote, payment });
     } catch (err) {
-      await mutateDb((db) => {
-        const target = db.orders.find((o) => o.orderNumber === order.orderNumber);
-        if (target) {
-          target.paymentStatus = "failed";
-          target.trackingEvents.push({
-            statusLabel: "Payment Initialization Failed",
-            location: `${db.storeProfile.city} Hub`,
-            note: err.message,
-            timestamp: (/* @__PURE__ */ new Date()).toISOString()
-          });
-        }
-      });
+      const failedTarget = getDb().orders.find((o) => o.orderNumber === order.orderNumber);
+      if (failedTarget) {
+        failedTarget.paymentStatus = "failed";
+        failedTarget.trackingEvents.push({
+          statusLabel: "Payment Initialization Failed",
+          location: `${getDb().storeProfile.city} Hub`,
+          note: err.message,
+          timestamp: (/* @__PURE__ */ new Date()).toISOString()
+        });
+        await updateOrder(failedTarget);
+      }
       res.status(502).json({
         error: err.message || "Unable to initialize payment session.",
         orderNumber: order.orderNumber
@@ -5389,20 +5803,19 @@ function createApiApp(options = {}) {
       successUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}&payment=submitted`,
       cancelUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}&payment=cancelled`
     });
-    await mutateDb((draftDb) => {
-      const target = draftDb.orders.find((o) => o.orderNumber === order.orderNumber);
-      if (target) {
-        target.status = "Pending Payment";
-        target.paymentStatus = "pending_payment";
-        target.paymentSessionId = payment.sessionId;
-        target.trackingEvents.push({
-          statusLabel: "Payment Retry Initiated",
-          location: `${draftDb.storeProfile.city} Hub`,
-          note: "A new payment checkout session was generated.",
-          timestamp: (/* @__PURE__ */ new Date()).toISOString()
-        });
-      }
-    });
+    const retryTarget = getDb().orders.find((o) => o.orderNumber === order.orderNumber);
+    if (retryTarget) {
+      retryTarget.status = "Pending Payment";
+      retryTarget.paymentStatus = "pending_payment";
+      retryTarget.paymentSessionId = payment.sessionId;
+      retryTarget.trackingEvents.push({
+        statusLabel: "Payment Retry Initiated",
+        location: `${getDb().storeProfile.city} Hub`,
+        note: "A new payment checkout session was generated.",
+        timestamp: (/* @__PURE__ */ new Date()).toISOString()
+      });
+      await updateOrder(retryTarget);
+    }
     res.json({ payment });
   });
   app.post("/api/orders/:orderNumber/cancel", async (req, res) => {
@@ -5410,31 +5823,33 @@ function createApiApp(options = {}) {
     const email = String(req.body?.email || "").trim().toLowerCase();
     let updatedOrder = null;
     try {
-      await mutateDb((db) => {
-        const targetOrderNumber = String(req.params.orderNumber || "").trim().toLowerCase();
-        const order = db.orders.find(
-          (o) => o.orderNumber.toLowerCase() === targetOrderNumber
-        );
-        if (!order) throw new Error("NOT_FOUND");
-        const ownsOrder = auth?.role === "customer" && (order.customerId === auth.sub || order.customerEmail.toLowerCase() === auth.email.toLowerCase()) || email && order.customerEmail.toLowerCase() === email;
-        if (!ownsOrder) throw new Error("FORBIDDEN");
-        if (order.paymentStatus === "paid" || order.status === "Shipped" || order.status === "Delivered") {
-          throw new Error("CANNOT_CANCEL");
-        }
-        order.status = "Cancelled";
-        order.paymentStatus = "cancelled";
-        order.trackingEvents.push({
-          statusLabel: "Order Cancelled",
-          location: `${db.storeProfile.city} Hub`,
-          note: "Order cancelled prior to payment settlement.",
-          timestamp: (/* @__PURE__ */ new Date()).toISOString()
-        });
-        for (const entry of db.referralLedger) {
+      const db = getDb();
+      const targetOrderNumber = String(req.params.orderNumber || "").trim().toLowerCase();
+      const order = db.orders.find(
+        (o) => o.orderNumber.toLowerCase() === targetOrderNumber
+      );
+      if (!order) throw new Error("NOT_FOUND");
+      const ownsOrder = auth?.role === "customer" && (order.customerId === auth.sub || order.customerEmail.toLowerCase() === auth.email.toLowerCase()) || email && order.customerEmail.toLowerCase() === email;
+      if (!ownsOrder) throw new Error("FORBIDDEN");
+      if (order.paymentStatus === "paid" || order.status === "Shipped" || order.status === "Delivered") {
+        throw new Error("CANNOT_CANCEL");
+      }
+      order.status = "Cancelled";
+      order.paymentStatus = "cancelled";
+      order.trackingEvents.push({
+        statusLabel: "Order Cancelled",
+        location: `${db.storeProfile.city} Hub`,
+        note: "Order cancelled prior to payment settlement.",
+        timestamp: (/* @__PURE__ */ new Date()).toISOString()
+      });
+      updatedOrder = order;
+      await updateOrder(order);
+      await mutateDb((draft) => {
+        for (const entry of draft.referralLedger) {
           if (entry.orderNumber === order.orderNumber && entry.status === "pending_hold") {
             entry.status = "voided";
           }
         }
-        updatedOrder = order;
       });
       res.json({ order: updatedOrder });
     } catch (err) {
@@ -5471,56 +5886,52 @@ function createApiApp(options = {}) {
       res.status(400).json({ error: err.message || "Invalid webhook signature." });
       return;
     }
-    const outcome = await mutateDb((db) => {
-      if (!Array.isArray(db.processedWebhookEvents)) {
-        db.processedWebhookEvents = [];
-      }
-      if (db.processedWebhookEvents.some((e) => e.eventId === event.eventId)) {
-        return { duplicate: true, orderNumber: event.orderNumber };
-      }
-      db.processedWebhookEvents.push({
-        eventId: event.eventId,
-        provider: event.provider,
-        eventType: event.type,
-        orderNumber: event.orderNumber,
-        processedAt: (/* @__PURE__ */ new Date()).toISOString()
-      });
-      if (db.processedWebhookEvents.length > 500) {
-        db.processedWebhookEvents = db.processedWebhookEvents.slice(-500);
-      }
-      const order = db.orders.find(
-        (o) => event.orderNumber && o.orderNumber.toLowerCase() === event.orderNumber.toLowerCase() || event.sessionId && o.paymentSessionId === event.sessionId
-      );
-      if (order) {
-        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-        if (event.type === "payment_succeeded") {
-          order.paymentStatus = "paid";
-          order.status = "Confirmed";
-          order.paymentReference = event.paymentReference;
-          order.trackingEvents.push({
-            statusLabel: "Payment Confirmed",
-            location: `${db.storeProfile.city} Hub`,
-            note: "Payment verified via payment provider webhook. Order queued for fulfillment.",
-            timestamp: nowIso
-          });
-        } else if (event.type === "payment_failed" || event.type === "payment_expired") {
-          order.paymentStatus = event.type === "payment_expired" ? "cancelled" : "failed";
-          order.trackingEvents.push({
-            statusLabel: event.type === "payment_expired" ? "Checkout Session Expired" : "Payment Failed",
-            location: `${db.storeProfile.city} Hub`,
-            note: event.reason || "Payment did not complete.",
-            timestamp: nowIso
-          });
-          for (const ref of db.referralLedger) {
+    const isNew = await recordWebhookEvent({
+      eventId: event.eventId,
+      provider: event.provider,
+      eventType: event.type,
+      orderNumber: event.orderNumber,
+      processedAt: (/* @__PURE__ */ new Date()).toISOString()
+    });
+    if (!isNew) {
+      res.json({ received: true, duplicate: true, orderNumber: event.orderNumber });
+      return;
+    }
+    const db = getDb();
+    const order = db.orders.find(
+      (o) => event.orderNumber && o.orderNumber.toLowerCase() === event.orderNumber.toLowerCase() || event.sessionId && o.paymentSessionId === event.sessionId
+    );
+    if (order) {
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      if (event.type === "payment_succeeded") {
+        order.paymentStatus = "paid";
+        order.status = "Confirmed";
+        order.paymentReference = event.paymentReference;
+        order.trackingEvents.push({
+          statusLabel: "Payment Confirmed",
+          location: `${db.storeProfile.city} Hub`,
+          note: "Payment verified via payment provider webhook. Order queued for fulfillment.",
+          timestamp: nowIso
+        });
+      } else if (event.type === "payment_failed" || event.type === "payment_expired") {
+        order.paymentStatus = event.type === "payment_expired" ? "cancelled" : "failed";
+        order.trackingEvents.push({
+          statusLabel: event.type === "payment_expired" ? "Checkout Session Expired" : "Payment Failed",
+          location: `${db.storeProfile.city} Hub`,
+          note: event.reason || "Payment did not complete.",
+          timestamp: nowIso
+        });
+        await mutateDb((draft) => {
+          for (const ref of draft.referralLedger) {
             if (ref.orderNumber === order.orderNumber && ref.status === "pending_hold") {
               ref.status = "voided";
             }
           }
-        }
+        });
       }
-      return { duplicate: false, orderNumber: order?.orderNumber };
-    });
-    res.json({ received: true, ...outcome });
+      await updateOrder(order);
+    }
+    res.json({ received: true, duplicate: false, orderNumber: order?.orderNumber });
   });
   app.get("/api/orders/track/:orderNumber", (req, res) => {
     const db = getDb();
@@ -5555,25 +5966,24 @@ function createApiApp(options = {}) {
     }
     const cleanEmail = email.trim().toLowerCase();
     try {
-      const created = await mutateDb((db) => {
-        if (db.customers.some((c) => c.email.toLowerCase() === cleanEmail)) {
-          throw new Error("EMAIL_EXISTS");
-        }
-        const referrer = referralCode ? db.customers.find(
-          (c) => c.referralCode.toUpperCase() === referralCode.trim().toUpperCase()
-        ) : void 0;
-        const newCustomer = {
-          id: `cust-${crypto4.randomBytes(5).toString("hex")}`,
-          email: cleanEmail,
-          passwordHash: hashPassword(password),
-          fullName: fullName.trim(),
-          referralCode: `${fullName.trim().split(" ")[0].toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) || "SPACE"}-${crypto4.randomBytes(2).toString("hex").toUpperCase()}`,
-          referredByCustomerId: referrer?.id,
-          createdAt: (/* @__PURE__ */ new Date()).toISOString()
-        };
-        db.customers.push(newCustomer);
-        return newCustomer;
-      });
+      const db = getDb();
+      if (db.customers.some((c) => c.email.toLowerCase() === cleanEmail)) {
+        throw new Error("EMAIL_EXISTS");
+      }
+      const referrer = referralCode ? db.customers.find(
+        (c) => c.referralCode.toUpperCase() === referralCode.trim().toUpperCase()
+      ) : void 0;
+      const newCustomer = {
+        id: `cust-${crypto4.randomBytes(5).toString("hex")}`,
+        email: cleanEmail,
+        passwordHash: hashPassword(password),
+        fullName: fullName.trim(),
+        referralCode: `${fullName.trim().split(" ")[0].toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) || "SPACE"}-${crypto4.randomBytes(2).toString("hex").toUpperCase()}`,
+        referredByCustomerId: referrer?.id,
+        createdAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      await insertCustomer(newCustomer);
+      const created = newCustomer;
       const token = signSessionToken({ sub: created.id, role: "customer", email: created.email });
       res.status(201).json({
         token,
@@ -5629,22 +6039,14 @@ function createApiApp(options = {}) {
     let rawTokenToSend = null;
     let recipientEmail = cleanEmail;
     let storeName = "Space Builds";
-    await mutateDb((db) => {
-      storeName = db.storeProfile.storeName || "Space Builds";
-      const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
-      if (!customer) return;
+    const db = getDb();
+    storeName = db.storeProfile.storeName || "Space Builds";
+    const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
+    if (customer) {
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-      if (!Array.isArray(db.passwordResetTokens)) {
-        db.passwordResetTokens = [];
-      }
-      for (const existing of db.passwordResetTokens) {
-        if (existing.customerId === customer.id && !existing.consumedAt) {
-          existing.consumedAt = nowIso;
-        }
-      }
       const rawToken = generatePasswordResetToken();
       const expiresAt = new Date(Date.now() + 15 * 60 * 1e3).toISOString();
-      db.passwordResetTokens.push({
+      await issuePasswordResetToken({
         id: `rst-${crypto4.randomBytes(4).toString("hex")}`,
         customerId: customer.id,
         email: cleanEmail,
@@ -5652,13 +6054,9 @@ function createApiApp(options = {}) {
         expiresAt,
         createdAt: nowIso
       });
-      const cutoff = Date.now() - 24 * 60 * 60 * 1e3;
-      db.passwordResetTokens = db.passwordResetTokens.filter(
-        (t) => new Date(t.createdAt).getTime() >= cutoff
-      );
       rawTokenToSend = rawToken;
       recipientEmail = customer.email;
-    });
+    }
     if (rawTokenToSend) {
       try {
         await emailAdapter.send({
@@ -5687,25 +6085,29 @@ If you did not request this reset, you can safely ignore this message.`
     }
     const cleanEmail = email.trim().toLowerCase();
     try {
-      const updatedCustomer = await mutateDb((db) => {
-        const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
-        if (!customer) {
-          throw new Error("INVALID_TOKEN");
-        }
-        const nowMs = Date.now();
-        const records = (db.passwordResetTokens || []).filter(
-          (r) => r.customerId === customer.id && r.email === cleanEmail && !r.consumedAt && new Date(r.expiresAt).getTime() > nowMs
-        );
-        const matchedRecord = records.find(
-          (r) => verifyPasswordResetHash(resetToken.trim(), r.tokenHash)
-        );
-        if (!matchedRecord) {
-          throw new Error("INVALID_TOKEN");
-        }
-        matchedRecord.consumedAt = (/* @__PURE__ */ new Date()).toISOString();
-        customer.passwordHash = hashPassword(newPassword);
-        return customer;
-      });
+      const db = getDb();
+      const customer = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
+      if (!customer) {
+        throw new Error("INVALID_TOKEN");
+      }
+      const nowMs = Date.now();
+      const records = (db.passwordResetTokens || []).filter(
+        (r) => r.customerId === customer.id && r.email === cleanEmail && !r.consumedAt && new Date(r.expiresAt).getTime() > nowMs
+      );
+      const matchedRecord = records.find(
+        (r) => verifyPasswordResetHash(resetToken.trim(), r.tokenHash)
+      );
+      if (!matchedRecord) {
+        throw new Error("INVALID_TOKEN");
+      }
+      const consumedAt = (/* @__PURE__ */ new Date()).toISOString();
+      const consumed = await consumePasswordResetToken(matchedRecord.id, consumedAt);
+      if (!consumed) {
+        throw new Error("INVALID_TOKEN");
+      }
+      customer.passwordHash = hashPassword(newPassword);
+      await updateCustomer(customer);
+      const updatedCustomer = customer;
       const token = signSessionToken({
         sub: updatedCustomer.id,
         role: "customer",
@@ -6345,7 +6747,7 @@ If you did not request this reset, you can safely ignore this message.`
     saveDb(db);
     res.json({ updatedCount, categories: getCategorySummaries(db) });
   });
-  app.put("/api/admin/orders/:orderNumber", requireAdmin, (req, res) => {
+  app.put("/api/admin/orders/:orderNumber", requireAdmin, async (req, res) => {
     const db = getDb();
     const orderParam = String(req.params.orderNumber || "").toLowerCase();
     const order = db.orders.find((o) => o.orderNumber.toLowerCase() === orderParam);
@@ -6365,7 +6767,7 @@ If you did not request this reset, you can safely ignore this message.`
         timestamp: (/* @__PURE__ */ new Date()).toISOString()
       });
     }
-    saveDb(db);
+    await updateOrder(order);
     res.json({ order });
   });
   app.post("/api/admin/promotions", requireAdmin, (req, res) => {

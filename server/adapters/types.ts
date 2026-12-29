@@ -78,6 +78,17 @@ export interface StoreRepository {
   getSnapshot(): SpaceBuildsDatabase;
   saveSnapshot(db: SpaceBuildsDatabase): Promise<void>;
   mutate<T>(fn: (db: SpaceBuildsDatabase) => T | Promise<T>): Promise<T>;
-  nextOrderNumber(db: SpaceBuildsDatabase): string;
+  nextOrderNumber(): Promise<string>;
+  // Granular, table-backed entity writes. Reads continue to flow through
+  // getSnapshot()/getDb(), so these methods exist purely to move high-write,
+  // unbounded data (orders, customers, reset tokens, webhook idempotency)
+  // out of the single config document and into dedicated relational tables.
+  insertOrder(order: Order): Promise<void>;
+  updateOrder(order: Order): Promise<void>;
+  insertCustomer(record: CustomerRecord): Promise<void>;
+  updateCustomer(record: CustomerRecord): Promise<void>;
+  issuePasswordResetToken(record: PasswordResetRecord): Promise<void>;
+  consumePasswordResetToken(id: string, consumedAt: string): Promise<boolean>;
+  recordWebhookEvent(event: ProcessedWebhookEvent): Promise<boolean>;
   close?(): Promise<void>;
 }

@@ -1,6 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { SpaceBuildsDatabase, StoreRepository } from './types';
+import type { Order } from '../../src/types';
+import type {
+  CustomerRecord,
+  PasswordResetRecord,
+  ProcessedWebhookEvent,
+  SpaceBuildsDatabase,
+  StoreRepository,
+} from './types';
 
 export class LocalJsonStoreAdapter implements StoreRepository {
   public readonly adapterName: 'local-json' | 'memory';
@@ -90,7 +97,8 @@ export class LocalJsonStoreAdapter implements StoreRepository {
     return task;
   }
 
-  nextOrderNumber(db: SpaceBuildsDatabase): string {
+  async nextOrderNumber(): Promise<string> {
+    const db = this.getSnapshot();
     const year = new Date().getFullYear();
     const existingMax = db.orders.reduce((max, o) => {
       const match = o.orderNumber.match(/^SB-\d{4}-(\d+)$/);
@@ -99,5 +107,74 @@ export class LocalJsonStoreAdapter implements StoreRepository {
     const seq = Math.max(db.orderSequence ?? 1042, existingMax) + 1;
     db.orderSequence = seq;
     return `SB-${year}-${seq}`;
+  }
+
+  async insertOrder(order: Order): Promise<void> {
+    await this.mutate((db) => {
+      db.orders.unshift(order);
+    });
+  }
+
+  async updateOrder(order: Order): Promise<void> {
+    await this.mutate((db) => {
+      const idx = db.orders.findIndex((o) => o.orderNumber === order.orderNumber);
+      if (idx >= 0) db.orders[idx] = order;
+    });
+  }
+
+  async insertCustomer(record: CustomerRecord): Promise<void> {
+    await this.mutate((db) => {
+      db.customers.push(record);
+    });
+  }
+
+  async updateCustomer(record: CustomerRecord): Promise<void> {
+    await this.mutate((db) => {
+      const idx = db.customers.findIndex((c) => c.id === record.id);
+      if (idx >= 0) db.customers[idx] = record;
+    });
+  }
+
+  async issuePasswordResetToken(record: PasswordResetRecord): Promise<void> {
+    await this.mutate((db) => {
+      if (!Array.isArray(db.passwordResetTokens)) db.passwordResetTokens = [];
+      for (const existing of db.passwordResetTokens) {
+        if (existing.customerId === record.customerId && !existing.consumedAt) {
+          existing.consumedAt = record.createdAt;
+        }
+      }
+      db.passwordResetTokens.push(record);
+      const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+      db.passwordResetTokens = db.passwordResetTokens.filter(
+        (t) => new Date(t.createdAt).getTime() >= cutoff
+      );
+    });
+  }
+
+  async consumePasswordResetToken(id: string, consumedAt: string): Promise<boolean> {
+    let consumed = false;
+    await this.mutate((db) => {
+      const rec = (db.passwordResetTokens || []).find((r) => r.id === id);
+      if (rec && !rec.consumedAt) {
+        rec.consumedAt = consumedAt;
+        consumed = true;
+      }
+    });
+    return consumed;
+  }
+
+  async recordWebhookEvent(event: ProcessedWebhookEvent): Promise<boolean> {
+    let isNew = false;
+    await this.mutate((db) => {
+      if (!Array.isArray(db.processedWebhookEvents)) db.processedWebhookEvents = [];
+      if (!db.processedWebhookEvents.some((e) => e.eventId === event.eventId)) {
+        db.processedWebhookEvents.push(event);
+        if (db.processedWebhookEvents.length > 500) {
+          db.processedWebhookEvents = db.processedWebhookEvents.slice(-500);
+        }
+        isNew = true;
+      }
+    });
+    return isNew;
   }
 }
