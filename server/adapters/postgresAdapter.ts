@@ -92,7 +92,8 @@ async function upsertOrder(client: PoolClient, order: Order): Promise<void> {
        payment_provider, payment_session_id, grand_total_display, currency_code,
        payload, created_at, updated_at
      ) VALUES (
-       $1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb,
+       $1, $2, $3, $4, COALESCE($5, 'pending_payment'), COALESCE($6, 'manual_demo'),
+       $7, $8, $9, $10::jsonb,
        COALESCE($11::timestamptz, NOW()), NOW()
      )
      ON CONFLICT (order_number) DO UPDATE SET
