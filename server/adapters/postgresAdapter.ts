@@ -39,12 +39,14 @@ interface EntityState {
 
 function extractEntities(db: SpaceBuildsDatabase): EntityState {
   return {
-    orders: db.orders || [],
-    customers: db.customers || [],
-    savedBuilds: db.savedBuilds || [],
-    referralLedger: db.referralLedger || [],
-    passwordResetTokens: db.passwordResetTokens || [],
-    processedWebhookEvents: db.processedWebhookEvents || [],
+    orders: Array.isArray(db.orders) ? db.orders : [],
+    customers: Array.isArray(db.customers) ? db.customers : [],
+    savedBuilds: Array.isArray(db.savedBuilds) ? db.savedBuilds : [],
+    referralLedger: Array.isArray(db.referralLedger) ? db.referralLedger : [],
+    passwordResetTokens: Array.isArray(db.passwordResetTokens) ? db.passwordResetTokens : [],
+    processedWebhookEvents: Array.isArray(db.processedWebhookEvents)
+      ? db.processedWebhookEvents
+      : [],
   };
 }
 
@@ -384,13 +386,15 @@ export class PostgresStoreAdapter implements StoreRepository {
   }
 
   async saveSnapshot(db: SpaceBuildsDatabase): Promise<void> {
+    const normalizedEntities = extractEntities(db);
+    const safeDb = { ...db, ...normalizedEntities } as SpaceBuildsDatabase;
     await this.withTx(async (client) => {
       const beforeConfig = await this.loadConfigForUpdate(client);
       const beforeEntities = await this.loadEntities(client);
-      await this.persistChanges(client, beforeConfig, beforeEntities, db);
+      await this.persistChanges(client, beforeConfig, beforeEntities, safeDb);
       return undefined;
     });
-    this.cache = db;
+    this.cache = safeDb;
   }
 
   async mutate<T>(fn: (db: SpaceBuildsDatabase) => T | Promise<T>): Promise<T> {

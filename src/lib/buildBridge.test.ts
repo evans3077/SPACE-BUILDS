@@ -280,3 +280,14 @@ test('computeMonthlyBuildCounts counts orders from last 30 days once per build p
   assert.equal(counts['developers-dream'], 42);
   assert.equal(formatAuthorDisplayName('Alex Rivera'), 'Alex R.');
 });
+
+test('computeMonthlyBuildCounts gracefully handles missing or non-array orders', () => {
+  const fromUndefined = computeMonthlyBuildCounts([aiBuild], undefined as unknown as []);
+  assert.equal(fromUndefined['ai-workforce'], 28);
+
+  const fromNull = computeMonthlyBuildCounts([aiBuild], null as unknown as []);
+  assert.equal(fromNull['ai-workforce'], 28);
+
+  const fromObject = computeMonthlyBuildCounts([aiBuild], {} as unknown as []);
+  assert.equal(fromObject['ai-workforce'], 28);
+});

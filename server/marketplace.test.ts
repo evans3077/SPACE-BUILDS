@@ -517,3 +517,23 @@ test('Security headers, SSR HTML canonical host protection, and white-label seed
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('normalizeLoadedDatabase normalizes missing or non-array orders and customers to arrays', () => {
+  const stripped = createInitialSeedDatabase() as unknown as Record<string, unknown>;
+  delete stripped.orders;
+  stripped.customers = { invalid: true };
+  const normalized = normalizeLoadedDatabase(stripped as unknown as ReturnType<typeof createInitialSeedDatabase>);
+  assert.ok(Array.isArray(normalized.orders));
+  assert.equal(normalized.orders.length, 0);
+  assert.ok(Array.isArray(normalized.customers));
+  assert.equal(normalized.customers.length, 0);
+
+  const legacy = createInitialSeedDatabase() as unknown as Record<string, unknown>;
+  legacy.catalogSeedVersion = 1;
+  legacy.orders = { invalid: true };
+  const normalizedLegacy = normalizeLoadedDatabase(
+    legacy as unknown as ReturnType<typeof createInitialSeedDatabase>
+  );
+  assert.ok(Array.isArray(normalizedLegacy.orders));
+  assert.equal(normalizedLegacy.orders.length, 0);
+});

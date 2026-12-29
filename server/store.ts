@@ -1426,6 +1426,12 @@ export function normalizeLoadedDatabase(parsed: SpaceBuildsDatabase): SpaceBuild
   if (!parsed.storeProfile.discountPrecedence) {
     parsed.storeProfile.discountPrecedence = 'stack_both';
   }
+  if (!Array.isArray(parsed.orders)) {
+    parsed.orders = [];
+  }
+  if (!Array.isArray(parsed.customers)) {
+    parsed.customers = [];
+  }
   if (!Array.isArray(parsed.referralLedger)) {
     parsed.referralLedger = [];
   }
@@ -1472,9 +1478,9 @@ export function normalizeLoadedDatabase(parsed: SpaceBuildsDatabase): SpaceBuild
     const customOwnerBuilds = (parsed.builds || []).filter((b) => !freshBuildSlugs.has(b.slug));
 
     const freshProductBySku = new Map(fresh.products.map((p) => [p.sku, p]));
-    const upgradedOrders = (parsed.orders || []).map((order) => ({
+    const upgradedOrders = (Array.isArray(parsed.orders) ? parsed.orders : []).map((order) => ({
       ...order,
-      itemsSummary: order.itemsSummary.map((line) => {
+      itemsSummary: (Array.isArray(order.itemsSummary) ? order.itemsSummary : []).map((line) => {
         const matched = freshProductBySku.get(line.sku);
         return matched ? { ...line, name: matched.name } : line;
       }),

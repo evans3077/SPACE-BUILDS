@@ -36,15 +36,16 @@ export function computeMonthlyBuildCounts(
   nowMs = Date.now()
 ): Record<string, number> {
   const counts: Record<string, number> = {};
-  const activeBuilds = builds.filter((b) => b.isActive);
+  const activeBuilds = (Array.isArray(builds) ? builds : []).filter((b) => b.isActive);
 
   for (const build of activeBuilds) {
     counts[build.slug] = MONTHLY_BASELINE_BY_SLUG[build.slug] ?? 12;
   }
 
   const cutoffMs = nowMs - THIRTY_DAYS_MS;
-  for (const order of orders) {
-    if (order.status === 'Cancelled') continue;
+  const orderList = Array.isArray(orders) ? orders : [];
+  for (const order of orderList) {
+    if (!order || order.status === 'Cancelled') continue;
     const createdMs = Date.parse(order.createdAt);
     if (!Number.isFinite(createdMs) || createdMs < cutoffMs) continue;
 

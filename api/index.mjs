@@ -934,12 +934,12 @@ var TABLE_BACKED_KEYS = [
 ];
 function extractEntities(db) {
   return {
-    orders: db.orders || [],
-    customers: db.customers || [],
-    savedBuilds: db.savedBuilds || [],
-    referralLedger: db.referralLedger || [],
-    passwordResetTokens: db.passwordResetTokens || [],
-    processedWebhookEvents: db.processedWebhookEvents || []
+    orders: Array.isArray(db.orders) ? db.orders : [],
+    customers: Array.isArray(db.customers) ? db.customers : [],
+    savedBuilds: Array.isArray(db.savedBuilds) ? db.savedBuilds : [],
+    referralLedger: Array.isArray(db.referralLedger) ? db.referralLedger : [],
+    passwordResetTokens: Array.isArray(db.passwordResetTokens) ? db.passwordResetTokens : [],
+    processedWebhookEvents: Array.isArray(db.processedWebhookEvents) ? db.processedWebhookEvents : []
   };
 }
 function stripTableBacked(db) {
@@ -1243,13 +1243,15 @@ var PostgresStoreAdapter = class {
     return this.cache;
   }
   async saveSnapshot(db) {
+    const normalizedEntities = extractEntities(db);
+    const safeDb = { ...db, ...normalizedEntities };
     await this.withTx(async (client) => {
       const beforeConfig = await this.loadConfigForUpdate(client);
       const beforeEntities = await this.loadEntities(client);
-      await this.persistChanges(client, beforeConfig, beforeEntities, db);
+      await this.persistChanges(client, beforeConfig, beforeEntities, safeDb);
       return void 0;
     });
-    this.cache = db;
+    this.cache = safeDb;
   }
   async mutate(fn) {
     return this.withTx(async (client) => {
@@ -3856,6 +3858,12 @@ function normalizeLoadedDatabase(parsed) {
   if (!parsed.storeProfile.discountPrecedence) {
     parsed.storeProfile.discountPrecedence = "stack_both";
   }
+  if (!Array.isArray(parsed.orders)) {
+    parsed.orders = [];
+  }
+  if (!Array.isArray(parsed.customers)) {
+    parsed.customers = [];
+  }
   if (!Array.isArray(parsed.referralLedger)) {
     parsed.referralLedger = [];
   }
@@ -3891,9 +3899,9 @@ function normalizeLoadedDatabase(parsed) {
     const freshBuildSlugs = new Set(fresh.builds.map((b) => b.slug));
     const customOwnerBuilds = (parsed.builds || []).filter((b) => !freshBuildSlugs.has(b.slug));
     const freshProductBySku = new Map(fresh.products.map((p) => [p.sku, p]));
-    const upgradedOrders = (parsed.orders || []).map((order) => ({
+    const upgradedOrders = (Array.isArray(parsed.orders) ? parsed.orders : []).map((order) => ({
       ...order,
-      itemsSummary: order.itemsSummary.map((line) => {
+      itemsSummary: (Array.isArray(order.itemsSummary) ? order.itemsSummary : []).map((line) => {
         const matched = freshProductBySku.get(line.sku);
         return matched ? { ...line, name: matched.name } : line;
       })
@@ -4464,13 +4472,14 @@ function formatAuthorDisplayName(fullName) {
 }
 function computeMonthlyBuildCounts(builds, orders, nowMs = Date.now()) {
   const counts = {};
-  const activeBuilds = builds.filter((b) => b.isActive);
+  const activeBuilds = (Array.isArray(builds) ? builds : []).filter((b) => b.isActive);
   for (const build of activeBuilds) {
     counts[build.slug] = MONTHLY_BASELINE_BY_SLUG[build.slug] ?? 12;
   }
   const cutoffMs = nowMs - THIRTY_DAYS_MS;
-  for (const order of orders) {
-    if (order.status === "Cancelled") continue;
+  const orderList = Array.isArray(orders) ? orders : [];
+  for (const order of orderList) {
+    if (!order || order.status === "Cancelled") continue;
     const createdMs = Date.parse(order.createdAt);
     if (!Number.isFinite(createdMs) || createdMs < cutoffMs) continue;
     const matchedSlugs = /* @__PURE__ */ new Set();
