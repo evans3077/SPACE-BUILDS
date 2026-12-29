@@ -93,7 +93,7 @@ npm run seed -- --vertical=solar-kits --reset
   - Optional browser claim: set `ADMIN_SETUP_TOKEN` (minimum 8-char password + setup token required once). Unauthenticated browser claiming is blocked in production when neither variable is configured.
   - Read-only evaluation: enable/visit `/admin/demo` (`GET /api/admin/demo/overview`). All write endpoints reject unauthenticated or demo requests with `401`.
 - **Password Reset (`POST /api/auth/forgot` & `POST /api/auth/reset`)**:
-  - Generates a crypto-random token, stores only its scrypt hash with a 15-minute expiry, enforces single-use invalidation, and **never returns reset tokens in HTTP responses**.
+  - Generates a crypto-random token, stores only its SHA-256 hash with a 15-minute expiry, enforces single-use invalidation, and **never returns reset tokens in HTTP responses**.
   - Delivery adapters in `server/adapters/email.ts`: `console` (dev logs), `resend` (`RESEND_API_KEY`), or `webhook` (`EMAIL_WEBHOOK_URL`).
 
 ---
