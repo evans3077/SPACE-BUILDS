@@ -27,6 +27,9 @@ import { LocalJsonStoreAdapter } from './adapters/localJsonAdapter';
 import { PostgresStoreAdapter } from './adapters/postgresAdapter';
 import {
   ConcurrencyConflictError,
+  type AdminAuditLogEntry,
+  type AdminAuditLogQuery,
+  type AdminTotpConfig,
   type CustomerListQuery,
   type CustomerRecord,
   type OrderListQuery,
@@ -46,6 +49,9 @@ import { SEED_CATALOG } from './seedCatalog';
 
 export { ConcurrencyConflictError };
 export type {
+  AdminAuditLogEntry,
+  AdminAuditLogQuery,
+  AdminTotpConfig,
   CustomerListQuery,
   CustomerRecord,
   OrderListQuery,
@@ -1725,6 +1731,17 @@ export function updateOrder(order: Order, expectedVersion?: number): Promise<voi
   return getRepository().updateOrder(order, expectedVersion);
 }
 
+export function setOrderTrackingTokenHash(
+  orderNumber: string,
+  tokenHash: string | null
+): Promise<void> {
+  return getRepository().setOrderTrackingTokenHash(orderNumber, tokenHash);
+}
+
+export function getOrderTrackingTokenHash(orderNumber: string): Promise<string | null> {
+  return getRepository().getOrderTrackingTokenHash(orderNumber);
+}
+
 export function findCustomerById(id: string): Promise<CustomerRecord | null> {
   return getRepository().findCustomerById(id);
 }
@@ -1825,6 +1842,16 @@ export function voidPendingReferralsForOrder(orderNumber: string): Promise<numbe
   return getRepository().voidPendingReferralsForOrder(orderNumber);
 }
 
+export function appendAdminAuditLog(entry: AdminAuditLogEntry): Promise<void> {
+  return getRepository().appendAdminAuditLog(entry);
+}
+
+export function listAdminAuditLogs(
+  query?: AdminAuditLogQuery
+): Promise<PaginatedResult<AdminAuditLogEntry>> {
+  return getRepository().listAdminAuditLogs(query);
+}
+
 export function createSession(record: SessionRecord): Promise<void> {
   return getRepository().createSession(record);
 }
@@ -1835,6 +1862,13 @@ export function findSession(tokenHash: string): Promise<SessionRecord | null> {
 
 export function deleteSession(tokenHash: string): Promise<void> {
   return getRepository().deleteSession(tokenHash);
+}
+
+export function revokeSessionsForSubject(
+  sub: string,
+  role?: SessionRecord['role']
+): Promise<number> {
+  return getRepository().revokeSessionsForSubject(sub, role);
 }
 
 export function getCategorySummaries(db: SpaceBuildsDatabase): CategorySummary[] {

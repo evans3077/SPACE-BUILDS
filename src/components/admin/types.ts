@@ -54,6 +54,7 @@ export interface AdminAuthStatus {
   requiresSetupToken?: boolean;
   claimLocked?: boolean;
   demoAvailable?: boolean;
+  totpRequired?: boolean;
 }
 
 export interface ColorDraft {

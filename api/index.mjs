@@ -1,5 +1,5 @@
 // server/app.ts
-import crypto4 from "node:crypto";
+import crypto5 from "node:crypto";
 import fs4 from "node:fs";
 import path4 from "node:path";
 import express from "express";
@@ -476,6 +476,8 @@ function validateEnvConfig(env = process.env) {
     allowedOrigins: allowedOriginsRaw,
     adminPasscode: (env.ADMIN_PASSCODE || "").trim(),
     adminSetupToken: (env.ADMIN_SETUP_TOKEN || "").trim(),
+    adminTotpEncryptionKey: (env.ADMIN_TOTP_ENCRYPTION_KEY || "").trim(),
+    adminRequire2fa: parseBooleanFlag(env.ADMIN_REQUIRE_2FA),
     storageAdapter,
     databaseUrl,
     paymentProvider,
@@ -697,6 +699,46 @@ function sanitizeExternalUrl(rawUrl, platform) {
 function escapeHtml(str) {
   return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
+function generateOrderTrackingToken() {
+  return crypto.randomBytes(32).toString("base64url");
+}
+function hashOrderTrackingToken(rawToken) {
+  return crypto.createHash("sha256").update(rawToken.trim(), "utf8").digest("hex");
+}
+function verifyOrderTrackingToken(rawToken, storedHashHex) {
+  if (!rawToken || !storedHashHex) return false;
+  const candidateHex = hashOrderTrackingToken(rawToken);
+  if (candidateHex.length !== storedHashHex.length) return false;
+  const a = Buffer.from(candidateHex, "hex");
+  const b = Buffer.from(storedHashHex, "hex");
+  if (a.length === 0 || a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+function generateCsrfToken() {
+  return crypto.randomBytes(24).toString("base64url");
+}
+var SENSITIVE_KEY_PATTERN = /(password|passcode|secret|token|hash|authorization|cookie|apiKey|api_key|recoveryCode)/i;
+function redactSensitiveValue(value, depth = 0) {
+  if (depth > 6 || value === null || value === void 0) return value;
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.slice(0, 50).map((item) => redactSensitiveValue(item, depth + 1));
+  }
+  if (typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (SENSITIVE_KEY_PATTERN.test(k)) {
+        out[k] = "[REDACTED]";
+      } else {
+        out[k] = redactSensitiveValue(v, depth + 1);
+      }
+    }
+    return out;
+  }
+  return String(value);
+}
 
 // server/httpMaintenance.ts
 function inferSafeAppMode(env = process.env) {
@@ -838,8 +880,12 @@ function applySecurityAndCorsMiddleware(env) {
       res.setHeader("Vary", "Origin");
       if (isOriginAllowed(origin, req, env)) {
         res.setHeader("Access-Control-Allow-Origin", origin);
+        res.setHeader("Access-Control-Allow-Credentials", "true");
         res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
-        res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+        res.setHeader(
+          "Access-Control-Allow-Headers",
+          "Content-Type, Authorization, X-CSRF-Token, X-Requested-With, X-Order-Tracking-Token"
+        );
         res.setHeader("Access-Control-Max-Age", "600");
       } else if (req.method === "OPTIONS") {
         res.status(403).json({ error: "Origin not allowed by CORS policy." });
@@ -1178,6 +1224,12 @@ var LocalJsonStoreAdapter = class {
           );
           if (idx >= 0) current.orders[idx] = order;
         },
+        setOrderTrackingTokenHash: async (orderNumber, tokenHash) => {
+          if (!current.orderTrackingTokenHashes) current.orderTrackingTokenHashes = {};
+          const key = orderNumber.trim().toLowerCase();
+          if (tokenHash) current.orderTrackingTokenHashes[key] = tokenHash;
+          else delete current.orderTrackingTokenHashes[key];
+        },
         findCustomerById: async (id) => current.customers.find((c) => c.id === id) ?? null,
         findCustomerByEmail: async (email) => {
           const target = email.trim().toLowerCase();
@@ -1194,6 +1246,27 @@ var LocalJsonStoreAdapter = class {
           const idx = current.customers.findIndex((c) => c.id === record.id);
           if (idx >= 0) current.customers[idx] = record;
         },
+        anonymizeOrdersForCustomer: async (customerId, customerEmail, anonymizedEmail) => {
+          const targetEmail = customerEmail.trim().toLowerCase();
+          let count = 0;
+          for (const order of current.orders) {
+            if (order.customerId === customerId || order.customerEmail.toLowerCase() === targetEmail) {
+              order.customerEmail = anonymizedEmail;
+              order.customerName = "Deleted Customer";
+              order.shippingAddress = "Redacted (Account Deleted)";
+              if (current.orderTrackingTokenHashes) {
+                delete current.orderTrackingTokenHashes[order.orderNumber.toLowerCase()];
+              }
+              count += 1;
+            }
+          }
+          return count;
+        },
+        deleteSavedBuildsForCustomer: async (customerId) => {
+          const before = current.savedBuilds.length;
+          current.savedBuilds = current.savedBuilds.filter((b) => b.customerId !== customerId);
+          return before - current.savedBuilds.length;
+        },
         consumePasswordResetToken: async (id, consumedAt) => {
           const rec = (current.passwordResetTokens || []).find((r) => r.id === id);
           if (rec && !rec.consumedAt) {
@@ -1202,6 +1275,7 @@ var LocalJsonStoreAdapter = class {
           }
           return false;
         },
+        revokeSessionsForSubject: async (sub, role) => this.revokeSessionsSync(sub, role),
         recordWebhookEvent: async (event) => {
           if (!Array.isArray(current.processedWebhookEvents)) {
             current.processedWebhookEvents = [];
@@ -1519,6 +1593,55 @@ var LocalJsonStoreAdapter = class {
     });
     return count;
   }
+  async setOrderTrackingTokenHash(orderNumber, tokenHash) {
+    await this.mutate((db) => {
+      if (!db.orderTrackingTokenHashes) db.orderTrackingTokenHashes = {};
+      const key = orderNumber.trim().toLowerCase();
+      if (tokenHash) db.orderTrackingTokenHashes[key] = tokenHash;
+      else delete db.orderTrackingTokenHashes[key];
+    });
+  }
+  async getOrderTrackingTokenHash(orderNumber) {
+    const key = orderNumber.trim().toLowerCase();
+    return this.getSnapshot().orderTrackingTokenHashes?.[key] ?? null;
+  }
+  async appendAdminAuditLog(entry) {
+    await this.mutate((db) => {
+      if (!Array.isArray(db.adminAuditLogs)) db.adminAuditLogs = [];
+      db.adminAuditLogs.unshift(entry);
+      if (db.adminAuditLogs.length > 5e3) {
+        db.adminAuditLogs = db.adminAuditLogs.slice(0, 5e3);
+      }
+    });
+  }
+  async listAdminAuditLogs(query = {}) {
+    const { page, pageSize, offset } = normalizePageQuery(query);
+    let items = [...this.getSnapshot().adminAuditLogs || []];
+    if (query.action?.trim()) {
+      const action = query.action.trim();
+      items = items.filter((e) => e.action === action);
+    }
+    if (query.targetType?.trim()) {
+      const targetType = query.targetType.trim();
+      items = items.filter((e) => e.targetType === targetType);
+    }
+    if (query.targetId?.trim()) {
+      const targetId = query.targetId.trim();
+      items = items.filter((e) => e.targetId === targetId);
+    }
+    items.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    return buildPaginatedResult(items.slice(offset, offset + pageSize), items.length, page, pageSize);
+  }
+  revokeSessionsSync(sub, role) {
+    let count = 0;
+    for (const [hash, record] of this.sessions) {
+      if (record.sub === sub && (!role || record.role === role)) {
+        this.sessions.delete(hash);
+        count += 1;
+      }
+    }
+    return count;
+  }
   async createSession(record) {
     const now = Date.now();
     for (const [hash, existing] of this.sessions) {
@@ -1539,6 +1662,9 @@ var LocalJsonStoreAdapter = class {
   }
   async deleteSession(tokenHash) {
     this.sessions.delete(tokenHash);
+  }
+  async revokeSessionsForSubject(sub, role) {
+    return this.revokeSessionsSync(sub, role);
   }
   async checkHealth() {
     return Boolean(this.cache);
@@ -1679,6 +1805,45 @@ CREATE INDEX IF NOT EXISTS idx_sb_referral_ledger_status_created ON sb_referral_
 
 CREATE INDEX IF NOT EXISTS idx_sb_reset_customer_active ON sb_password_reset_tokens (customer_id, LOWER(email))
   WHERE consumed_at IS NULL;
+`
+  },
+  {
+    version: "003",
+    name: "003_phase3_security.sql",
+    sql: `
+ALTER TABLE sb_orders
+  ADD COLUMN IF NOT EXISTS tracking_token_hash TEXT;
+
+CREATE INDEX IF NOT EXISTS idx_sb_orders_tracking_token_hash
+  ON sb_orders (tracking_token_hash)
+  WHERE tracking_token_hash IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_sb_sessions_sub_role
+  ON sb_sessions (sub, role);
+
+CREATE TABLE IF NOT EXISTS sb_admin_audit_logs (
+  id TEXT PRIMARY KEY,
+  actor_sub TEXT NOT NULL,
+  actor_role TEXT NOT NULL,
+  actor_email TEXT NOT NULL,
+  action TEXT NOT NULL,
+  target_type TEXT NOT NULL,
+  target_id TEXT,
+  before_json JSONB,
+  after_json JSONB,
+  metadata JSONB,
+  ip_address TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sb_audit_created
+  ON sb_admin_audit_logs (created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_sb_audit_action
+  ON sb_admin_audit_logs (action, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_sb_audit_target
+  ON sb_admin_audit_logs (target_type, target_id, created_at DESC);
 `
   }
 ];
@@ -1824,7 +1989,9 @@ var TABLE_BACKED_KEYS = [
   "savedBuilds",
   "referralLedger",
   "passwordResetTokens",
-  "processedWebhookEvents"
+  "processedWebhookEvents",
+  "orderTrackingTokenHashes",
+  "adminAuditLogs"
 ];
 function stripTableBacked(db) {
   const config = { ...db };
@@ -1841,7 +2008,9 @@ function attachEmptyCollections(config) {
     savedBuilds: [],
     referralLedger: [],
     passwordResetTokens: [],
-    processedWebhookEvents: []
+    processedWebhookEvents: [],
+    orderTrackingTokenHashes: {},
+    adminAuditLogs: []
   };
 }
 function formatOrderNumber(seq) {
@@ -2156,6 +2325,47 @@ async function consumeResetTokenRow(client, id, consumedAt) {
   );
   return (res.rowCount ?? 0) > 0;
 }
+async function setOrderTrackingTokenHashRow(client, orderNumber, tokenHash) {
+  await client.query(
+    `UPDATE sb_orders SET tracking_token_hash = $2, updated_at = NOW()
+     WHERE LOWER(order_number) = LOWER($1)`,
+    [orderNumber.trim(), tokenHash]
+  );
+}
+async function queryOrderTrackingTokenHash(client, orderNumber) {
+  const res = await client.query(
+    `SELECT tracking_token_hash FROM sb_orders WHERE LOWER(order_number) = LOWER($1) LIMIT 1`,
+    [orderNumber.trim()]
+  );
+  return res.rows[0]?.tracking_token_hash ?? null;
+}
+async function anonymizeOrdersForCustomerRows(client, customerId, customerEmail, anonymizedEmail) {
+  const res = await client.query(
+    `UPDATE sb_orders
+     SET customer_email = $3,
+         tracking_token_hash = NULL,
+         payload = jsonb_set(
+           jsonb_set(
+             jsonb_set(payload, '{customerEmail}', to_jsonb($3::text), true),
+             '{customerName}', '"Deleted Customer"'::jsonb, true
+           ),
+           '{shippingAddress}', '"Redacted (Account Deleted)"'::jsonb, true
+         ),
+         version = version + 1,
+         updated_at = NOW()
+     WHERE customer_id = $1 OR LOWER(customer_email) = LOWER($2)`,
+    [customerId, customerEmail.trim(), anonymizedEmail]
+  );
+  return res.rowCount ?? 0;
+}
+async function deleteSavedBuildsForCustomerRows(client, customerId) {
+  const res = await client.query(`DELETE FROM sb_saved_builds WHERE customer_id = $1`, [customerId]);
+  return res.rowCount ?? 0;
+}
+async function revokeSessionsForSubjectRows(client, sub, role) {
+  const res = role ? await client.query(`DELETE FROM sb_sessions WHERE sub = $1 AND role = $2`, [sub, role]) : await client.query(`DELETE FROM sb_sessions WHERE sub = $1`, [sub]);
+  return res.rowCount ?? 0;
+}
 function createTxHandle(client) {
   return {
     nextOrderNumber: () => queryNextOrderNumber(client),
@@ -2163,12 +2373,16 @@ function createTxHandle(client) {
     findOrderByPaymentSession: (sessionId) => queryOrderByPaymentSession(client, sessionId),
     insertOrder: (order) => insertOrderRow(client, order),
     updateOrder: (order, expectedVersion) => updateOrderRow(client, order, expectedVersion),
+    setOrderTrackingTokenHash: (orderNumber, tokenHash) => setOrderTrackingTokenHashRow(client, orderNumber, tokenHash),
     findCustomerById: (id) => queryCustomerById(client, id),
     findCustomerByEmail: (email) => queryCustomerByEmail(client, email),
     findCustomerByReferralCode: (code) => queryCustomerByReferralCode(client, code),
     insertCustomer: (record) => insertCustomerRow(client, record),
     updateCustomer: (record, expectedVersion) => updateCustomerRow(client, record, expectedVersion),
+    anonymizeOrdersForCustomer: (customerId, customerEmail, anonymizedEmail) => anonymizeOrdersForCustomerRows(client, customerId, customerEmail, anonymizedEmail),
+    deleteSavedBuildsForCustomer: (customerId) => deleteSavedBuildsForCustomerRows(client, customerId),
     consumePasswordResetToken: (id, consumedAt) => consumeResetTokenRow(client, id, consumedAt),
+    revokeSessionsForSubject: (sub, role) => revokeSessionsForSubjectRows(client, sub, role),
     recordWebhookEvent: (event) => insertWebhookEventRow(client, event),
     insertReferralLedgerEntry: (entry) => insertReferralLedgerRow(client, entry),
     updateReferralLedgerEntry: (entry, expectedVersion) => updateReferralLedgerRow(client, entry, expectedVersion),
@@ -2433,6 +2647,12 @@ var PostgresStoreAdapter = class {
   async updateOrder(order, expectedVersion) {
     await updateOrderRow(this.pool, order, expectedVersion);
   }
+  async setOrderTrackingTokenHash(orderNumber, tokenHash) {
+    await setOrderTrackingTokenHashRow(this.pool, orderNumber, tokenHash);
+  }
+  async getOrderTrackingTokenHash(orderNumber) {
+    return queryOrderTrackingTokenHash(this.pool, orderNumber);
+  }
   // ---------------------------------------------------------------------------
   // Targeted Customer queries & writes
   // ---------------------------------------------------------------------------
@@ -2668,6 +2888,82 @@ var PostgresStoreAdapter = class {
     return voidPendingReferralsForOrderRows(this.pool, orderNumber);
   }
   // ---------------------------------------------------------------------------
+  // Immutable Admin Audit Logs (append + paginated read only)
+  // ---------------------------------------------------------------------------
+  async appendAdminAuditLog(entry) {
+    await this.pool.query(
+      `INSERT INTO sb_admin_audit_logs (
+         id, actor_sub, actor_role, actor_email, action, target_type, target_id,
+         before_json, after_json, metadata, ip_address, created_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10::jsonb, $11, $12::timestamptz)`,
+      [
+        entry.id,
+        entry.actorSub,
+        entry.actorRole,
+        entry.actorEmail,
+        entry.action,
+        entry.targetType,
+        entry.targetId ?? null,
+        entry.before !== void 0 ? JSON.stringify(entry.before) : null,
+        entry.after !== void 0 ? JSON.stringify(entry.after) : null,
+        entry.metadata !== void 0 ? JSON.stringify(entry.metadata) : null,
+        entry.ipAddress ?? null,
+        entry.createdAt
+      ]
+    );
+  }
+  async listAdminAuditLogs(query = {}) {
+    const { page, pageSize, offset } = normalizePageQuery(query);
+    const clauses = [];
+    const params = [];
+    if (query.action?.trim()) {
+      params.push(query.action.trim());
+      clauses.push(`action = $${params.length}`);
+    }
+    if (query.targetType?.trim()) {
+      params.push(query.targetType.trim());
+      clauses.push(`target_type = $${params.length}`);
+    }
+    if (query.targetId?.trim()) {
+      params.push(query.targetId.trim());
+      clauses.push(`target_id = $${params.length}`);
+    }
+    const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+    const countRes = await this.pool.query(
+      `SELECT COUNT(*)::text AS total FROM sb_admin_audit_logs ${whereSql}`,
+      params
+    );
+    const total = Number(countRes.rows[0]?.total ?? 0);
+    const listParams = [...params, pageSize, offset];
+    const itemsRes = await this.pool.query(
+      `SELECT id, actor_sub, actor_role, actor_email, action, target_type, target_id,
+              before_json, after_json, metadata, ip_address, created_at
+       FROM sb_admin_audit_logs ${whereSql}
+       ORDER BY created_at DESC
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      listParams
+    );
+    return buildPaginatedResult(
+      itemsRes.rows.map((r) => ({
+        id: r.id,
+        actorSub: r.actor_sub,
+        actorRole: r.actor_role,
+        actorEmail: r.actor_email,
+        action: r.action,
+        targetType: r.target_type,
+        targetId: r.target_id ?? void 0,
+        before: r.before_json ?? void 0,
+        after: r.after_json ?? void 0,
+        metadata: r.metadata ?? void 0,
+        ipAddress: r.ip_address ?? void 0,
+        createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at)
+      })),
+      total,
+      page,
+      pageSize
+    );
+  }
+  // ---------------------------------------------------------------------------
   // Server-side Sessions
   // ---------------------------------------------------------------------------
   async createSession(record) {
@@ -2699,6 +2995,9 @@ var PostgresStoreAdapter = class {
   }
   async deleteSession(tokenHash) {
     await this.pool.query(`DELETE FROM sb_sessions WHERE token_hash = $1`, [tokenHash]);
+  }
+  async revokeSessionsForSubject(sub, role) {
+    return revokeSessionsForSubjectRows(this.pool, sub, role);
   }
   async checkHealth() {
     if (!this.initialized || !this.configCache) return false;
@@ -5013,6 +5312,9 @@ function getCustomerOrderInsights(customerId, customerEmail) {
 function updateOrder(order, expectedVersion) {
   return getRepository().updateOrder(order, expectedVersion);
 }
+function getOrderTrackingTokenHash(orderNumber) {
+  return getRepository().getOrderTrackingTokenHash(orderNumber);
+}
 function findCustomerById(id) {
   return getRepository().findCustomerById(id);
 }
@@ -5067,6 +5369,12 @@ function getCustomerReferralEarningsUsd(referrerCustomerId) {
 function updateReferralLedgerEntry(entry, expectedVersion) {
   return getRepository().updateReferralLedgerEntry(entry, expectedVersion);
 }
+function appendAdminAuditLog(entry) {
+  return getRepository().appendAdminAuditLog(entry);
+}
+function listAdminAuditLogs(query) {
+  return getRepository().listAdminAuditLogs(query);
+}
 function createSession(record) {
   return getRepository().createSession(record);
 }
@@ -5075,6 +5383,9 @@ function findSession(tokenHash) {
 }
 function deleteSession(tokenHash) {
   return getRepository().deleteSession(tokenHash);
+}
+function revokeSessionsForSubject(sub, role) {
+  return getRepository().revokeSessionsForSubject(sub, role);
 }
 function getCategorySummaries(db) {
   const map = /* @__PURE__ */ new Map();
@@ -5360,6 +5671,144 @@ function calculateCartQuote(db, input) {
     grandTotalDisplay,
     totalSavingsDisplay
   };
+}
+
+// server/totp.ts
+import crypto4 from "node:crypto";
+var BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+function base32Encode(buffer) {
+  let bits = 0;
+  let value = 0;
+  let output = "";
+  for (let i = 0; i < buffer.length; i += 1) {
+    value = value << 8 | buffer[i];
+    bits += 8;
+    while (bits >= 5) {
+      output += BASE32_ALPHABET[value >>> bits - 5 & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) {
+    output += BASE32_ALPHABET[value << 5 - bits & 31];
+  }
+  return output;
+}
+function base32Decode(input) {
+  const cleaned = input.toUpperCase().replace(/=+$/g, "").replace(/[^A-Z2-7]/g, "");
+  let bits = 0;
+  let value = 0;
+  const bytes = [];
+  for (let i = 0; i < cleaned.length; i += 1) {
+    const idx = BASE32_ALPHABET.indexOf(cleaned[i]);
+    if (idx === -1) continue;
+    value = value << 5 | idx;
+    bits += 5;
+    if (bits >= 8) {
+      bytes.push(value >>> bits - 8 & 255);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(bytes);
+}
+function generateTotpSecret(byteLength = 20) {
+  return base32Encode(crypto4.randomBytes(byteLength));
+}
+function buildOtpAuthUri(options) {
+  const issuer = encodeURIComponent(options.issuer);
+  const label = encodeURIComponent(`${options.issuer}:${options.accountName}`);
+  return `otpauth://totp/${label}?secret=${encodeURIComponent(options.secret)}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`;
+}
+function generateTotpCode(secret, timeMs = Date.now(), stepSeconds = 30) {
+  const key = base32Decode(secret);
+  const counter = Math.floor(timeMs / 1e3 / stepSeconds);
+  const counterBuf = Buffer.alloc(8);
+  counterBuf.writeUInt32BE(Math.floor(counter / 4294967296), 0);
+  counterBuf.writeUInt32BE(counter >>> 0, 4);
+  const hmac = crypto4.createHmac("sha1", key).update(counterBuf).digest();
+  const offset = hmac[hmac.length - 1] & 15;
+  const code = (hmac[offset] & 127) << 24 | (hmac[offset + 1] & 255) << 16 | (hmac[offset + 2] & 255) << 8 | hmac[offset + 3] & 255;
+  return String(code % 1e6).padStart(6, "0");
+}
+function verifyTotpCode(secret, candidate, options = {}) {
+  const clean = candidate.replace(/\s+/g, "");
+  if (!/^\d{6}$/.test(clean)) return false;
+  const nowMs = options.nowMs ?? Date.now();
+  const windowSteps = options.window ?? 1;
+  const stepSeconds = options.stepSeconds ?? 30;
+  const candidateBuf = Buffer.from(clean, "utf8");
+  let matched = false;
+  for (let delta = -windowSteps; delta <= windowSteps; delta += 1) {
+    const expected = generateTotpCode(secret, nowMs + delta * stepSeconds * 1e3, stepSeconds);
+    const expectedBuf = Buffer.from(expected, "utf8");
+    if (expectedBuf.length === candidateBuf.length && crypto4.timingSafeEqual(expectedBuf, candidateBuf)) {
+      matched = true;
+    }
+  }
+  return matched;
+}
+function hashRecoveryCode(rawCode) {
+  const normalized = rawCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return crypto4.createHash("sha256").update(normalized, "utf8").digest("hex");
+}
+function generateRecoveryCodes(count = 8) {
+  const plainCodes = [];
+  const codeHashes = [];
+  for (let i = 0; i < count; i += 1) {
+    const raw = crypto4.randomBytes(5).toString("hex").toUpperCase();
+    const formatted = `${raw.slice(0, 5)}-${raw.slice(5, 10)}`;
+    plainCodes.push(formatted);
+    codeHashes.push(hashRecoveryCode(formatted));
+  }
+  return { plainCodes, codeHashes };
+}
+function verifyAndConsumeRecoveryCode(candidate, storedHashes) {
+  const normalized = candidate.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (normalized.length < 8) {
+    return { valid: false, remainingHashes: storedHashes };
+  }
+  const candidateHash = Buffer.from(hashRecoveryCode(normalized), "hex");
+  let matchedIndex = -1;
+  for (let i = 0; i < storedHashes.length; i += 1) {
+    const storedBuf = Buffer.from(storedHashes[i], "hex");
+    if (storedBuf.length === candidateHash.length && crypto4.timingSafeEqual(storedBuf, candidateHash)) {
+      matchedIndex = i;
+    }
+  }
+  if (matchedIndex === -1) {
+    return { valid: false, remainingHashes: storedHashes };
+  }
+  const remainingHashes = storedHashes.filter((_, idx) => idx !== matchedIndex);
+  return { valid: true, remainingHashes };
+}
+var EPHEMERAL_FALLBACK_KEY = crypto4.randomBytes(32);
+function deriveEncryptionKey(keyMaterial) {
+  const trimmed = (keyMaterial || "").trim();
+  if (!trimmed) return EPHEMERAL_FALLBACK_KEY;
+  return crypto4.createHash("sha256").update(`sb-totp:${trimmed}`, "utf8").digest();
+}
+function encryptTotpSecret(secret, keyMaterial) {
+  const key = deriveEncryptionKey(keyMaterial);
+  const iv = crypto4.randomBytes(12);
+  const cipher = crypto4.createCipheriv("aes-256-gcm", key, iv);
+  const encrypted = Buffer.concat([cipher.update(secret, "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString("base64url")}.${tag.toString("base64url")}.${encrypted.toString("base64url")}`;
+}
+function decryptTotpSecret(payload, keyMaterial) {
+  const parts = payload.split(".");
+  if (parts.length !== 3) return null;
+  try {
+    const [ivB64, tagB64, dataB64] = parts;
+    const key = deriveEncryptionKey(keyMaterial);
+    const iv = Buffer.from(ivB64, "base64url");
+    const tag = Buffer.from(tagB64, "base64url");
+    const data = Buffer.from(dataB64, "base64url");
+    const decipher = crypto4.createDecipheriv("aes-256-gcm", key, iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
+  } catch {
+    return null;
+  }
 }
 
 // src/lib/buildBridge.ts
@@ -6508,7 +6957,9 @@ function extractBearerToken(req) {
   if (!header || !header.startsWith("Bearer ")) return void 0;
   return header.slice(7).trim();
 }
-var SESSION_COOKIE_NAME = "sb_session";
+var CUSTOMER_SESSION_COOKIE = "sb_customer_session";
+var ADMIN_SESSION_COOKIE = "sb_admin_session";
+var CSRF_COOKIE_NAME = "sb_csrf";
 function parseCookies(req) {
   const header = req.headers.cookie;
   if (!header) return {};
@@ -6522,29 +6973,69 @@ function parseCookies(req) {
   }
   return out;
 }
-function getSessionCookie(req) {
-  const value = parseCookies(req)[SESSION_COOKIE_NAME];
+function getCookie(req, name) {
+  const value = parseCookies(req)[name];
   return value ? value : void 0;
 }
-function serializeSessionCookie(opts) {
+function isSecureCookieContext(req, isProduction) {
+  if (isProduction) return true;
+  if (req.secure) return true;
+  const proto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase();
+  return proto === "https";
+}
+function serializeCookie(opts) {
   const parts = [
-    `${SESSION_COOKIE_NAME}=${opts.token || ""}`,
-    "Path=/",
-    "HttpOnly",
-    "SameSite=Lax"
+    `${opts.name}=${opts.value || ""}`,
+    "Path=/"
   ];
-  if (opts.secure) parts.push("Secure");
-  parts.push(opts.token ? `Max-Age=${opts.maxAgeSeconds}` : "Max-Age=0");
+  if (opts.httpOnly) parts.push("HttpOnly");
+  if (opts.secure) {
+    parts.push("SameSite=None", "Secure", "Partitioned");
+  } else {
+    parts.push("SameSite=Lax");
+  }
+  parts.push(opts.value ? `Max-Age=${opts.maxAgeSeconds}` : "Max-Age=0");
   return parts.join("; ");
 }
-function setSessionCookie(res, token, secure) {
-  res.setHeader("Set-Cookie", serializeSessionCookie({ token, secure, maxAgeSeconds: SESSION_TTL_SECONDS }));
+function appendSetCookie(res, cookieHeader) {
+  const prev = res.getHeader("Set-Cookie");
+  if (!prev) {
+    res.setHeader("Set-Cookie", cookieHeader);
+  } else if (Array.isArray(prev)) {
+    res.setHeader("Set-Cookie", [...prev, cookieHeader]);
+  } else {
+    res.setHeader("Set-Cookie", [String(prev), cookieHeader]);
+  }
 }
-function clearSessionCookie(res, secure) {
-  res.setHeader("Set-Cookie", serializeSessionCookie({ secure, maxAgeSeconds: 0 }));
+function setRoleSessionCookie(req, res, role, token, isProduction) {
+  const name = role === "admin" ? ADMIN_SESSION_COOKIE : CUSTOMER_SESSION_COOKIE;
+  const secure = isSecureCookieContext(req, isProduction);
+  appendSetCookie(
+    res,
+    serializeCookie({ name, value: token, secure, httpOnly: true, maxAgeSeconds: SESSION_TTL_SECONDS })
+  );
+  if (!getCookie(req, CSRF_COOKIE_NAME)) {
+    appendSetCookie(
+      res,
+      serializeCookie({
+        name: CSRF_COOKIE_NAME,
+        value: generateCsrfToken(),
+        secure,
+        httpOnly: false,
+        maxAgeSeconds: SESSION_TTL_SECONDS
+      })
+    );
+  }
 }
-async function resolveSession(req) {
-  const raw = getSessionCookie(req) || extractBearerToken(req);
+function clearRoleSessionCookie(req, res, role, isProduction) {
+  const name = role === "admin" ? ADMIN_SESSION_COOKIE : CUSTOMER_SESSION_COOKIE;
+  const secure = isSecureCookieContext(req, isProduction);
+  appendSetCookie(
+    res,
+    serializeCookie({ name, value: "", secure, httpOnly: true, maxAgeSeconds: 0 })
+  );
+}
+async function resolveSessionToken(raw) {
   if (!raw) return null;
   const tokenHash = hashSessionToken(raw);
   let record;
@@ -6567,7 +7058,21 @@ async function resolveSession(req) {
     exp: Math.floor(expiresMs / 1e3)
   };
 }
-async function issueSession(res, payload, secure) {
+async function resolveCustomerSession(req) {
+  const cookieToken = getCookie(req, CUSTOMER_SESSION_COOKIE);
+  const bearerToken = extractBearerToken(req);
+  const resolved = await resolveSessionToken(cookieToken || bearerToken);
+  if (!resolved || resolved.role !== "customer") return null;
+  return resolved;
+}
+async function resolveAdminSession(req) {
+  const cookieToken = getCookie(req, ADMIN_SESSION_COOKIE);
+  const bearerToken = extractBearerToken(req);
+  const resolved = await resolveSessionToken(cookieToken || bearerToken);
+  if (!resolved || resolved.role !== "admin") return null;
+  return resolved;
+}
+async function issueSession(req, res, payload, isProduction) {
   const token = generateSessionToken();
   const now = Date.now();
   await createSession({
@@ -6578,12 +7083,12 @@ async function issueSession(res, payload, secure) {
     expiresAt: new Date(now + SESSION_TTL_SECONDS * 1e3).toISOString(),
     createdAt: new Date(now).toISOString()
   });
-  setSessionCookie(res, token, secure);
+  setRoleSessionCookie(req, res, payload.role, token, isProduction);
   return token;
 }
 async function requireCustomer(req, res, next) {
-  const payload = await resolveSession(req);
-  if (!payload || payload.role !== "customer") {
+  const payload = await resolveCustomerSession(req);
+  if (!payload) {
     res.status(401).json({ error: "Customer authentication required." });
     return;
   }
@@ -6591,19 +7096,63 @@ async function requireCustomer(req, res, next) {
   next();
 }
 async function requireAdmin(req, res, next) {
-  const payload = await resolveSession(req);
-  if (!payload || payload.role !== "admin") {
+  const payload = await resolveAdminSession(req);
+  if (!payload) {
     res.status(401).json({ error: "Admin authentication required." });
     return;
   }
   req.auth = payload;
   next();
 }
+function extractGuestTrackingToken(req) {
+  const headerToken = req.headers["x-order-tracking-token"];
+  if (typeof headerToken === "string" && headerToken.trim()) return headerToken.trim();
+  const queryToken = req.query.token;
+  if (typeof queryToken === "string" && queryToken.trim()) return queryToken.trim();
+  const bodyToken = req.body?.trackingToken;
+  if (typeof bodyToken === "string" && bodyToken.trim()) return bodyToken.trim();
+  return void 0;
+}
+async function verifyOrderAccess(req, order, options = {}) {
+  const adminAuth = await resolveAdminSession(req);
+  if (adminAuth) return true;
+  const customerAuth = await resolveCustomerSession(req);
+  if (customerAuth && (order.customerId === customerAuth.sub || order.customerEmail.toLowerCase() === customerAuth.email.toLowerCase())) {
+    return true;
+  }
+  const storedHash = await getOrderTrackingTokenHash(order.orderNumber);
+  const candidateToken = extractGuestTrackingToken(req);
+  if (storedHash) {
+    return verifyOrderTrackingToken(candidateToken, storedHash);
+  }
+  const email = (options.customerEmail || "").trim().toLowerCase();
+  return Boolean(email && order.customerEmail.toLowerCase() === email);
+}
+async function logAdminAudit(req, action, targetType, targetId, details = {}) {
+  try {
+    await appendAdminAuditLog({
+      id: `aud-${crypto5.randomBytes(6).toString("hex")}`,
+      actorSub: req.auth?.sub || "admin-owner",
+      actorRole: req.auth?.role || "admin",
+      actorEmail: req.auth?.email || "admin@spacebuilds",
+      action,
+      targetType,
+      targetId,
+      before: details.before !== void 0 ? redactSensitiveValue(details.before) : void 0,
+      after: details.after !== void 0 ? redactSensitiveValue(details.after) : void 0,
+      metadata: details.metadata ? redactSensitiveValue(details.metadata) : void 0,
+      ipAddress: getClientIp(req),
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    });
+  } catch (err) {
+    console.error("[SpaceBuilds:audit] Failed to persist admin audit log:", err);
+  }
+}
 function timingSafeStringMatch(a, b) {
   const bufA = Buffer.from(a, "utf8");
   const bufB = Buffer.from(b, "utf8");
   if (bufA.length !== bufB.length) return false;
-  return crypto4.timingSafeEqual(bufA, bufB);
+  return crypto5.timingSafeEqual(bufA, bufB);
 }
 function resolveRequestBaseUrl(req, configuredAppUrl) {
   if (configuredAppUrl) return configuredAppUrl;
@@ -6632,6 +7181,56 @@ function createApiApp(options = {}) {
       }
     })
   );
+  app.use((req, res, next) => {
+    const method = req.method.toUpperCase();
+    if (!req.path.startsWith("/api/") || req.path.startsWith("/api/payments/webhook/") || method === "GET" || method === "HEAD" || method === "OPTIONS") {
+      next();
+      return;
+    }
+    const cookies = parseCookies(req);
+    const hasSessionCookie = Boolean(
+      cookies[CUSTOMER_SESSION_COOKIE] || cookies[ADMIN_SESSION_COOKIE]
+    );
+    if (!hasSessionCookie) {
+      next();
+      return;
+    }
+    const origin = typeof req.headers.origin === "string" ? req.headers.origin : void 0;
+    if (origin && !isOriginAllowed(origin, req, env)) {
+      res.status(403).json({ error: "Cross-site request blocked by CSRF policy." });
+      return;
+    }
+    const csrfCookie = cookies[CSRF_COOKIE_NAME];
+    const csrfHeader = typeof req.headers["x-csrf-token"] === "string" ? req.headers["x-csrf-token"].trim() : "";
+    const hasValidDoubleSubmit = Boolean(
+      csrfCookie && csrfHeader && timingSafeStringMatch(csrfHeader, csrfCookie)
+    );
+    const requestedWith = typeof req.headers["x-requested-with"] === "string" ? req.headers["x-requested-with"].trim() : "";
+    const hasCustomHeader = requestedWith === "SpaceBuilds" || requestedWith === "XMLHttpRequest";
+    const hasAllowedOrigin = Boolean(origin && isOriginAllowed(origin, req, env));
+    const secFetchSite = typeof req.headers["sec-fetch-site"] === "string" ? req.headers["sec-fetch-site"].toLowerCase() : "";
+    if (secFetchSite === "cross-site" && !hasValidDoubleSubmit && !hasAllowedOrigin) {
+      res.status(403).json({ error: "Cross-site request blocked by CSRF policy." });
+      return;
+    }
+    if (!hasValidDoubleSubmit && !hasCustomHeader && !hasAllowedOrigin) {
+      res.status(403).json({ error: "CSRF verification failed. Refresh and try again." });
+      return;
+    }
+    next();
+  });
+  const requireAdminWith2fa = async (req, res, next) => {
+    await requireAdmin(req, res, () => {
+      if (env.adminRequire2fa && !getDb().adminTotp?.enabled) {
+        res.status(403).json({
+          error: "Two-factor authentication enrollment is required before performing admin actions.",
+          requiresTotpEnrollment: true
+        });
+        return;
+      }
+      next();
+    });
+  };
   if (env.storageAdapter !== "postgres") {
     getDb();
   }
@@ -6922,18 +7521,18 @@ function createApiApp(options = {}) {
     res.json(quote);
   });
   app.post("/api/builds/save", async (req, res) => {
-    const payload = await resolveSession(req);
-    const customer = payload?.role === "customer" ? await findCustomerById(payload.sub) : null;
+    const payload = await resolveCustomerSession(req);
+    const customer = payload ? await findCustomerById(payload.sub) : null;
     const body = req.body;
     if (!body.buildSlug || !body.customName?.trim()) {
       res.status(400).json({ error: "buildSlug and customName are required." });
       return;
     }
-    const shareToken = crypto4.randomBytes(6).toString("hex");
+    const shareToken = crypto5.randomBytes(16).toString("hex");
     const isPublic = Boolean(body.isPublic);
     const saved = {
-      id: `saved-${crypto4.randomBytes(4).toString("hex")}`,
-      customerId: payload?.role === "customer" ? payload.sub : void 0,
+      id: `saved-${crypto5.randomBytes(4).toString("hex")}`,
+      customerId: payload ? payload.sub : void 0,
       buildSlug: body.buildSlug,
       customName: body.customName.trim().slice(0, 80),
       items: Array.isArray(body.items) ? body.items : [],
@@ -6954,7 +7553,11 @@ function createApiApp(options = {}) {
       res.status(404).json({ error: "Saved build not found." });
       return;
     }
-    res.json({ savedBuild: found });
+    const caller = await resolveCustomerSession(req);
+    const isOwner = Boolean(caller && found.customerId && caller.sub === found.customerId);
+    res.json({
+      savedBuild: isOwner ? found : { ...found, customerId: void 0 }
+    });
   });
   app.get("/api/community/builds", async (req, res) => {
     const db = getDb();
@@ -6984,7 +7587,7 @@ function createApiApp(options = {}) {
     res.json({ savedBuild: found });
   });
   app.post("/api/orders/checkout", checkoutLimiter, async (req, res) => {
-    const auth = await resolveSession(req);
+    const auth = await resolveCustomerSession(req);
     const body = req.body;
     if (!body.customerEmail?.trim() || !body.customerName?.trim() || !body.shippingAddress?.trim()) {
       res.status(400).json({ error: "Customer name, email, and shipping address are required." });
@@ -7019,6 +7622,8 @@ function createApiApp(options = {}) {
       const cleanReferralCode = (body.referralCodeUsed || "").trim().toUpperCase();
       const isDemoMode = paymentAdapter.mode === "demo_manual";
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const guestTrackingToken = generateOrderTrackingToken();
+      const guestTrackingTokenHash = hashOrderTrackingToken(guestTrackingToken);
       const order2 = await withTransaction(async (tx) => {
         const orderNumber = await tx.nextOrderNumber();
         let attributedReferrerId;
@@ -7030,7 +7635,7 @@ function createApiApp(options = {}) {
         }
         const nextOrder = {
           orderNumber,
-          customerId: auth?.role === "customer" ? auth.sub : void 0,
+          customerId: auth ? auth.sub : void 0,
           customerEmail: body.customerEmail.trim(),
           customerName: body.customerName.trim(),
           shippingAddress: body.shippingAddress.trim(),
@@ -7057,6 +7662,7 @@ function createApiApp(options = {}) {
           createdAt: nowIso
         };
         await tx.insertOrder(nextOrder);
+        await tx.setOrderTrackingTokenHash(orderNumber, guestTrackingTokenHash);
         if (attributedReferrerId) {
           const rate = quote2.currency.exchangeRateFromUsd || 1;
           const orderUsd = Math.round(quote2.grandTotalDisplay / rate * 100) / 100;
@@ -7074,7 +7680,7 @@ function createApiApp(options = {}) {
               commissionUsd = Math.round(orderUsd * (db.referralRules.baseRatePercent / 100) * 100) / 100;
             }
             await tx.insertReferralLedgerEntry({
-              id: `ref-${crypto4.randomBytes(4).toString("hex")}`,
+              id: `ref-${crypto5.randomBytes(4).toString("hex")}`,
               referrerCustomerId: attributedReferrerId,
               orderNumber,
               orderTotalUsd: orderUsd,
@@ -7088,6 +7694,7 @@ function createApiApp(options = {}) {
       });
       createdOrder = order2;
       computedQuote = quote2;
+      req._trackingToken = guestTrackingToken;
     } catch (err) {
       if (err.message === "EMPTY_CART") {
         res.status(400).json({ error: "Your cart is empty." });
@@ -7098,13 +7705,15 @@ function createApiApp(options = {}) {
     const order = createdOrder;
     const quote = computedQuote;
     const baseUrl = resolveRequestBaseUrl(req, env.appUrl);
+    const trackingToken = req._trackingToken;
+    const trackingUrl = `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}&token=${encodeURIComponent(trackingToken)}`;
     try {
       const payment = await paymentAdapter.createCheckout({
         order,
         currency: quote.currency.code,
         amountDisplay: quote.grandTotalDisplay,
-        successUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}&payment=submitted`,
-        cancelUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}&payment=cancelled`
+        successUrl: `${trackingUrl}&payment=submitted`,
+        cancelUrl: `${trackingUrl}&payment=cancelled`
       });
       const createdTarget = await findOrderByNumber(order.orderNumber);
       if (createdTarget) {
@@ -7113,7 +7722,17 @@ function createApiApp(options = {}) {
         createdOrder = createdTarget;
         await updateOrder(createdTarget);
       }
-      res.status(201).json({ order: createdOrder, quote, payment });
+      emailAdapter.send({
+        to: order.customerEmail,
+        subject: `${getDb().storeProfile.storeName || "Space Builds"} Order ${order.orderNumber}`,
+        text: `Thank you for your order (${order.orderNumber}). Track your order securely using this private link:
+
+${trackingUrl}
+
+Keep this link private.`
+      }).catch(() => {
+      });
+      res.status(201).json({ order: createdOrder, quote, payment, trackingToken, trackingUrl });
     } catch (err) {
       const failedTarget = await findOrderByNumber(order.orderNumber);
       if (failedTarget) {
@@ -7128,7 +7747,9 @@ function createApiApp(options = {}) {
       }
       res.status(502).json({
         error: err.message || "Unable to initialize payment session.",
-        orderNumber: order.orderNumber
+        orderNumber: order.orderNumber,
+        trackingToken,
+        trackingUrl
       });
     }
   });
@@ -7137,16 +7758,17 @@ function createApiApp(options = {}) {
       res.status(400).json({ error: "Online payment retry is not active in Manual / Demo mode." });
       return;
     }
-    const auth = await resolveSession(req);
     const email = String(req.body?.email || "").trim().toLowerCase();
     const order = await findOrderByNumber(String(req.params.orderNumber || ""));
     if (!order) {
       res.status(404).json({ error: "Order not found." });
       return;
     }
-    const ownsOrder = auth?.role === "customer" && (order.customerId === auth.sub || order.customerEmail.toLowerCase() === auth.email.toLowerCase()) || email && order.customerEmail.toLowerCase() === email;
+    const ownsOrder = await verifyOrderAccess(req, order, { customerEmail: email });
     if (!ownsOrder) {
-      res.status(403).json({ error: "Order verification required to retry payment." });
+      res.status(403).json({
+        error: "Order verification required. Sign in as the order owner or use your private tracking link."
+      });
       return;
     }
     if (order.paymentStatus === "paid" || order.status === "Confirmed") {
@@ -7154,12 +7776,14 @@ function createApiApp(options = {}) {
       return;
     }
     const baseUrl = resolveRequestBaseUrl(req, env.appUrl);
+    const guestToken = extractGuestTrackingToken(req);
+    const tokenQuery = guestToken ? `&token=${encodeURIComponent(guestToken)}` : "";
     const payment = await paymentAdapter.createCheckout({
       order,
       currency: order.currencyCode,
       amountDisplay: order.grandTotalDisplay,
-      successUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}&payment=submitted`,
-      cancelUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}&payment=cancelled`
+      successUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}${tokenQuery}&payment=submitted`,
+      cancelUrl: `${baseUrl}/track?order=${encodeURIComponent(order.orderNumber)}${tokenQuery}&payment=cancelled`
     });
     const retryTarget = await findOrderByNumber(order.orderNumber);
     if (retryTarget) {
@@ -7177,16 +7801,25 @@ function createApiApp(options = {}) {
     res.json({ payment });
   });
   app.post("/api/orders/:orderNumber/cancel", async (req, res) => {
-    const auth = await resolveSession(req);
     const email = String(req.body?.email || "").trim().toLowerCase();
     try {
       const db = getDb();
       const targetOrderNumber = String(req.params.orderNumber || "").trim();
+      const existingOrder = await findOrderByNumber(targetOrderNumber);
+      if (!existingOrder) {
+        res.status(404).json({ error: "Order not found." });
+        return;
+      }
+      const ownsOrder = await verifyOrderAccess(req, existingOrder, { customerEmail: email });
+      if (!ownsOrder) {
+        res.status(403).json({
+          error: "Order verification required. Sign in as the order owner or use your private tracking link."
+        });
+        return;
+      }
       const updatedOrder = await withTransaction(async (tx) => {
         const order = await tx.findOrderByNumber(targetOrderNumber);
         if (!order) throw new Error("NOT_FOUND");
-        const ownsOrder = auth?.role === "customer" && (order.customerId === auth.sub || order.customerEmail.toLowerCase() === auth.email.toLowerCase()) || email && order.customerEmail.toLowerCase() === email;
-        if (!ownsOrder) throw new Error("FORBIDDEN");
         if (order.paymentStatus === "paid" || order.status === "Shipped" || order.status === "Delivered") {
           throw new Error("CANNOT_CANCEL");
         }
@@ -7285,8 +7918,11 @@ function createApiApp(options = {}) {
       res.status(404).json({ error: "Order not found." });
       return;
     }
-    if (email && order.customerEmail.toLowerCase() !== email) {
-      res.status(403).json({ error: "Email does not match order record." });
+    const authorized = await verifyOrderAccess(req, order, { customerEmail: email });
+    if (!authorized) {
+      res.status(403).json({
+        error: "Verification required to view this order. Sign in as the order owner or open your private tracking link."
+      });
       return;
     }
     res.json({ order });
@@ -7314,17 +7950,17 @@ function createApiApp(options = {}) {
       }
       const referrer = referralCode ? await findCustomerByReferralCode(referralCode.trim()) : null;
       const newCustomer = {
-        id: `cust-${crypto4.randomBytes(5).toString("hex")}`,
+        id: `cust-${crypto5.randomBytes(5).toString("hex")}`,
         email: cleanEmail,
         passwordHash: hashPassword(password),
         fullName: fullName.trim(),
-        referralCode: `${fullName.trim().split(" ")[0].toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) || "SPACE"}-${crypto4.randomBytes(2).toString("hex").toUpperCase()}`,
+        referralCode: `${fullName.trim().split(" ")[0].toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) || "SPACE"}-${crypto5.randomBytes(2).toString("hex").toUpperCase()}`,
         referredByCustomerId: referrer?.id,
         createdAt: (/* @__PURE__ */ new Date()).toISOString()
       };
       await insertCustomer(newCustomer);
       const created = newCustomer;
-      const token = await issueSession(res, { sub: created.id, role: "customer", email: created.email }, env.isProduction);
+      const token = await issueSession(req, res, { sub: created.id, role: "customer", email: created.email }, env.isProduction);
       res.status(201).json({
         token,
         customer: {
@@ -7355,7 +7991,7 @@ function createApiApp(options = {}) {
       res.status(401).json({ error: "Invalid email or password." });
       return;
     }
-    const token = await issueSession(res, { sub: customer.id, role: "customer", email: customer.email }, env.isProduction);
+    const token = await issueSession(req, res, { sub: customer.id, role: "customer", email: customer.email }, env.isProduction);
     res.json({
       token,
       customer: {
@@ -7386,7 +8022,7 @@ function createApiApp(options = {}) {
       const rawToken = generatePasswordResetToken();
       const expiresAt = new Date(Date.now() + 15 * 60 * 1e3).toISOString();
       await issuePasswordResetToken({
-        id: `rst-${crypto4.randomBytes(4).toString("hex")}`,
+        id: `rst-${crypto5.randomBytes(4).toString("hex")}`,
         customerId: customer.id,
         email: cleanEmail,
         tokenHash: hashPasswordResetToken(rawToken),
@@ -7443,9 +8079,11 @@ If you did not request this reset, you can safely ignore this message.`
         }
         const nextCustomer = { ...customer, passwordHash: hashPassword(newPassword) };
         await tx.updateCustomer(nextCustomer);
+        await tx.revokeSessionsForSubject(customer.id, "customer");
         return nextCustomer;
       });
       const token = await issueSession(
+        req,
         res,
         { sub: updatedCustomer.id, role: "customer", email: updatedCustomer.email },
         env.isProduction
@@ -7469,13 +8107,13 @@ If you did not request this reset, you can safely ignore this message.`
     }
   });
   app.get("/api/auth/session", async (req, res) => {
-    const payload = await resolveSession(req);
-    if (payload?.role !== "customer") {
+    const payload = await resolveCustomerSession(req);
+    if (!payload) {
       res.json({ authenticated: false });
       return;
     }
     const customer = await findCustomerById(payload.sub);
-    if (!customer) {
+    if (!customer || customer.isDeleted) {
       res.json({ authenticated: false });
       return;
     }
@@ -7492,13 +8130,21 @@ If you did not request this reset, you can safely ignore this message.`
     });
   });
   app.post("/api/auth/logout", async (req, res) => {
-    const raw = getSessionCookie(req) || extractBearerToken(req);
+    const raw = getCookie(req, CUSTOMER_SESSION_COOKIE) || extractBearerToken(req);
     if (raw) {
-      await deleteSession(hashSessionToken(raw)).catch(() => {
-      });
+      const existing = await resolveSessionToken(raw);
+      if (existing?.role === "customer") {
+        await deleteSession(hashSessionToken(raw)).catch(() => {
+        });
+      }
     }
-    clearSessionCookie(res, env.isProduction);
+    clearRoleSessionCookie(req, res, "customer", env.isProduction);
     res.json({ ok: true });
+  });
+  app.post("/api/auth/logout-all", requireCustomer, async (req, res) => {
+    const revokedCount = await revokeSessionsForSubject(req.auth.sub, "customer");
+    clearRoleSessionCookie(req, res, "customer", env.isProduction);
+    res.json({ ok: true, revokedCount });
   });
   app.get("/api/account/me", requireCustomer, async (req, res) => {
     const db = getDb();
@@ -7596,6 +8242,97 @@ If you did not request this reset, you can safely ignore this message.`
     await deleteSavedBuild(String(req.params.id));
     res.json({ deleted: true });
   });
+  app.get("/api/account/orders/:orderNumber", requireCustomer, async (req, res) => {
+    const order = await findOrderByNumber(String(req.params.orderNumber || ""));
+    if (!order || order.customerId !== req.auth.sub && order.customerEmail.toLowerCase() !== req.auth.email.toLowerCase()) {
+      res.status(404).json({ error: "Order not found." });
+      return;
+    }
+    res.json({ order });
+  });
+  app.get("/api/account/referrals", requireCustomer, async (req, res) => {
+    const result = await listReferralLedger({
+      referrerCustomerId: req.auth.sub,
+      page: req.query.page ? Number(req.query.page) : 1,
+      pageSize: req.query.pageSize ? Number(req.query.pageSize) : 100
+    });
+    res.json(result);
+  });
+  app.get("/api/account/export", requireCustomer, async (req, res) => {
+    const customer = await findCustomerById(req.auth.sub);
+    if (!customer || customer.isDeleted) {
+      res.status(404).json({ error: "Customer not found." });
+      return;
+    }
+    const [ordersPage, savedBuildsPage, referralsPage] = await Promise.all([
+      listOrders({ customerId: customer.id, customerEmail: customer.email, page: 1, pageSize: 200 }),
+      listSavedBuilds({ customerId: customer.id, page: 1, pageSize: 200 }),
+      listReferralLedger({ referrerCustomerId: customer.id, page: 1, pageSize: 200 })
+    ]);
+    const exportPayload = {
+      formatVersion: "1.0",
+      exportedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      account: {
+        id: customer.id,
+        email: customer.email,
+        fullName: customer.fullName,
+        referralCode: customer.referralCode,
+        createdAt: customer.createdAt
+      },
+      orders: ordersPage.items,
+      savedBuilds: savedBuildsPage.items,
+      referrals: referralsPage.items
+    };
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Content-Disposition", 'attachment; filename="space-builds-data-export.json"');
+    res.setHeader("Cache-Control", "no-store");
+    res.end(JSON.stringify(exportPayload, null, 2));
+  });
+  const handleAccountDeletion = async (req, res) => {
+    const { password } = req.body || {};
+    const customer = await findCustomerById(req.auth.sub);
+    if (!customer || customer.isDeleted) {
+      res.status(404).json({ error: "Customer account not found." });
+      return;
+    }
+    if (!password || !verifyPassword(password, customer.passwordHash)) {
+      res.status(401).json({ error: "Current password confirmation is required to delete your account." });
+      return;
+    }
+    const anonymizedAt = (/* @__PURE__ */ new Date()).toISOString();
+    const anonymizedEmail = `deleted-${customer.id}@anonymized.local`;
+    const randomUnrecoverable = hashPassword(crypto5.randomBytes(32).toString("hex"));
+    const outcome = await withTransaction(async (tx) => {
+      const preservedOrderCount = await tx.anonymizeOrdersForCustomer(
+        customer.id,
+        customer.email,
+        anonymizedEmail
+      );
+      const deletedBuildsCount = await tx.deleteSavedBuildsForCustomer(customer.id);
+      await tx.updateCustomer({
+        ...customer,
+        email: anonymizedEmail,
+        fullName: "Deleted Customer",
+        passwordHash: randomUnrecoverable,
+        referralCode: `DEL-${crypto5.randomBytes(4).toString("hex").toUpperCase()}`,
+        referredByCustomerId: void 0,
+        isDeleted: true,
+        anonymizedAt
+      });
+      await tx.revokeSessionsForSubject(customer.id, "customer");
+      return { preservedOrderCount, deletedBuildsCount };
+    });
+    clearRoleSessionCookie(req, res, "customer", env.isProduction);
+    res.json({
+      deleted: true,
+      anonymizedAt,
+      preservedOrderCount: outcome.preservedOrderCount,
+      deletedBuildsCount: outcome.deletedBuildsCount
+    });
+  };
+  app.delete("/api/account/me", requireCustomer, handleAccountDeletion);
+  app.post("/api/account/delete", requireCustomer, handleAccountDeletion);
+  const getTotpKeyMaterial = () => env.adminTotpEncryptionKey || env.adminPasscode || void 0;
   app.get("/api/admin/auth/status", (_req, res) => {
     const db = getDb();
     const usesEnvPasscode = Boolean(env.adminPasscode);
@@ -7610,7 +8347,10 @@ If you did not request this reset, you can safely ignore this message.`
       usesEnvPasscode,
       requiresSetupToken,
       claimLocked,
-      demoAvailable: true
+      demoAvailable: !env.isProduction,
+      totpEnabled: Boolean(db.adminTotp?.enabled),
+      totpRequired: Boolean(env.adminRequire2fa || db.adminTotp?.enabled),
+      totpRecommended: env.isProduction
     });
   });
   app.post("/api/admin/auth/claim", adminAuthLimiter, async (req, res) => {
@@ -7644,11 +8384,17 @@ If you did not request this reset, you can safely ignore this message.`
         db.adminSetupConsumed = true;
       });
       const token = await issueSession(
+        req,
         res,
         { sub: "admin-owner", role: "admin", email: "admin@spacebuilds" },
         env.isProduction
       );
-      res.status(201).json({ token });
+      await logAdminAudit(req, "admin.auth.claim", "admin", "admin-owner");
+      res.status(201).json({
+        token,
+        totpEnrollmentRecommended: env.isProduction,
+        totpEnrollmentRequired: env.adminRequire2fa
+      });
     } catch (err) {
       if (err.message === "ALREADY_CLAIMED") {
         res.status(403).json({ error: "Admin access is already configured." });
@@ -7659,7 +8405,7 @@ If you did not request this reset, you can safely ignore this message.`
   });
   app.post("/api/admin/auth/login", adminAuthLimiter, async (req, res) => {
     const db = getDb();
-    const { passcode } = req.body;
+    const { passcode, totpCode, recoveryCode } = req.body;
     if (!passcode) {
       res.status(400).json({ error: "Admin passcode is required." });
       return;
@@ -7675,29 +8421,200 @@ If you did not request this reset, you can safely ignore this message.`
       res.status(401).json({ error: "Invalid admin credentials." });
       return;
     }
+    let usedRecoveryCode = false;
+    if (db.adminTotp?.enabled) {
+      const cleanTotp = (totpCode || "").trim();
+      const cleanRecovery = (recoveryCode || "").trim();
+      if (!cleanTotp && !cleanRecovery) {
+        res.status(401).json({
+          error: "Two-factor authentication code is required.",
+          requiresTotp: true
+        });
+        return;
+      }
+      if (cleanTotp) {
+        const secret = decryptTotpSecret(db.adminTotp.secretEncrypted, getTotpKeyMaterial());
+        if (!secret || !verifyTotpCode(secret, cleanTotp)) {
+          res.status(401).json({
+            error: "Invalid two-factor authentication code.",
+            requiresTotp: true
+          });
+          return;
+        }
+      } else if (cleanRecovery) {
+        const check = verifyAndConsumeRecoveryCode(cleanRecovery, db.adminTotp.recoveryCodeHashes || []);
+        if (!check.valid) {
+          res.status(401).json({
+            error: "Invalid or already-used recovery code.",
+            requiresTotp: true
+          });
+          return;
+        }
+        await mutateDb((draft) => {
+          if (draft.adminTotp) {
+            draft.adminTotp.recoveryCodeHashes = check.remainingHashes;
+            draft.adminTotp.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+          }
+        });
+        usedRecoveryCode = true;
+      }
+    }
     const token = await issueSession(
+      req,
       res,
       { sub: "admin-owner", role: "admin", email: "admin@spacebuilds" },
       env.isProduction
     );
-    res.json({ token });
+    await logAdminAudit(
+      req,
+      usedRecoveryCode ? "admin.2fa.recovery_used" : "admin.auth.login",
+      "admin",
+      "admin-owner",
+      { metadata: { usedRecoveryCode, totpEnabled: Boolean(db.adminTotp?.enabled) } }
+    );
+    res.json({
+      token,
+      totpEnabled: Boolean(db.adminTotp?.enabled),
+      totpEnrollmentRequired: Boolean(env.adminRequire2fa && !db.adminTotp?.enabled)
+    });
   });
   app.get("/api/admin/auth/session", async (req, res) => {
-    const payload = await resolveSession(req);
-    if (payload?.role !== "admin") {
+    const payload = await resolveAdminSession(req);
+    if (!payload) {
       res.json({ authenticated: false });
       return;
     }
-    res.json({ authenticated: true, role: "admin" });
+    const db = getDb();
+    res.json({
+      authenticated: true,
+      role: "admin",
+      totpEnabled: Boolean(db.adminTotp?.enabled),
+      totpEnrollmentRequired: Boolean(env.adminRequire2fa && !db.adminTotp?.enabled)
+    });
   });
   app.post("/api/admin/auth/logout", async (req, res) => {
-    const raw = getSessionCookie(req) || extractBearerToken(req);
+    const raw = getCookie(req, ADMIN_SESSION_COOKIE) || extractBearerToken(req);
     if (raw) {
-      await deleteSession(hashSessionToken(raw)).catch(() => {
-      });
+      const existing = await resolveSessionToken(raw);
+      if (existing?.role === "admin") {
+        await deleteSession(hashSessionToken(raw)).catch(() => {
+        });
+      }
     }
-    clearSessionCookie(res, env.isProduction);
+    clearRoleSessionCookie(req, res, "admin", env.isProduction);
     res.json({ ok: true });
+  });
+  app.post("/api/admin/auth/logout-all", requireAdmin, async (req, res) => {
+    const revokedCount = await revokeSessionsForSubject(req.auth.sub, "admin");
+    clearRoleSessionCookie(req, res, "admin", env.isProduction);
+    await logAdminAudit(req, "admin.auth.logout_all", "admin", req.auth.sub, {
+      metadata: { revokedCount }
+    });
+    res.json({ ok: true, revokedCount });
+  });
+  app.get("/api/admin/auth/2fa/status", requireAdmin, (_req, res) => {
+    const totp = getDb().adminTotp;
+    res.json({
+      enabled: Boolean(totp?.enabled),
+      recommended: env.isProduction,
+      required: env.adminRequire2fa,
+      remainingRecoveryCodes: totp?.enabled ? (totp.recoveryCodeHashes || []).length : 0,
+      enabledAt: totp?.enabledAt
+    });
+  });
+  app.post("/api/admin/auth/2fa/setup", requireAdmin, async (req, res) => {
+    const db = getDb();
+    const secret = generateTotpSecret();
+    const { plainCodes, codeHashes } = generateRecoveryCodes(8);
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const keyMaterial = getTotpKeyMaterial();
+    await mutateDb((draft) => {
+      draft.adminTotp = {
+        enabled: Boolean(draft.adminTotp?.enabled),
+        secretEncrypted: draft.adminTotp?.secretEncrypted || "",
+        recoveryCodeHashes: draft.adminTotp?.recoveryCodeHashes || [],
+        enabledAt: draft.adminTotp?.enabledAt,
+        pendingSecretEncrypted: encryptTotpSecret(secret, keyMaterial),
+        pendingRecoveryCodeHashes: codeHashes,
+        updatedAt: nowIso
+      };
+    });
+    const issuer = db.storeProfile.storeName || "Space Builds";
+    res.json({
+      secret,
+      otpauthUri: buildOtpAuthUri({
+        secret,
+        issuer,
+        accountName: req.auth.email
+      }),
+      recoveryCodes: plainCodes
+    });
+  });
+  app.post("/api/admin/auth/2fa/enable", requireAdmin, async (req, res) => {
+    const { totpCode } = req.body || {};
+    const db = getDb();
+    const pendingEnc = db.adminTotp?.pendingSecretEncrypted;
+    if (!pendingEnc) {
+      res.status(400).json({ error: "Run 2FA setup first before enabling." });
+      return;
+    }
+    const secret = decryptTotpSecret(pendingEnc, getTotpKeyMaterial());
+    if (!secret || !totpCode || !verifyTotpCode(secret, totpCode)) {
+      res.status(401).json({ error: "Invalid 6-digit authenticator code." });
+      return;
+    }
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    await mutateDb((draft) => {
+      if (!draft.adminTotp?.pendingSecretEncrypted) return;
+      draft.adminTotp = {
+        enabled: true,
+        secretEncrypted: draft.adminTotp.pendingSecretEncrypted,
+        recoveryCodeHashes: draft.adminTotp.pendingRecoveryCodeHashes || [],
+        enabledAt: nowIso,
+        updatedAt: nowIso
+      };
+    });
+    await logAdminAudit(req, "admin.2fa.enabled", "admin", req.auth.sub);
+    res.json({
+      enabled: true,
+      enabledAt: nowIso,
+      remainingRecoveryCodes: (db.adminTotp?.pendingRecoveryCodeHashes || []).length
+    });
+  });
+  app.post("/api/admin/auth/2fa/disable", requireAdmin, async (req, res) => {
+    if (env.adminRequire2fa) {
+      res.status(403).json({
+        error: "Two-factor authentication cannot be disabled while ADMIN_REQUIRE_2FA=true."
+      });
+      return;
+    }
+    const { totpCode, recoveryCode } = req.body || {};
+    const db = getDb();
+    if (!db.adminTotp?.enabled) {
+      res.json({ enabled: false });
+      return;
+    }
+    let valid = false;
+    if (totpCode?.trim()) {
+      const secret = decryptTotpSecret(db.adminTotp.secretEncrypted, getTotpKeyMaterial());
+      valid = Boolean(secret && verifyTotpCode(secret, totpCode.trim()));
+    } else if (recoveryCode?.trim()) {
+      valid = verifyAndConsumeRecoveryCode(recoveryCode.trim(), db.adminTotp.recoveryCodeHashes || []).valid;
+    }
+    if (!valid) {
+      res.status(401).json({ error: "Valid TOTP or recovery code required to disable 2FA." });
+      return;
+    }
+    await mutateDb((draft) => {
+      draft.adminTotp = {
+        enabled: false,
+        secretEncrypted: "",
+        recoveryCodeHashes: [],
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+    });
+    await logAdminAudit(req, "admin.2fa.disabled", "admin", req.auth.sub);
+    res.json({ enabled: false });
   });
   app.get("/api/admin/demo/overview", async (_req, res) => {
     if (env.isProduction || !storeConfig.features.enableAdminDemo) {
@@ -7812,7 +8729,17 @@ If you did not request this reset, you can safely ignore this message.`
     });
     res.json(result);
   });
-  app.post("/api/admin/themes/activate", requireAdmin, (req, res) => {
+  app.get("/api/admin/audit-logs", requireAdmin, async (req, res) => {
+    const result = await listAdminAuditLogs({
+      page: req.query.page ? Number(req.query.page) : void 0,
+      pageSize: req.query.pageSize ? Number(req.query.pageSize) : void 0,
+      action: typeof req.query.action === "string" ? req.query.action : void 0,
+      targetType: typeof req.query.targetType === "string" ? req.query.targetType : void 0,
+      targetId: typeof req.query.targetId === "string" ? req.query.targetId : void 0
+    });
+    res.json(result);
+  });
+  app.post("/api/admin/themes/activate", requireAdminWith2fa, async (req, res) => {
     const db = getDb();
     const { themeKey } = req.body;
     if (!themeKey) {
@@ -7820,13 +8747,18 @@ If you did not request this reset, you can safely ignore this message.`
       return;
     }
     try {
+      const before = getActiveTheme(db)?.themeKey;
       const activeTheme = activateTheme(db, themeKey);
+      await logAdminAudit(req, "theme.activated", "theme", themeKey, {
+        before: { themeKey: before },
+        after: { themeKey: activeTheme.themeKey }
+      });
       res.json({ activeTheme, themes: db.themes });
     } catch (err) {
       res.status(404).json({ error: err.message });
     }
   });
-  app.put("/api/admin/appearance/colors", requireAdmin, (req, res) => {
+  app.put("/api/admin/appearance/colors", requireAdminWith2fa, async (req, res) => {
     const db = getDb();
     const { primaryHex, accentHex, surfaceTintHex } = req.body;
     const check = validateBrandColorInputs({ primaryHex, accentHex, surfaceTintHex });
@@ -7834,32 +8766,43 @@ If you did not request this reset, you can safely ignore this message.`
       res.status(400).json({ error: check.error });
       return;
     }
+    const before = { ...db.brandColors };
     db.brandColors = buildValidatedColorScheme({
       primaryHex: primaryHex || db.brandColors.primaryHex,
       accentHex: accentHex || db.brandColors.accentHex,
       surfaceTintHex: surfaceTintHex || db.brandColors.surfaceTintHex
     });
     saveDb(db);
+    await logAdminAudit(req, "appearance.colors.updated", "brand_colors", "primary", {
+      before,
+      after: db.brandColors
+    });
     res.json({ brandColors: db.brandColors });
   });
-  app.put("/api/admin/store-profile", requireAdmin, (req, res) => {
+  app.put("/api/admin/store-profile", requireAdminWith2fa, async (req, res) => {
     const db = getDb();
     const body = req.body;
+    const before = { ...db.storeProfile };
     db.storeProfile = {
       ...db.storeProfile,
       ...body,
       storeName: (body.storeName ?? db.storeProfile.storeName).trim() || "Space Builds"
     };
     saveDb(db);
+    await logAdminAudit(req, "store_profile.updated", "store_profile", "primary", {
+      before,
+      after: db.storeProfile
+    });
     res.json({ storeProfile: db.storeProfile });
   });
-  app.put("/api/admin/currencies", requireAdmin, (req, res) => {
+  app.put("/api/admin/currencies", requireAdminWith2fa, async (req, res) => {
     const db = getDb();
     const { currencies } = req.body;
     if (!Array.isArray(currencies)) {
       res.status(400).json({ error: "currencies array is required." });
       return;
     }
+    const before = db.currencies.map((c) => ({ ...c }));
     for (const patch of currencies) {
       const target = db.currencies.find((c) => c.code === patch.code);
       if (target) {
@@ -7872,15 +8815,20 @@ If you did not request this reset, you can safely ignore this message.`
       }
     }
     saveDb(db);
+    await logAdminAudit(req, "currencies.updated", "currencies", "all", {
+      before,
+      after: db.currencies
+    });
     res.json({ currencies: db.currencies });
   });
-  app.put("/api/admin/socials", requireAdmin, (req, res) => {
+  app.put("/api/admin/socials", requireAdminWith2fa, async (req, res) => {
     const db = getDb();
     const { socialAccounts } = req.body;
     if (!Array.isArray(socialAccounts)) {
       res.status(400).json({ error: "socialAccounts array is required." });
       return;
     }
+    const before = db.socialAccounts.map((s) => ({ ...s }));
     db.socialAccounts = socialAccounts.map((s, idx) => {
       const cleanUrl = sanitizeExternalUrl(s.handleOrUrl || "", s.platform);
       return {
@@ -7891,24 +8839,33 @@ If you did not request this reset, you can safely ignore this message.`
       };
     });
     saveDb(db);
+    await logAdminAudit(req, "socials.updated", "social_accounts", "all", {
+      before,
+      after: db.socialAccounts
+    });
     res.json({ socialAccounts: db.socialAccounts });
   });
-  app.put("/api/admin/legal/:slug", requireAdmin, (req, res) => {
+  app.put("/api/admin/legal/:slug", requireAdminWith2fa, async (req, res) => {
     const db = getDb();
     const doc = db.legalDocuments.find((d) => d.slug === req.params.slug);
     if (!doc) {
       res.status(404).json({ error: "Legal document not found." });
       return;
     }
+    const before = { title: doc.title, isFinalized: doc.isFinalized };
     const { title, content, isFinalized } = req.body;
     if (title) doc.title = title.trim();
     if (typeof content === "string") doc.content = content;
     if (typeof isFinalized === "boolean") doc.isFinalized = isFinalized;
     doc.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
     saveDb(db);
+    await logAdminAudit(req, "legal.updated", "legal_document", doc.slug, {
+      before,
+      after: { title: doc.title, isFinalized: doc.isFinalized }
+    });
     res.json({ policy: doc });
   });
-  app.post("/api/admin/faqs", requireAdmin, (req, res) => {
+  app.post("/api/admin/faqs", requireAdminWith2fa, async (req, res) => {
     const db = getDb();
     const body = req.body;
     const question = (body.question || "").trim();
@@ -7923,7 +8880,7 @@ If you did not request this reset, you can safely ignore this message.`
     const cleanPath = sanitizeFaqRelatedPath(body.relatedLinkPath);
     const cleanLabel = cleanPath ? (body.relatedLinkLabel || "").trim() || void 0 : void 0;
     const item = {
-      id: `faq-${crypto4.randomBytes(4).toString("hex")}`,
+      id: `faq-${crypto5.randomBytes(4).toString("hex")}`,
       topic,
       topicLabel: (body.topicLabel || "").trim() || getTopicLabelForFaqTopic(topic),
       question: question.slice(0, 240),
@@ -7938,15 +8895,17 @@ If you did not request this reset, you can safely ignore this message.`
     db.storefrontFaqs.push(item);
     db.storefrontFaqs.sort((a, b) => a.displayOrder - b.displayOrder);
     saveDb(db);
+    await logAdminAudit(req, "faq.created", "faq", item.id, { after: item });
     res.status(201).json({ faq: item, storefrontFaqs: db.storefrontFaqs });
   });
-  app.put("/api/admin/faqs/:id", requireAdmin, (req, res) => {
+  app.put("/api/admin/faqs/:id", requireAdminWith2fa, async (req, res) => {
     const db = getDb();
     const faq = (db.storefrontFaqs || []).find((f) => f.id === req.params.id);
     if (!faq) {
       res.status(404).json({ error: "Storefront FAQ item not found." });
       return;
     }
+    const before = { ...faq };
     const body = req.body;
     if (typeof body.question === "string") {
       const q = body.question.trim();
@@ -7990,22 +8949,26 @@ If you did not request this reset, you can safely ignore this message.`
     }
     db.storefrontFaqs.sort((a, b) => a.displayOrder - b.displayOrder);
     saveDb(db);
+    await logAdminAudit(req, "faq.updated", "faq", faq.id, { before, after: faq });
     res.json({ faq, storefrontFaqs: db.storefrontFaqs });
   });
-  app.delete("/api/admin/faqs/:id", requireAdmin, (req, res) => {
+  app.delete("/api/admin/faqs/:id", requireAdminWith2fa, async (req, res) => {
     const db = getDb();
-    const before = (db.storefrontFaqs || []).length;
-    db.storefrontFaqs = (db.storefrontFaqs || []).filter((f) => f.id !== req.params.id);
-    if (db.storefrontFaqs.length === before) {
+    const beforeList = db.storefrontFaqs || [];
+    const removed = beforeList.find((f) => f.id === req.params.id);
+    db.storefrontFaqs = beforeList.filter((f) => f.id !== req.params.id);
+    if (!removed) {
       res.status(404).json({ error: "Storefront FAQ item not found." });
       return;
     }
     saveDb(db);
+    await logAdminAudit(req, "faq.deleted", "faq", removed.id, { before: removed });
     res.json({ deleted: true, storefrontFaqs: db.storefrontFaqs });
   });
-  app.put("/api/admin/analytics", requireAdmin, (req, res) => {
+  app.put("/api/admin/analytics", requireAdminWith2fa, async (req, res) => {
     const db = getDb();
     const body = req.body;
+    const before = { ...db.analytics };
     db.analytics = {
       googleSearchConsoleMeta: (body.googleSearchConsoleMeta ?? db.analytics.googleSearchConsoleMeta).trim(),
       bingSearchConsoleMeta: (body.bingSearchConsoleMeta ?? db.analytics.bingSearchConsoleMeta).trim(),
@@ -8015,25 +8978,43 @@ If you did not request this reset, you can safely ignore this message.`
       googleAdsId: (body.googleAdsId ?? db.analytics.googleAdsId).trim()
     };
     saveDb(db);
+    await logAdminAudit(req, "analytics.updated", "analytics", "primary", {
+      before,
+      after: db.analytics
+    });
     res.json({ analytics: db.analytics });
   });
-  app.put("/api/admin/referrals/rules", requireAdmin, (req, res) => {
+  app.put("/api/admin/referrals/rules", requireAdminWith2fa, async (req, res) => {
     const db = getDb();
     const body = req.body;
+    const before = { ...db.referralRules };
     db.referralRules = {
       ...db.referralRules,
       ...body
     };
     saveDb(db);
+    await logAdminAudit(req, "referral_rules.updated", "referral_rules", "primary", {
+      before,
+      after: db.referralRules
+    });
     res.json({ referralRules: db.referralRules });
   });
-  app.put("/api/admin/products/:sku", requireAdmin, (req, res) => {
+  app.put("/api/admin/products/:sku", requireAdminWith2fa, async (req, res) => {
     const db = getDb();
     const prod = db.products.find((p) => p.sku === req.params.sku);
     if (!prod) {
       res.status(404).json({ error: "Product not found." });
       return;
     }
+    const before = {
+      name: prod.name,
+      priceUsd: prod.priceUsd,
+      priceGbp: prod.priceGbp,
+      priceKes: prod.priceKes,
+      salePriceUsd: prod.salePriceUsd,
+      stockQty: prod.stockQty,
+      isActive: prod.isActive
+    };
     const body = req.body;
     Object.assign(prod, {
       ...body,
@@ -8041,9 +9022,21 @@ If you did not request this reset, you can safely ignore this message.`
       id: prod.id
     });
     saveDb(db);
+    await logAdminAudit(req, "product.updated", "product", prod.sku, {
+      before,
+      after: {
+        name: prod.name,
+        priceUsd: prod.priceUsd,
+        priceGbp: prod.priceGbp,
+        priceKes: prod.priceKes,
+        salePriceUsd: prod.salePriceUsd,
+        stockQty: prod.stockQty,
+        isActive: prod.isActive
+      }
+    });
     res.json({ product: prod });
   });
-  app.post("/api/admin/products", requireAdmin, (req, res) => {
+  app.post("/api/admin/products", requireAdminWith2fa, async (req, res) => {
     const db = getDb();
     const body = req.body;
     if (!body.sku?.trim() || !body.name?.trim() || !body.category?.trim() || !body.swapGroup?.trim()) {
@@ -8089,15 +9082,32 @@ If you did not request this reset, you can safely ignore this message.`
     };
     db.products.unshift(product);
     saveDb(db);
+    await logAdminAudit(req, "product.created", "product", product.sku, {
+      after: {
+        sku: product.sku,
+        name: product.name,
+        category: product.category,
+        priceUsd: product.priceUsd,
+        stockQty: product.stockQty,
+        isActive: product.isActive
+      }
+    });
     res.status(201).json({ product });
   });
-  app.put("/api/admin/builds/:slug", requireAdmin, (req, res) => {
+  app.put("/api/admin/builds/:slug", requireAdminWith2fa, async (req, res) => {
     const db = getDb();
     const build = db.builds.find((b) => b.slug === req.params.slug);
     if (!build) {
       res.status(404).json({ error: "Build not found." });
       return;
     }
+    const before = {
+      name: build.name,
+      placementTier: build.placementTier,
+      displayOrder: build.displayOrder,
+      isActive: build.isActive,
+      heroHeadline: build.heroHeadline
+    };
     const body = req.body;
     Object.assign(build, {
       ...body,
@@ -8105,9 +9115,19 @@ If you did not request this reset, you can safely ignore this message.`
       slug: build.slug
     });
     saveDb(db);
+    await logAdminAudit(req, "build.updated", "build", build.slug, {
+      before,
+      after: {
+        name: build.name,
+        placementTier: build.placementTier,
+        displayOrder: build.displayOrder,
+        isActive: build.isActive,
+        heroHeadline: build.heroHeadline
+      }
+    });
     res.json({ build });
   });
-  app.post("/api/admin/builds", requireAdmin, (req, res) => {
+  app.post("/api/admin/builds", requireAdminWith2fa, async (req, res) => {
     const db = getDb();
     const body = req.body;
     if (!body.name?.trim() || !body.heroHeadline?.trim()) {
@@ -8163,9 +9183,17 @@ If you did not request this reset, you can safely ignore this message.`
     };
     db.builds.push(created);
     saveDb(db);
+    await logAdminAudit(req, "build.created", "build", created.slug, {
+      after: {
+        slug: created.slug,
+        name: created.name,
+        placementTier: created.placementTier,
+        isActive: created.isActive
+      }
+    });
     res.status(201).json({ build: created });
   });
-  app.post("/api/admin/categories/rename", requireAdmin, (req, res) => {
+  app.post("/api/admin/categories/rename", requireAdminWith2fa, async (req, res) => {
     const db = getDb();
     const { oldSlug, newName } = req.body;
     if (!oldSlug?.trim() || !newName?.trim()) {
@@ -8182,18 +9210,30 @@ If you did not request this reset, you can safely ignore this message.`
       }
     }
     saveDb(db);
+    await logAdminAudit(req, "category.renamed", "category", oldSlug.trim(), {
+      metadata: {
+        oldSlug: oldSlug.trim(),
+        newSlug,
+        newName: newName.trim(),
+        updatedCount
+      }
+    });
     res.json({ updatedCount, categories: getCategorySummaries(db) });
   });
-  app.put("/api/admin/orders/:orderNumber", requireAdmin, async (req, res) => {
+  app.put("/api/admin/orders/:orderNumber", requireAdminWith2fa, async (req, res) => {
     const db = getDb();
     const order = await findOrderByNumber(String(req.params.orderNumber || ""));
     if (!order) {
       res.status(404).json({ error: "Order not found." });
       return;
     }
-    const { status, statusLabel, location, note } = req.body;
+    const before = { status: order.status, paymentStatus: order.paymentStatus };
+    const { status, paymentStatus, statusLabel, location, note } = req.body;
     if (status) {
       order.status = status;
+    }
+    if (paymentStatus) {
+      order.paymentStatus = paymentStatus;
     }
     if (statusLabel?.trim()) {
       order.trackingEvents.push({
@@ -8204,9 +9244,21 @@ If you did not request this reset, you can safely ignore this message.`
       });
     }
     await updateOrder(order);
+    const isRefund = paymentStatus === "refunded" && before.paymentStatus !== "refunded";
+    await logAdminAudit(
+      req,
+      isRefund ? "order.refunded" : "order.updated",
+      "order",
+      order.orderNumber,
+      {
+        before,
+        after: { status: order.status, paymentStatus: order.paymentStatus },
+        metadata: note?.trim() ? { note: note.trim() } : void 0
+      }
+    );
     res.json({ order });
   });
-  app.post("/api/admin/promotions", requireAdmin, (req, res) => {
+  app.post("/api/admin/promotions", requireAdminWith2fa, async (req, res) => {
     const db = getDb();
     const { code, title, discountPercent, minSpendUsd, expiresAt } = req.body;
     if (!code?.trim() || !title?.trim() || typeof discountPercent !== "number") {
@@ -8228,16 +9280,18 @@ If you did not request this reset, you can safely ignore this message.`
       db.promotions.unshift(entry);
     }
     saveDb(db);
+    await logAdminAudit(req, "promotion.upserted", "promotion", cleanCode, { after: entry });
     res.status(201).json({ promotions: db.promotions });
   });
-  app.delete("/api/admin/promotions/:code", requireAdmin, (req, res) => {
+  app.delete("/api/admin/promotions/:code", requireAdminWith2fa, async (req, res) => {
     const db = getDb();
     const cleanCode = String(req.params.code || "").trim().toUpperCase();
     db.promotions = db.promotions.filter((p) => p.code.toUpperCase() !== cleanCode);
     saveDb(db);
+    await logAdminAudit(req, "promotion.deleted", "promotion", cleanCode);
     res.json({ promotions: db.promotions });
   });
-  app.put("/api/admin/referrals/ledger/:id", requireAdmin, async (req, res) => {
+  app.put("/api/admin/referrals/ledger/:id", requireAdminWith2fa, async (req, res) => {
     const entry = await findReferralLedgerEntryById(String(req.params.id || ""));
     if (!entry) {
       res.status(404).json({ error: "Referral ledger entry not found." });
@@ -8248,8 +9302,14 @@ If you did not request this reset, you can safely ignore this message.`
       res.status(400).json({ error: "status is required." });
       return;
     }
+    const before = { status: entry.status };
     entry.status = status;
     await updateReferralLedgerEntry(entry);
+    await logAdminAudit(req, "referral_ledger.updated", "referral_ledger", entry.id, {
+      before,
+      after: { status: entry.status },
+      metadata: { orderNumber: entry.orderNumber, commissionUsd: entry.commissionUsd }
+    });
     res.json({ entry });
   });
   app.use("/api/{*splat}", (_req, res) => {

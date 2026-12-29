@@ -28,7 +28,7 @@ import type {
   ThemeKey,
 } from '../types';
 import { storeConfig } from '../config/store.config';
-import { apiRequest } from '../lib/api';
+import { ApiError, apiRequest } from '../lib/api';
 import { getTopicLabelForFaqTopic } from '../lib/storefrontFaqs';
 import { applyThemeToDocument } from '../theme/applyTheme';
 import { buildValidatedColorSchemeFromPalette } from '../lib/colorPreview';
@@ -79,6 +79,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [authStatus, setAuthStatus] = React.useState<AdminAuthStatus | null>(null);
   const [passcode, setPasscode] = React.useState('');
   const [setupToken, setSetupToken] = React.useState('');
+  const [totpChallenge, setTotpChallenge] = React.useState(false);
+  const [totpCode, setTotpCode] = React.useState('');
+  const [recoveryCode, setRecoveryCode] = React.useState('');
   const [authError, setAuthError] = React.useState('');
   const [authLoading, setAuthLoading] = React.useState(false);
 
@@ -270,12 +273,22 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         method: 'POST',
         body: authStatus?.needsClaim
           ? { passcode, setupToken: setupToken.trim() || undefined }
-          : { passcode },
+          : {
+              passcode,
+              totpCode: totpCode.trim() || undefined,
+              recoveryCode: recoveryCode.trim() || undefined,
+            },
       });
       setPasscode('');
       setSetupToken('');
+      setTotpChallenge(false);
+      setTotpCode('');
+      setRecoveryCode('');
       onAdminAuthenticated();
     } catch (err) {
+      if (err instanceof ApiError && err.data.requiresTotp) {
+        setTotpChallenge(true);
+      }
       setAuthError((err as Error).message);
     } finally {
       setAuthLoading(false);
@@ -288,10 +301,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         authStatus={authStatus}
         passcode={passcode}
         setupToken={setupToken}
+        totpRequired={totpChallenge}
+        totpCode={totpCode}
+        recoveryCode={recoveryCode}
         authError={authError}
         authLoading={authLoading}
         onPasscodeChange={setPasscode}
         onSetupTokenChange={setSetupToken}
+        onTotpCodeChange={setTotpCode}
+        onRecoveryCodeChange={setRecoveryCode}
         onSubmit={handleAuthSubmit}
         onNavigate={onNavigate}
         onEnterDemo={() => {

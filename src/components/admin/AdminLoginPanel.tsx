@@ -8,10 +8,15 @@ interface AdminLoginPanelProps {
   authStatus: AdminAuthStatus | null;
   passcode: string;
   setupToken: string;
+  totpRequired?: boolean;
+  totpCode?: string;
+  recoveryCode?: string;
   authError: string;
   authLoading: boolean;
   onPasscodeChange: (value: string) => void;
   onSetupTokenChange: (value: string) => void;
+  onTotpCodeChange?: (value: string) => void;
+  onRecoveryCodeChange?: (value: string) => void;
   onSubmit: (e: React.FormEvent) => void;
   onEnterDemo: () => void;
   onNavigate?: (path: string) => void;
@@ -21,10 +26,15 @@ export const AdminLoginPanel: React.FC<AdminLoginPanelProps> = ({
   authStatus,
   passcode,
   setupToken,
+  totpRequired = false,
+  totpCode = '',
+  recoveryCode = '',
   authError,
   authLoading,
   onPasscodeChange,
   onSetupTokenChange,
+  onTotpCodeChange,
+  onRecoveryCodeChange,
   onSubmit,
   onEnterDemo,
   onNavigate,
@@ -110,6 +120,41 @@ export const AdminLoginPanel: React.FC<AdminLoginPanelProps> = ({
                 style={{ borderRadius: 'var(--radius-button)' }}
               />
             </div>
+
+            {!authStatus?.needsClaim && totpRequired && (
+              <>
+                <div>
+                  <label htmlFor="admin-totp-code" className="block text-xs font-semibold text-[var(--text-primary)]">
+                    Authenticator Code (6-digit TOTP)
+                  </label>
+                  <input
+                    id="admin-totp-code"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    value={totpCode}
+                    onChange={(e) => onTotpCodeChange?.(e.target.value)}
+                    placeholder="123456"
+                    className="font-mono-num mt-1 h-11 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-sm"
+                    style={{ borderRadius: 'var(--radius-button)' }}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="admin-recovery-code" className="block text-xs font-semibold text-[var(--text-primary)]">
+                    Or Single-Use Recovery Code
+                  </label>
+                  <input
+                    id="admin-recovery-code"
+                    type="text"
+                    value={recoveryCode}
+                    onChange={(e) => onRecoveryCodeChange?.(e.target.value)}
+                    placeholder="Optional if authenticator unavailable"
+                    className="font-mono-num mt-1 h-11 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-sm"
+                    style={{ borderRadius: 'var(--radius-button)' }}
+                  />
+                </div>
+              </>
+            )}
 
             {authError && <p className="text-xs font-semibold text-[var(--status-danger-ink)]">{authError}</p>}
 

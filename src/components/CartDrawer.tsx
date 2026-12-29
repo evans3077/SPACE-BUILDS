@@ -38,7 +38,7 @@ interface CartDrawerProps {
   onUpdateStandaloneQty: (sku: string, delta: number) => void;
   onRemoveBuildGroup: (index: number) => void;
   onClearCartAfterOrder: () => void;
-  onViewOrderTracking: (orderNumber: string) => void;
+  onViewOrderTracking: (orderNumber: string, trackingToken?: string) => void;
   onOpenPolicy?: (slug: string) => void;
 }
 
@@ -73,6 +73,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState('');
   const [confirmedOrder, setConfirmedOrder] = React.useState<Order | null>(null);
+  const [confirmedTrackingToken, setConfirmedTrackingToken] = React.useState('');
+  const [confirmedTrackingUrl, setConfirmedTrackingUrl] = React.useState('');
   const [isClosing, setIsClosing] = React.useState(false);
   const drawerRef = React.useRef<HTMLDivElement | null>(null);
   const closeTimerRef = React.useRef<number | null>(null);
@@ -83,6 +85,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       closeTimerRef.current = null;
     }
     setConfirmedOrder(null);
+    setConfirmedTrackingToken('');
+    setConfirmedTrackingUrl('');
     setIsClosing(false);
     onClose();
   }, [onClose]);
@@ -178,6 +182,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         order: Order;
         quote: CartQuoteResponse;
         payment?: CheckoutPaymentResult;
+        trackingToken?: string;
+        trackingUrl?: string;
       }>('/api/orders/checkout', {
         method: 'POST',
         body: {
@@ -207,6 +213,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       }
 
       setConfirmedOrder(res.order);
+      setConfirmedTrackingToken(res.trackingToken || '');
+      setConfirmedTrackingUrl(res.trackingUrl || '');
       setCheckoutMode(false);
       if (res.order.paymentStatus === 'paid') {
         trackEcommerceEvent('purchase', {
@@ -302,15 +310,34 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       ? `Order total (Demo — no online charge processed): ${formatMoney(confirmedOrder.grandTotalDisplay, currency)}`
                       : `Amount due: ${formatMoney(confirmedOrder.grandTotalDisplay, currency)}`}
                 </p>
+                {confirmedTrackingUrl && (
+                  <div className="mt-3 border-t border-emerald-500/20 pt-2.5">
+                    <p className="text-[11px] font-semibold text-[var(--text-primary)]">
+                      Private Order Tracking Link (Save this link)
+                    </p>
+                    <input
+                      type="text"
+                      readOnly
+                      value={confirmedTrackingUrl}
+                      aria-label="Private order tracking URL"
+                      onFocus={(e) => e.currentTarget.select()}
+                      className="font-mono-num mt-1 h-9 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-[11px] text-[var(--text-primary)]"
+                      style={{ borderRadius: 'var(--radius-button)' }}
+                    />
+                  </div>
+                )}
               </div>
 
               <button
                 type="button"
                 onClick={() => {
                   const num = confirmedOrder.orderNumber;
+                  const token = confirmedTrackingToken || undefined;
                   setConfirmedOrder(null);
+                  setConfirmedTrackingToken('');
+                  setConfirmedTrackingUrl('');
                   onClose();
-                  onViewOrderTracking(num);
+                  onViewOrderTracking(num, token);
                 }}
                 className="inline-flex h-11 w-full items-center justify-center font-semibold"
                 style={{

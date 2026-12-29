@@ -24,7 +24,40 @@ export interface CustomerRecord {
   fullName: string;
   referralCode: string;
   referredByCustomerId?: string;
+  isDeleted?: boolean;
+  anonymizedAt?: string;
   createdAt: string;
+}
+
+export interface AdminTotpConfig {
+  enabled: boolean;
+  secretEncrypted: string;
+  pendingSecretEncrypted?: string;
+  pendingRecoveryCodeHashes?: string[];
+  recoveryCodeHashes: string[];
+  enabledAt?: string;
+  updatedAt: string;
+}
+
+export interface AdminAuditLogEntry {
+  id: string;
+  actorSub: string;
+  actorRole: string;
+  actorEmail: string;
+  action: string;
+  targetType: string;
+  targetId?: string;
+  before?: unknown;
+  after?: unknown;
+  metadata?: Record<string, unknown>;
+  ipAddress?: string;
+  createdAt: string;
+}
+
+export interface AdminAuditLogQuery extends PageQuery {
+  action?: string;
+  targetType?: string;
+  targetId?: string;
 }
 
 export interface PasswordResetRecord {
@@ -58,6 +91,7 @@ export interface SpaceBuildsDatabase {
   catalogSeedVersion?: number;
   adminCredentialHash: string | null;
   adminSetupConsumed?: boolean;
+  adminTotp?: AdminTotpConfig;
   orderSequence?: number;
   storeProfile: StoreProfile;
   themes: ThemeConfig[];
@@ -78,6 +112,8 @@ export interface SpaceBuildsDatabase {
   referralLedger: ReferralLedgerEntry[];
   passwordResetTokens?: PasswordResetRecord[];
   processedWebhookEvents?: ProcessedWebhookEvent[];
+  orderTrackingTokenHashes?: Record<string, string>;
+  adminAuditLogs?: AdminAuditLogEntry[];
 }
 
 export interface PageQuery {
@@ -137,12 +173,20 @@ export interface StoreTransaction {
   findOrderByPaymentSession(sessionId: string): Promise<Order | null>;
   insertOrder(order: Order): Promise<void>;
   updateOrder(order: Order, expectedVersion?: number): Promise<void>;
+  setOrderTrackingTokenHash(orderNumber: string, tokenHash: string | null): Promise<void>;
   findCustomerById(id: string): Promise<CustomerRecord | null>;
   findCustomerByEmail(email: string): Promise<CustomerRecord | null>;
   findCustomerByReferralCode(code: string): Promise<CustomerRecord | null>;
   insertCustomer(record: CustomerRecord): Promise<void>;
   updateCustomer(record: CustomerRecord, expectedVersion?: number): Promise<void>;
+  anonymizeOrdersForCustomer(
+    customerId: string,
+    customerEmail: string,
+    anonymizedEmail: string
+  ): Promise<number>;
+  deleteSavedBuildsForCustomer(customerId: string): Promise<number>;
   consumePasswordResetToken(id: string, consumedAt: string): Promise<boolean>;
+  revokeSessionsForSubject(sub: string, role?: SessionRecord['role']): Promise<number>;
   recordWebhookEvent(event: ProcessedWebhookEvent): Promise<boolean>;
   insertReferralLedgerEntry(entry: ReferralLedgerEntry): Promise<void>;
   updateReferralLedgerEntry(entry: ReferralLedgerEntry, expectedVersion?: number): Promise<void>;
@@ -206,6 +250,8 @@ export interface StoreRepository {
   ): Promise<{ totalOrders: number; totalBundleSavings: number }>;
   insertOrder(order: Order): Promise<void>;
   updateOrder(order: Order, expectedVersion?: number): Promise<void>;
+  setOrderTrackingTokenHash(orderNumber: string, tokenHash: string | null): Promise<void>;
+  getOrderTrackingTokenHash(orderNumber: string): Promise<string | null>;
 
   // Targeted Customer queries & writes
   findCustomerById(id: string): Promise<CustomerRecord | null>;
@@ -245,10 +291,15 @@ export interface StoreRepository {
   updateReferralLedgerEntry(entry: ReferralLedgerEntry, expectedVersion?: number): Promise<void>;
   voidPendingReferralsForOrder(orderNumber: string): Promise<number>;
 
+  // Immutable admin audit logs (append + paginated read only)
+  appendAdminAuditLog(entry: AdminAuditLogEntry): Promise<void>;
+  listAdminAuditLogs(query?: AdminAuditLogQuery): Promise<PaginatedResult<AdminAuditLogEntry>>;
+
   // Server-side sessions (hashed opaque tokens)
   createSession(record: SessionRecord): Promise<void>;
   findSession(tokenHash: string): Promise<SessionRecord | null>;
   deleteSession(tokenHash: string): Promise<void>;
+  revokeSessionsForSubject(sub: string, role?: SessionRecord['role']): Promise<number>;
   checkHealth?(): Promise<boolean>;
   close?(): Promise<void>;
 }

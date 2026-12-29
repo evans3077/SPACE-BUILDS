@@ -117,8 +117,12 @@ export function applySecurityAndCorsMiddleware(env: ValidatedEnvConfig) {
       res.setHeader('Vary', 'Origin');
       if (isOriginAllowed(origin, req, env)) {
         res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+        res.setHeader(
+          'Access-Control-Allow-Headers',
+          'Content-Type, Authorization, X-CSRF-Token, X-Requested-With, X-Order-Tracking-Token'
+        );
         res.setHeader('Access-Control-Max-Age', '600');
       } else if (req.method === 'OPTIONS') {
         res.status(403).json({ error: 'Origin not allowed by CORS policy.' });

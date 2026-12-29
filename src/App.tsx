@@ -656,9 +656,12 @@ export const App: React.FC = () => {
               setBuildGroups([]);
               fetchBootstrapAndHome().catch(() => {});
             }}
-            onViewOrderTracking={(num) => {
+            onViewOrderTracking={(num, trackingToken) => {
               setTrackOrderParam(num);
-              navigate(`/track?order=${encodeURIComponent(num)}`);
+              const tokenQuery = trackingToken
+                ? `&token=${encodeURIComponent(trackingToken)}`
+                : '';
+              navigate(`/track?order=${encodeURIComponent(num)}${tokenQuery}`);
             }}
             onOpenPolicy={(policySlug) => navigate(`/policies/${policySlug}`)}
           />

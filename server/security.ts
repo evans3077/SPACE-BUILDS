@@ -151,3 +151,53 @@ export function escapeHtml(str: string): string {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 }
+
+export function generateOrderTrackingToken(): string {
+  return crypto.randomBytes(32).toString('base64url');
+}
+
+export function hashOrderTrackingToken(rawToken: string): string {
+  return crypto.createHash('sha256').update(rawToken.trim(), 'utf8').digest('hex');
+}
+
+export function verifyOrderTrackingToken(
+  rawToken: string | undefined,
+  storedHashHex: string | undefined
+): boolean {
+  if (!rawToken || !storedHashHex) return false;
+  const candidateHex = hashOrderTrackingToken(rawToken);
+  if (candidateHex.length !== storedHashHex.length) return false;
+  const a = Buffer.from(candidateHex, 'hex');
+  const b = Buffer.from(storedHashHex, 'hex');
+  if (a.length === 0 || a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+export function generateCsrfToken(): string {
+  return crypto.randomBytes(24).toString('base64url');
+}
+
+const SENSITIVE_KEY_PATTERN =
+  /(password|passcode|secret|token|hash|authorization|cookie|apiKey|api_key|recoveryCode)/i;
+
+export function redactSensitiveValue(value: unknown, depth = 0): unknown {
+  if (depth > 6 || value === null || value === undefined) return value;
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.slice(0, 50).map((item) => redactSensitiveValue(item, depth + 1));
+  }
+  if (typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (SENSITIVE_KEY_PATTERN.test(k)) {
+        out[k] = '[REDACTED]';
+      } else {
+        out[k] = redactSensitiveValue(v, depth + 1);
+      }
+    }
+    return out;
+  }
+  return String(value);
+}

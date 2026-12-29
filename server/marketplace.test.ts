@@ -349,7 +349,11 @@ test('Stripe webhook HMAC verification confirms pending_payment orders and dedup
     const checkoutJson = (await checkoutRes.json()) as {
       order: { orderNumber: string; paymentStatus: string; status: string };
       payment?: { checkoutUrl?: string; mode: string; provider: string; paymentStatus: string };
+      trackingToken: string;
+      trackingUrl: string;
     };
+    assert.ok(checkoutJson.trackingToken && checkoutJson.trackingToken.length >= 32);
+    assert.ok(checkoutJson.trackingUrl.includes(encodeURIComponent(checkoutJson.trackingToken)));
     assert.equal(checkoutJson.order.paymentStatus, 'pending_payment');
     assert.ok(checkoutJson.payment?.checkoutUrl?.startsWith('https://checkout.stripe.test/'));
 
@@ -409,9 +413,15 @@ test('Stripe webhook HMAC verification confirms pending_payment orders and dedup
     const replayJson = (await replayWebhook.json()) as { duplicate?: boolean };
     assert.equal(replayJson.duplicate, true);
 
-    // Track order confirms paid status
-    const trackRes = await fetch(
+    // Bare order number without token or account auth must be denied
+    const bareTrackRes = await fetch(
       `${baseUrl}/api/orders/track/${encodeURIComponent(checkoutJson.order.orderNumber)}`
+    );
+    assert.equal(bareTrackRes.status, 403);
+
+    // Track order with private guest token confirms paid status
+    const trackRes = await fetch(
+      `${baseUrl}/api/orders/track/${encodeURIComponent(checkoutJson.order.orderNumber)}?token=${encodeURIComponent(checkoutJson.trackingToken)}`
     );
     assert.equal(trackRes.status, 200);
     const trackJson = (await trackRes.json()) as { order: { paymentStatus: string; status: string } };

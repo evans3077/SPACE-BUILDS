@@ -147,12 +147,17 @@ interface OrderTrackViewProps {
 
 export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
   currencies,
-  initialOrderNumber = storeConfig.seo.sampleOrderNumber,
+  initialOrderNumber = '',
   paymentCapabilities,
   paymentRedirectHint = '',
   onNavigate,
 }) => {
-  const [orderNumber, setOrderNumber] = React.useState(initialOrderNumber);
+  const initialToken = React.useMemo(() => {
+    if (typeof window === 'undefined') return '';
+    return new URLSearchParams(window.location.search).get('token') || '';
+  }, []);
+  const [orderNumber, setOrderNumber] = React.useState(initialOrderNumber || storeConfig.seo.sampleOrderNumber);
+  const [trackingToken, setTrackingToken] = React.useState(initialToken);
   const [email, setEmail] = React.useState('');
   const [order, setOrder] = React.useState<Order | null>(null);
   const [loading, setLoading] = React.useState(false);
@@ -182,15 +187,23 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
     return () => window.removeEventListener('scroll', onScroll);
   }, [order?.orderNumber]);
 
-  const handleLookup = async (e?: React.FormEvent, overrideOrderNum?: string) => {
+  const handleLookup = async (
+    e?: React.FormEvent,
+    overrideOrderNum?: string,
+    overrideToken?: string
+  ) => {
     if (e) e.preventDefault();
     const targetNum = (overrideOrderNum ?? orderNumber).trim();
     if (!targetNum) return;
+    const activeToken = (overrideToken ?? trackingToken).trim();
     setLoading(true);
     setError('');
     setActionNotice('');
     try {
-      const q = email.trim() ? `?email=${encodeURIComponent(email.trim())}` : '';
+      const params = new URLSearchParams();
+      if (email.trim()) params.set('email', email.trim());
+      if (activeToken) params.set('token', activeToken);
+      const q = params.toString() ? `?${params.toString()}` : '';
       const res = await apiRequest<{ order: Order }>(
         `/api/orders/track/${encodeURIComponent(targetNum)}${q}`
       );
@@ -204,8 +217,19 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
   };
 
   React.useEffect(() => {
-    setOrderNumber(initialOrderNumber);
+    if (typeof window !== 'undefined') {
+      const urlToken = new URLSearchParams(window.location.search).get('token') || '';
+      if (urlToken) {
+        setTrackingToken(urlToken);
+      }
+      if (initialOrderNumber) {
+        setOrderNumber(initialOrderNumber);
+        void handleLookup(undefined, initialOrderNumber, urlToken);
+      }
+      return;
+    }
     if (initialOrderNumber) {
+      setOrderNumber(initialOrderNumber);
       void handleLookup(undefined, initialOrderNumber);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -221,7 +245,10 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
         payment: { checkoutUrl?: string; message: string };
       }>(`/api/orders/${encodeURIComponent(order.orderNumber)}/retry-payment`, {
         method: 'POST',
-        body: { email: email.trim() || undefined },
+        body: {
+          email: email.trim() || undefined,
+          trackingToken: trackingToken.trim() || undefined,
+        },
       });
       if (res.payment.checkoutUrl) {
         window.location.assign(res.payment.checkoutUrl);
@@ -246,7 +273,10 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
         `/api/orders/${encodeURIComponent(order.orderNumber)}/cancel`,
         {
           method: 'POST',
-          body: { email: email.trim() || undefined },
+          body: {
+            email: email.trim() || undefined,
+            trackingToken: trackingToken.trim() || undefined,
+          },
         }
       );
       setOrder(res.order);
@@ -260,6 +290,7 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
 
   const handleResetTrackSearch = () => {
     setOrder(null);
+    setTrackingToken('');
     setError('');
     setActionNotice('');
     if (typeof window !== 'undefined' && window.location.search) {
@@ -315,7 +346,7 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
           Track Your Order
         </h1>
         <p className="mt-2 text-sm text-[var(--text-secondary)]">
-          Enter your order number (for example, <span className="font-mono-num font-semibold text-[var(--text-primary)]">SB-2026-1042</span>) to view build bench verification and dispatch milestones.
+          For your privacy, view order milestones by opening your private tracking link, signing in to your account, or verifying your order number with the email address used at checkout.
         </p>
 
         {paymentRedirectHint === 'submitted' && order && !isPaid && (
@@ -356,7 +387,7 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
 
           <div className="sm:col-span-5">
             <label htmlFor="track-order-email" className="block text-xs font-semibold text-[var(--text-primary)]">
-              Order Email (Required for retry/cancel if signed out)
+              Order Email (Required if signed out without a private link)
             </label>
             <input
               id="track-order-email"

@@ -5,6 +5,8 @@ import {
   buildPaginatedResult,
   ConcurrencyConflictError,
   normalizePageQuery,
+  type AdminAuditLogEntry,
+  type AdminAuditLogQuery,
   type CustomerListQuery,
   type CustomerRecord,
   type OrderListQuery,
@@ -30,6 +32,8 @@ const TABLE_BACKED_KEYS = [
   'referralLedger',
   'passwordResetTokens',
   'processedWebhookEvents',
+  'orderTrackingTokenHashes',
+  'adminAuditLogs',
 ] as const;
 
 type Queryable = Pick<Pool | PoolClient, 'query'>;
@@ -51,6 +55,8 @@ function attachEmptyCollections(config: SpaceBuildsDatabase): SpaceBuildsDatabas
     referralLedger: [],
     passwordResetTokens: [],
     processedWebhookEvents: [],
+    orderTrackingTokenHashes: {},
+    adminAuditLogs: [],
   };
 }
 
@@ -445,6 +451,73 @@ async function consumeResetTokenRow(
   return (res.rowCount ?? 0) > 0;
 }
 
+async function setOrderTrackingTokenHashRow(
+  client: Queryable,
+  orderNumber: string,
+  tokenHash: string | null
+): Promise<void> {
+  await client.query(
+    `UPDATE sb_orders SET tracking_token_hash = $2, updated_at = NOW()
+     WHERE LOWER(order_number) = LOWER($1)`,
+    [orderNumber.trim(), tokenHash]
+  );
+}
+
+async function queryOrderTrackingTokenHash(
+  client: Queryable,
+  orderNumber: string
+): Promise<string | null> {
+  const res = await client.query<{ tracking_token_hash: string | null }>(
+    `SELECT tracking_token_hash FROM sb_orders WHERE LOWER(order_number) = LOWER($1) LIMIT 1`,
+    [orderNumber.trim()]
+  );
+  return res.rows[0]?.tracking_token_hash ?? null;
+}
+
+async function anonymizeOrdersForCustomerRows(
+  client: Queryable,
+  customerId: string,
+  customerEmail: string,
+  anonymizedEmail: string
+): Promise<number> {
+  const res = await client.query(
+    `UPDATE sb_orders
+     SET customer_email = $3,
+         tracking_token_hash = NULL,
+         payload = jsonb_set(
+           jsonb_set(
+             jsonb_set(payload, '{customerEmail}', to_jsonb($3::text), true),
+             '{customerName}', '"Deleted Customer"'::jsonb, true
+           ),
+           '{shippingAddress}', '"Redacted (Account Deleted)"'::jsonb, true
+         ),
+         version = version + 1,
+         updated_at = NOW()
+     WHERE customer_id = $1 OR LOWER(customer_email) = LOWER($2)`,
+    [customerId, customerEmail.trim(), anonymizedEmail]
+  );
+  return res.rowCount ?? 0;
+}
+
+async function deleteSavedBuildsForCustomerRows(
+  client: Queryable,
+  customerId: string
+): Promise<number> {
+  const res = await client.query(`DELETE FROM sb_saved_builds WHERE customer_id = $1`, [customerId]);
+  return res.rowCount ?? 0;
+}
+
+async function revokeSessionsForSubjectRows(
+  client: Queryable,
+  sub: string,
+  role?: SessionRecord['role']
+): Promise<number> {
+  const res = role
+    ? await client.query(`DELETE FROM sb_sessions WHERE sub = $1 AND role = $2`, [sub, role])
+    : await client.query(`DELETE FROM sb_sessions WHERE sub = $1`, [sub]);
+  return res.rowCount ?? 0;
+}
+
 function createTxHandle(client: PoolClient): StoreTransaction {
   return {
     nextOrderNumber: () => queryNextOrderNumber(client),
@@ -452,13 +525,20 @@ function createTxHandle(client: PoolClient): StoreTransaction {
     findOrderByPaymentSession: (sessionId) => queryOrderByPaymentSession(client, sessionId),
     insertOrder: (order) => insertOrderRow(client, order),
     updateOrder: (order, expectedVersion) => updateOrderRow(client, order, expectedVersion),
+    setOrderTrackingTokenHash: (orderNumber, tokenHash) =>
+      setOrderTrackingTokenHashRow(client, orderNumber, tokenHash),
     findCustomerById: (id) => queryCustomerById(client, id),
     findCustomerByEmail: (email) => queryCustomerByEmail(client, email),
     findCustomerByReferralCode: (code) => queryCustomerByReferralCode(client, code),
     insertCustomer: (record) => insertCustomerRow(client, record),
     updateCustomer: (record, expectedVersion) =>
       updateCustomerRow(client, record, expectedVersion),
+    anonymizeOrdersForCustomer: (customerId, customerEmail, anonymizedEmail) =>
+      anonymizeOrdersForCustomerRows(client, customerId, customerEmail, anonymizedEmail),
+    deleteSavedBuildsForCustomer: (customerId) =>
+      deleteSavedBuildsForCustomerRows(client, customerId),
     consumePasswordResetToken: (id, consumedAt) => consumeResetTokenRow(client, id, consumedAt),
+    revokeSessionsForSubject: (sub, role) => revokeSessionsForSubjectRows(client, sub, role),
     recordWebhookEvent: (event) => insertWebhookEventRow(client, event),
     insertReferralLedgerEntry: (entry) => insertReferralLedgerRow(client, entry),
     updateReferralLedgerEntry: (entry, expectedVersion) =>
@@ -766,6 +846,14 @@ export class PostgresStoreAdapter implements StoreRepository {
     await updateOrderRow(this.pool, order, expectedVersion);
   }
 
+  async setOrderTrackingTokenHash(orderNumber: string, tokenHash: string | null): Promise<void> {
+    await setOrderTrackingTokenHashRow(this.pool, orderNumber, tokenHash);
+  }
+
+  async getOrderTrackingTokenHash(orderNumber: string): Promise<string | null> {
+    return queryOrderTrackingTokenHash(this.pool, orderNumber);
+  }
+
   // ---------------------------------------------------------------------------
   // Targeted Customer queries & writes
   // ---------------------------------------------------------------------------
@@ -1053,6 +1141,103 @@ export class PostgresStoreAdapter implements StoreRepository {
   }
 
   // ---------------------------------------------------------------------------
+  // Immutable Admin Audit Logs (append + paginated read only)
+  // ---------------------------------------------------------------------------
+  async appendAdminAuditLog(entry: AdminAuditLogEntry): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO sb_admin_audit_logs (
+         id, actor_sub, actor_role, actor_email, action, target_type, target_id,
+         before_json, after_json, metadata, ip_address, created_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10::jsonb, $11, $12::timestamptz)`,
+      [
+        entry.id,
+        entry.actorSub,
+        entry.actorRole,
+        entry.actorEmail,
+        entry.action,
+        entry.targetType,
+        entry.targetId ?? null,
+        entry.before !== undefined ? JSON.stringify(entry.before) : null,
+        entry.after !== undefined ? JSON.stringify(entry.after) : null,
+        entry.metadata !== undefined ? JSON.stringify(entry.metadata) : null,
+        entry.ipAddress ?? null,
+        entry.createdAt,
+      ]
+    );
+  }
+
+  async listAdminAuditLogs(
+    query: AdminAuditLogQuery = {}
+  ): Promise<PaginatedResult<AdminAuditLogEntry>> {
+    const { page, pageSize, offset } = normalizePageQuery(query);
+    const clauses: string[] = [];
+    const params: unknown[] = [];
+
+    if (query.action?.trim()) {
+      params.push(query.action.trim());
+      clauses.push(`action = $${params.length}`);
+    }
+    if (query.targetType?.trim()) {
+      params.push(query.targetType.trim());
+      clauses.push(`target_type = $${params.length}`);
+    }
+    if (query.targetId?.trim()) {
+      params.push(query.targetId.trim());
+      clauses.push(`target_id = $${params.length}`);
+    }
+
+    const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    const countRes = await this.pool.query<{ total: string }>(
+      `SELECT COUNT(*)::text AS total FROM sb_admin_audit_logs ${whereSql}`,
+      params
+    );
+    const total = Number(countRes.rows[0]?.total ?? 0);
+
+    const listParams = [...params, pageSize, offset];
+    const itemsRes = await this.pool.query<{
+      id: string;
+      actor_sub: string;
+      actor_role: string;
+      actor_email: string;
+      action: string;
+      target_type: string;
+      target_id: string | null;
+      before_json: unknown;
+      after_json: unknown;
+      metadata: Record<string, unknown> | null;
+      ip_address: string | null;
+      created_at: Date | string;
+    }>(
+      `SELECT id, actor_sub, actor_role, actor_email, action, target_type, target_id,
+              before_json, after_json, metadata, ip_address, created_at
+       FROM sb_admin_audit_logs ${whereSql}
+       ORDER BY created_at DESC
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      listParams
+    );
+
+    return buildPaginatedResult(
+      itemsRes.rows.map((r) => ({
+        id: r.id,
+        actorSub: r.actor_sub,
+        actorRole: r.actor_role,
+        actorEmail: r.actor_email,
+        action: r.action,
+        targetType: r.target_type,
+        targetId: r.target_id ?? undefined,
+        before: r.before_json ?? undefined,
+        after: r.after_json ?? undefined,
+        metadata: r.metadata ?? undefined,
+        ipAddress: r.ip_address ?? undefined,
+        createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+      })),
+      total,
+      page,
+      pageSize
+    );
+  }
+
+  // ---------------------------------------------------------------------------
   // Server-side Sessions
   // ---------------------------------------------------------------------------
   async createSession(record: SessionRecord): Promise<void> {
@@ -1092,6 +1277,10 @@ export class PostgresStoreAdapter implements StoreRepository {
 
   async deleteSession(tokenHash: string): Promise<void> {
     await this.pool.query(`DELETE FROM sb_sessions WHERE token_hash = $1`, [tokenHash]);
+  }
+
+  async revokeSessionsForSubject(sub: string, role?: SessionRecord['role']): Promise<number> {
+    return revokeSessionsForSubjectRows(this.pool, sub, role);
   }
 
   async checkHealth(): Promise<boolean> {

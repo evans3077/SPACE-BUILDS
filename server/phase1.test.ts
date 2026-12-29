@@ -92,6 +92,8 @@ test('createPaymentAdapter never falls back to simulated/manual payments in prod
     allowedOrigins: ['https://store.example.com'],
     adminPasscode: '',
     adminSetupToken: '',
+    adminTotpEncryptionKey: '',
+    adminRequire2fa: false,
     storageAdapter: 'postgres',
     databaseUrl: 'postgresql://user:pass@db.example.com:5432/prod',
     paymentProvider: 'manual_demo',

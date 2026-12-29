@@ -6,6 +6,7 @@ import {
   Check,
   Copy,
   Cpu,
+  Download,
   Gamepad2,
   Gift,
   KeyRound,
@@ -131,6 +132,11 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
   const [copyBuildFallback, setCopyBuildFallback] = React.useState<{ id: string; url: string } | null>(null);
   const [copiedPromoCode, setCopiedPromoCode] = React.useState<string | null>(null);
   const [copyPromoFailed, setCopyPromoFailed] = React.useState<string | null>(null);
+  const [privacyNotice, setPrivacyNotice] = React.useState('');
+  const [privacyError, setPrivacyError] = React.useState('');
+  const [privacyBusy, setPrivacyBusy] = React.useState(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = React.useState(false);
+  const [deletePassword, setDeletePassword] = React.useState('');
 
   React.useEffect(() => {
     setMode(initialMode);
@@ -247,6 +253,67 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
       // ignore network errors; the cookie is cleared server-side when possible
     }
     onLogout();
+  };
+
+  const handleLogoutAllDevices = async () => {
+    setPrivacyBusy(true);
+    setPrivacyError('');
+    setPrivacyNotice('');
+    try {
+      await apiRequest('/api/auth/logout-all', { method: 'POST' });
+      onLogout();
+    } catch (err) {
+      setPrivacyError((err as Error).message);
+    } finally {
+      setPrivacyBusy(false);
+    }
+  };
+
+  const handleExportMyData = async () => {
+    setPrivacyBusy(true);
+    setPrivacyError('');
+    setPrivacyNotice('');
+    try {
+      const payload = await apiRequest<Record<string, unknown>>('/api/account/export');
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `space-builds-account-export-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setPrivacyNotice('Your account data export (JSON) has been downloaded.');
+    } catch (err) {
+      setPrivacyError((err as Error).message);
+    } finally {
+      setPrivacyBusy(false);
+    }
+  };
+
+  const handleDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deletePassword) {
+      setPrivacyError('Enter your current password to confirm account deletion.');
+      return;
+    }
+    setPrivacyBusy(true);
+    setPrivacyError('');
+    setPrivacyNotice('');
+    try {
+      await apiRequest('/api/account/me', {
+        method: 'DELETE',
+        body: { password: deletePassword },
+      });
+      setDeleteDialogOpen(false);
+      setDeletePassword('');
+      onLogout();
+    } catch (err) {
+      setPrivacyError((err as Error).message);
+    } finally {
+      setPrivacyBusy(false);
+    }
   };
 
   if (!customer) {
@@ -596,16 +663,107 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
           <p className="text-xs text-[var(--text-secondary)]">{customer.email}</p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleLogout}
-          className="inline-flex h-10 items-center gap-2 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 text-xs font-semibold text-[var(--text-primary)] hover:border-red-500"
-          style={{ borderRadius: 'var(--radius-button)' }}
-        >
-          <LogOut className="h-4 w-4" />
-          Sign Out
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={privacyBusy}
+            onClick={handleExportMyData}
+            className="inline-flex h-10 items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)] disabled:opacity-60"
+            style={{ borderRadius: 'var(--radius-button)' }}
+          >
+            <Download className="h-3.5 w-3.5" />
+            Export Data
+          </button>
+          <button
+            type="button"
+            disabled={privacyBusy}
+            onClick={handleLogoutAllDevices}
+            className="inline-flex h-10 items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)] disabled:opacity-60"
+            style={{ borderRadius: 'var(--radius-button)' }}
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Sign Out All Devices
+          </button>
+          <button
+            type="button"
+            disabled={privacyBusy}
+            onClick={handleLogout}
+            className="inline-flex h-10 items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-red-500 disabled:opacity-60"
+            style={{ borderRadius: 'var(--radius-button)' }}
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Sign Out
+          </button>
+          <button
+            type="button"
+            disabled={privacyBusy}
+            onClick={() => {
+              setDeleteDialogOpen((prev) => !prev);
+              setPrivacyError('');
+              setPrivacyNotice('');
+            }}
+            className="inline-flex h-10 items-center gap-1.5 border border-red-500/40 bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--status-danger-ink)] hover:border-red-500 disabled:opacity-60"
+            style={{ borderRadius: 'var(--radius-button)' }}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Delete Account
+          </button>
+        </div>
       </div>
+
+      {privacyNotice && (
+        <p className="mt-3 text-xs font-medium text-[var(--status-success-ink)]">{privacyNotice}</p>
+      )}
+      {privacyError && (
+        <p className="mt-3 text-xs font-medium text-[var(--status-danger-ink)]" role="alert">
+          {privacyError}
+        </p>
+      )}
+      {deleteDialogOpen && (
+        <form
+          onSubmit={handleDeleteAccount}
+          className="mt-4 border border-red-500/40 bg-red-500/5 p-4"
+          style={{ borderRadius: 'var(--radius-card)' }}
+        >
+          <p className="text-xs font-semibold text-[var(--status-danger-ink)]">
+            Confirm Account Deletion
+          </p>
+          <p className="mt-1 text-xs text-[var(--text-secondary)]">
+            This permanently anonymizes your profile and removes your saved builds while retaining legally required financial order totals. Enter your password to confirm.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <input
+              type="password"
+              required
+              value={deletePassword}
+              onChange={(e) => setDeletePassword(e.target.value)}
+              placeholder="Current password"
+              aria-label="Current password to confirm account deletion"
+              className="h-10 flex-1 min-w-[200px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs"
+              style={{ borderRadius: 'var(--radius-button)' }}
+            />
+            <button
+              type="submit"
+              disabled={privacyBusy}
+              className="inline-flex h-10 items-center px-4 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 disabled:opacity-60"
+              style={{ borderRadius: 'var(--radius-button)' }}
+            >
+              {privacyBusy ? 'Deleting...' : 'Permanently Delete'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteDialogOpen(false);
+                setDeletePassword('');
+              }}
+              className="inline-flex h-10 items-center border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold"
+              style={{ borderRadius: 'var(--radius-button)' }}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
 
       {/* Activity & Savings Insights */}
       {overview && (

@@ -4,6 +4,8 @@ import type { Order, ReferralLedgerEntry, SavedBuild } from '../../src/types';
 import {
   buildPaginatedResult,
   normalizePageQuery,
+  type AdminAuditLogEntry,
+  type AdminAuditLogQuery,
   type CustomerListQuery,
   type CustomerRecord,
   type OrderListQuery,
@@ -132,6 +134,12 @@ export class LocalJsonStoreAdapter implements StoreRepository {
           );
           if (idx >= 0) current.orders[idx] = order;
         },
+        setOrderTrackingTokenHash: async (orderNumber, tokenHash) => {
+          if (!current.orderTrackingTokenHashes) current.orderTrackingTokenHashes = {};
+          const key = orderNumber.trim().toLowerCase();
+          if (tokenHash) current.orderTrackingTokenHashes[key] = tokenHash;
+          else delete current.orderTrackingTokenHashes[key];
+        },
         findCustomerById: async (id) => current.customers.find((c) => c.id === id) ?? null,
         findCustomerByEmail: async (email) => {
           const target = email.trim().toLowerCase();
@@ -148,6 +156,27 @@ export class LocalJsonStoreAdapter implements StoreRepository {
           const idx = current.customers.findIndex((c) => c.id === record.id);
           if (idx >= 0) current.customers[idx] = record;
         },
+        anonymizeOrdersForCustomer: async (customerId, customerEmail, anonymizedEmail) => {
+          const targetEmail = customerEmail.trim().toLowerCase();
+          let count = 0;
+          for (const order of current.orders) {
+            if (order.customerId === customerId || order.customerEmail.toLowerCase() === targetEmail) {
+              order.customerEmail = anonymizedEmail;
+              order.customerName = 'Deleted Customer';
+              order.shippingAddress = 'Redacted (Account Deleted)';
+              if (current.orderTrackingTokenHashes) {
+                delete current.orderTrackingTokenHashes[order.orderNumber.toLowerCase()];
+              }
+              count += 1;
+            }
+          }
+          return count;
+        },
+        deleteSavedBuildsForCustomer: async (customerId) => {
+          const before = current.savedBuilds.length;
+          current.savedBuilds = current.savedBuilds.filter((b) => b.customerId !== customerId);
+          return before - current.savedBuilds.length;
+        },
         consumePasswordResetToken: async (id, consumedAt) => {
           const rec = (current.passwordResetTokens || []).find((r) => r.id === id);
           if (rec && !rec.consumedAt) {
@@ -156,6 +185,7 @@ export class LocalJsonStoreAdapter implements StoreRepository {
           }
           return false;
         },
+        revokeSessionsForSubject: async (sub, role) => this.revokeSessionsSync(sub, role),
         recordWebhookEvent: async (event) => {
           if (!Array.isArray(current.processedWebhookEvents)) {
             current.processedWebhookEvents = [];
@@ -535,6 +565,62 @@ export class LocalJsonStoreAdapter implements StoreRepository {
     return count;
   }
 
+  async setOrderTrackingTokenHash(orderNumber: string, tokenHash: string | null): Promise<void> {
+    await this.mutate((db) => {
+      if (!db.orderTrackingTokenHashes) db.orderTrackingTokenHashes = {};
+      const key = orderNumber.trim().toLowerCase();
+      if (tokenHash) db.orderTrackingTokenHashes[key] = tokenHash;
+      else delete db.orderTrackingTokenHashes[key];
+    });
+  }
+
+  async getOrderTrackingTokenHash(orderNumber: string): Promise<string | null> {
+    const key = orderNumber.trim().toLowerCase();
+    return this.getSnapshot().orderTrackingTokenHashes?.[key] ?? null;
+  }
+
+  async appendAdminAuditLog(entry: AdminAuditLogEntry): Promise<void> {
+    await this.mutate((db) => {
+      if (!Array.isArray(db.adminAuditLogs)) db.adminAuditLogs = [];
+      db.adminAuditLogs.unshift(entry);
+      if (db.adminAuditLogs.length > 5000) {
+        db.adminAuditLogs = db.adminAuditLogs.slice(0, 5000);
+      }
+    });
+  }
+
+  async listAdminAuditLogs(
+    query: AdminAuditLogQuery = {}
+  ): Promise<PaginatedResult<AdminAuditLogEntry>> {
+    const { page, pageSize, offset } = normalizePageQuery(query);
+    let items = [...(this.getSnapshot().adminAuditLogs || [])];
+    if (query.action?.trim()) {
+      const action = query.action.trim();
+      items = items.filter((e) => e.action === action);
+    }
+    if (query.targetType?.trim()) {
+      const targetType = query.targetType.trim();
+      items = items.filter((e) => e.targetType === targetType);
+    }
+    if (query.targetId?.trim()) {
+      const targetId = query.targetId.trim();
+      items = items.filter((e) => e.targetId === targetId);
+    }
+    items.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    return buildPaginatedResult(items.slice(offset, offset + pageSize), items.length, page, pageSize);
+  }
+
+  private revokeSessionsSync(sub: string, role?: SessionRecord['role']): number {
+    let count = 0;
+    for (const [hash, record] of this.sessions) {
+      if (record.sub === sub && (!role || record.role === role)) {
+        this.sessions.delete(hash);
+        count += 1;
+      }
+    }
+    return count;
+  }
+
   async createSession(record: SessionRecord): Promise<void> {
     const now = Date.now();
     for (const [hash, existing] of this.sessions) {
@@ -557,6 +643,10 @@ export class LocalJsonStoreAdapter implements StoreRepository {
 
   async deleteSession(tokenHash: string): Promise<void> {
     this.sessions.delete(tokenHash);
+  }
+
+  async revokeSessionsForSubject(sub: string, role?: SessionRecord['role']): Promise<number> {
+    return this.revokeSessionsSync(sub, role);
   }
 
   async checkHealth(): Promise<boolean> {

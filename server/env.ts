@@ -15,6 +15,8 @@ export interface ValidatedEnvConfig {
   allowedOrigins: string[];
   adminPasscode: string;
   adminSetupToken: string;
+  adminTotpEncryptionKey: string;
+  adminRequire2fa: boolean;
   storageAdapter: StorageAdapterType;
   databaseUrl: string;
   paymentProvider: PaymentProviderType;
@@ -206,6 +208,8 @@ export function validateEnvConfig(env: NodeJS.ProcessEnv = process.env): Validat
     allowedOrigins: allowedOriginsRaw,
     adminPasscode: (env.ADMIN_PASSCODE || '').trim(),
     adminSetupToken: (env.ADMIN_SETUP_TOKEN || '').trim(),
+    adminTotpEncryptionKey: (env.ADMIN_TOTP_ENCRYPTION_KEY || '').trim(),
+    adminRequire2fa: parseBooleanFlag(env.ADMIN_REQUIRE_2FA),
     storageAdapter,
     databaseUrl,
     paymentProvider,
