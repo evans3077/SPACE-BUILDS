@@ -27,11 +27,14 @@ import { LocalJsonStoreAdapter } from './adapters/localJsonAdapter';
 import { PostgresStoreAdapter } from './adapters/postgresAdapter';
 import {
   ConcurrencyConflictError,
+  InsufficientStockError,
   type AdminAuditLogEntry,
   type AdminAuditLogQuery,
   type AdminTotpConfig,
   type CustomerListQuery,
   type CustomerRecord,
+  type EmailVerificationRecord,
+  type InventoryAdjustmentQuery,
   type OrderListQuery,
   type PaginatedResult,
   type PasswordResetRecord,
@@ -40,6 +43,7 @@ import {
   type SavedBuildListQuery,
   type SessionRecord,
   type SpaceBuildsDatabase,
+  type StockLineRequest,
   type StoreRepository,
   type StoreTransaction,
   type WebhookEventClaimResult,
@@ -48,14 +52,17 @@ import {
 import { validateEnvConfig, type AppMode } from './env';
 import { buildValidatedColorScheme, hashPassword } from './security';
 import { SEED_CATALOG } from './seedCatalog';
+import { createDefaultShippingRules } from './shipping';
 
-export { ConcurrencyConflictError };
+export { ConcurrencyConflictError, InsufficientStockError };
 export type {
   AdminAuditLogEntry,
   AdminAuditLogQuery,
   AdminTotpConfig,
   CustomerListQuery,
   CustomerRecord,
+  EmailVerificationRecord,
+  InventoryAdjustmentQuery,
   OrderListQuery,
   PaginatedResult,
   PasswordResetRecord,
@@ -64,6 +71,7 @@ export type {
   SavedBuildListQuery,
   SessionRecord,
   SpaceBuildsDatabase,
+  StockLineRequest,
   StoreRepository,
   StoreTransaction,
   WebhookEventClaimResult,
@@ -1627,6 +1635,10 @@ export function normalizeLoadedDatabase(
     parsed.storefrontFaqs = DEFAULT_STOREFRONT_FAQS.map((faq) => ({ ...faq }));
   }
 
+  if (!parsed.shippingRules || !Array.isArray(parsed.shippingRules.zones) || parsed.shippingRules.zones.length === 0) {
+    parsed.shippingRules = createDefaultShippingRules(parsed.storeProfile?.city || 'Austin, TX');
+  }
+
   return parsed;
 }
 
@@ -1893,6 +1905,42 @@ export function revokeSessionsForSubject(
   role?: SessionRecord['role']
 ): Promise<number> {
   return getRepository().revokeSessionsForSubject(sub, role);
+}
+
+export function ensureInventoryItems(
+  items: Array<{ sku: string; onHandQty: number; lowStockThreshold?: number }>
+): Promise<void> {
+  return getRepository().ensureInventoryItems(items);
+}
+
+export function listInventoryItems() {
+  return getRepository().listInventoryItems();
+}
+
+export function getInventoryItem(sku: string) {
+  return getRepository().getInventoryItem(sku);
+}
+
+export function listStockReservationsForOrder(orderNumber: string) {
+  return getRepository().listStockReservationsForOrder(orderNumber);
+}
+
+export function listInventoryAdjustments(query?: InventoryAdjustmentQuery) {
+  return getRepository().listInventoryAdjustments(query);
+}
+
+export function releaseExpiredStockReservations(nowIso?: string): Promise<number> {
+  return getRepository().releaseExpiredStockReservations(nowIso);
+}
+
+export function setProductStockFromAdmin(params: {
+  sku: string;
+  onHandQty: number;
+  lowStockThreshold?: number;
+  actor?: string;
+  note?: string;
+}) {
+  return getRepository().setProductStockFromAdmin(params);
 }
 
 export function getCategorySummaries(db: SpaceBuildsDatabase): CategorySummary[] {

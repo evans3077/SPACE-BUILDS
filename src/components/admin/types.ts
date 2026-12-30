@@ -5,11 +5,13 @@ import type {
   CurrencyConfig,
   CustomBuild,
   CustomerPromotion,
+  FulfillmentStatus,
   LegalDocument,
   Order,
   Product,
   ReferralLedgerEntry,
   ReferralRuleConfig,
+  ShippingRuleConfig,
   SocialAccount,
   StorefrontFaqItem,
   StorefrontFaqTopic,
@@ -35,6 +37,7 @@ export interface AdminOverviewPayload {
   builds: CustomBuild[];
   orders: Order[];
   promotions: CustomerPromotion[];
+  shippingRules?: ShippingRuleConfig;
 }
 
 export type AdminTab =
@@ -102,6 +105,10 @@ export interface ProductEditDraft {
 
 export interface OrderStatusDraft {
   status: Order['status'];
+  fulfillmentStatus: FulfillmentStatus;
+  carrierName: string;
+  trackingNumber: string;
+  notifyCustomer: boolean;
   note: string;
   location: string;
 }

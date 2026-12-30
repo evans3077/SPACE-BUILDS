@@ -6,16 +6,23 @@ import type {
   CartQuoteRequest,
   CurrencyCode,
   CustomBuild,
+  FulfillmentStatus,
+  InventoryAdjustmentReason,
   LegalDocument,
   Order,
   Product,
   ReferralRuleConfig,
   SavedBuild,
+  ShippingRuleConfig,
   SocialAccount,
   StorefrontFaqItem,
   StorefrontFaqTopic,
   ThemeKey,
 } from '../src/types';
+import {
+  getEffectiveFulfillmentStatus,
+  toLegacyStatusFromFulfillment,
+} from '../src/lib/orderStatus';
 import {
   getTopicLabelForFaqTopic,
   sanitizeFaqRelatedPath,
@@ -39,6 +46,13 @@ import {
   type PaymentAdapter,
 } from './payments';
 import { calculateCartQuote, getAllowedSwapProductsForSlot, validateStrictCategorySwap } from './pricing';
+import { createDefaultShippingRules, quoteShippingForCart, validateShippingRulesInput } from './shipping';
+import {
+  EMAIL_TEMPLATE_KEYS,
+  renderTransactionalEmail,
+  type EmailTemplateKey,
+  type EmailTemplatePayloadMap,
+} from './emailTemplates';
 import {
   buildValidatedColorScheme,
   generateCsrfToken,
@@ -89,6 +103,7 @@ import {
   createSession,
   deleteSavedBuild,
   deleteSession,
+  ensureInventoryItems,
   findCustomerByEmail,
   findCustomerById,
   findCustomerByReferralCode,
@@ -107,18 +122,24 @@ import {
   getRepository,
   insertCustomer,
   insertSavedBuild,
+  InsufficientStockError,
   issuePasswordResetToken,
   listActivePasswordResetTokens,
   listAdminAuditLogs,
   listCustomers,
+  listInventoryAdjustments,
+  listInventoryItems,
   listOrders,
   listOrdersSince,
   listReferralLedger,
   listSavedBuilds,
+  listStockReservationsForOrder,
   listWebhookEvents,
   mutateDb,
+  releaseExpiredStockReservations,
   revokeSessionsForSubject,
   saveDb,
+  setProductStockFromAdmin,
   updateOrder,
   updateReferralLedgerEntry,
   updateSavedBuild,
@@ -416,6 +437,63 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
   const paymentAdapter = options.paymentAdapter || createPaymentAdapter(env);
   const app = express();
 
+  const sendBrandedEmail = async <K extends EmailTemplateKey>(
+    to: string,
+    template: K,
+    data: EmailTemplatePayloadMap[K]
+  ): Promise<void> => {
+    const db = getDb();
+    const rendered = renderTransactionalEmail(
+      template,
+      { storeProfile: db.storeProfile, primaryHex: db.brandColors?.primaryHex },
+      data
+    );
+    await emailAdapter.send({
+      to,
+      subject: rendered.subject,
+      text: rendered.text,
+      html: rendered.html,
+    });
+  };
+
+  const getInventoryOverlay = async () => {
+    const db = getDb();
+    await ensureInventoryItems(
+      db.products.map((p) => ({
+        sku: p.sku,
+        onHandQty: Math.max(0, Math.floor(p.stockQty ?? 0)),
+        lowStockThreshold: p.lowStockThreshold ?? 5,
+      }))
+    );
+    const items = await listInventoryItems();
+    return new Map(items.map((i) => [i.sku.toUpperCase(), i]));
+  };
+
+  const enrichProductsWithStock = async (products: Product[]): Promise<Product[]> => {
+    const map = await getInventoryOverlay();
+    return products.map((p) => {
+      const inv = map.get(p.sku.toUpperCase());
+      if (!inv) return p;
+      const availableQty = Math.max(0, inv.onHandQty - inv.reservedQty);
+      return {
+        ...p,
+        stockQty: inv.onHandQty,
+        reservedQty: inv.reservedQty,
+        availableQty,
+        lowStockThreshold: inv.lowStockThreshold,
+      };
+    });
+  };
+
+  // Safe CSV cell escaper that prevents spreadsheet formula execution
+  const csvCell = (raw: unknown): string => {
+    let str = String(raw ?? '');
+    if (/^[=+\-@\t\r]/.test(str)) {
+      str = `'${str}`;
+    }
+    return `"${str.replace(/"/g, '""')}"`;
+  };
+
   app.set('trust proxy', 1);
   app.use(applySecurityAndCorsMiddleware(env));
 
@@ -685,7 +763,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     });
   });
 
-  app.get('/api/catalog/products', (req, res) => {
+  app.get('/api/catalog/products', async (req, res) => {
     const db = getDb();
     const category = String(req.query.category || '').trim().toLowerCase();
     const subcategory = String(req.query.subcategory || '').trim().toLowerCase();
@@ -801,8 +879,10 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
         ? items.slice((page - 1) * limit, page * limit)
         : items;
 
+    const enrichedItems = await enrichProductsWithStock(pagedItems);
+
     res.json({
-      products: pagedItems,
+      products: enrichedItems,
       totalCount,
       page,
       totalPages,
@@ -814,29 +894,30 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     });
   });
 
-  app.get('/api/catalog/products/:slugOrSku', (req, res) => {
+  app.get('/api/catalog/products/:slugOrSku', async (req, res) => {
     const db = getDb();
     const key = req.params.slugOrSku;
-    const product = db.products.find(
+    const rawProduct = db.products.find(
       (p) => p.isActive && (p.slug === key || p.sku.toLowerCase() === key.toLowerCase())
     );
-    if (!product) {
+    if (!rawProduct) {
       res.status(404).json({ error: 'Product not found.' });
       return;
     }
 
     const bySku = new Map(db.products.filter((p) => p.isActive).map((p) => [p.sku, p]));
-    let relatedProducts = product.relatedAddOnSkus
+    let rawRelatedProducts = rawProduct.relatedAddOnSkus
       .map((sku) => bySku.get(sku))
-      .filter((p): p is Product => Boolean(p && p.sku !== product.sku));
+      .filter((p): p is Product => Boolean(p && p.sku !== rawProduct.sku));
 
     // Guarantee every product listing surfaces helpful related add-ons
-    if (relatedProducts.length === 0) {
-      relatedProducts = db.products
-        .filter((p) => p.isActive && p.sku !== product.sku && p.categorySlug !== product.categorySlug)
+    if (rawRelatedProducts.length === 0) {
+      rawRelatedProducts = db.products
+        .filter((p) => p.isActive && p.sku !== rawProduct.sku && p.categorySlug !== rawProduct.categorySlug)
         .slice(0, 4);
     }
 
+    const [product, ...relatedProducts] = await enrichProductsWithStock([rawProduct, ...rawRelatedProducts]);
     res.json({ product, relatedProducts });
   });
 
@@ -848,18 +929,21 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       return;
     }
 
-    const bySku = new Map(db.products.filter((p) => p.isActive).map((p) => [p.sku, p]));
+    const enrichedActive = await enrichProductsWithStock(db.products.filter((p) => p.isActive));
+    const bySku = new Map(enrichedActive.map((p) => [p.sku, p]));
     const swapPools: Record<string, Product[]> = {};
     const slotDefaults: Record<string, Product | undefined> = {};
 
     for (const slot of build.slots) {
-      swapPools[slot.id] = getAllowedSwapProductsForSlot(db, build, slot.id);
+      swapPools[slot.id] = getAllowedSwapProductsForSlot(db, build, slot.id).map(
+        (p) => bySku.get(p.sku) || p
+      );
       slotDefaults[slot.id] = bySku.get(slot.defaultSku) || swapPools[slot.id][0];
     }
 
     const allowedGroupSet = new Set(build.slots.flatMap((s) => s.allowedSwapGroups));
-    const extraCandidates = db.products.filter(
-      (p) => p.isActive && (allowedGroupSet.has(p.swapGroup) || p.builds.includes(build.name))
+    const extraCandidates = enrichedActive.filter(
+      (p) => allowedGroupSet.has(p.swapGroup) || p.builds.includes(build.name)
     );
 
     const sinceIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
@@ -888,6 +972,47 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       return;
     }
     res.json({ valid: true, product: result.product });
+  });
+
+  app.get('/api/shipping/methods', (_req, res) => {
+    const db = getDb();
+    const rules = db.shippingRules || createDefaultShippingRules(db.storeProfile.city);
+    res.json({
+      enabled: rules.enabled,
+      restrictedCountries: rules.restrictedCountries,
+      defaultZoneId: rules.defaultZoneId,
+      reservationTtlMinutes: rules.reservationTtlMinutes,
+      zones: rules.zones.filter((z) => z.isActive),
+      productRules: rules.productRules,
+    });
+  });
+
+  app.post('/api/shipping/quote', (req, res) => {
+    const db = getDb();
+    const body = (req.body || {}) as {
+      currency?: CurrencyCode;
+      countryCode?: string;
+      region?: string;
+      shippingMethodId?: string;
+      subtotalDisplay?: number;
+      items?: Array<{ sku: string; qty: number }>;
+    };
+    const currency =
+      db.currencies.find((c) => c.code === (body.currency || db.storeProfile.baseCurrency)) ||
+      db.currencies[0];
+    const quote = quoteShippingForCart(
+      db.shippingRules,
+      currency,
+      {
+        countryCode: body.countryCode || 'US',
+        region: body.region,
+        shippingMethodId: body.shippingMethodId,
+        subtotalAfterDiscountsDisplay: Math.max(0, Number(body.subtotalDisplay) || 0),
+        items: Array.isArray(body.items) ? body.items : [],
+      },
+      db.storeProfile.city
+    );
+    res.json(quote);
   });
 
   app.post('/api/cart/quote', (req, res) => {
@@ -981,6 +1106,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       customerEmail: string;
       customerName: string;
       shippingAddress: string;
+      shippingCountry?: string;
+      shippingRegion?: string;
+      shippingMethodId?: string;
       referralCodeUsed?: string;
       quoteInput: CartQuoteRequest;
     };
@@ -995,13 +1123,26 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
 
     try {
       const db = getDb();
-      const quote = calculateCartQuote(db, body.quoteInput);
+      const mergedQuoteInput: CartQuoteRequest = {
+        ...body.quoteInput,
+        shippingCountry: body.shippingCountry || body.quoteInput?.shippingCountry,
+        shippingRegion: body.shippingRegion || body.quoteInput?.shippingRegion,
+        shippingMethodId: body.shippingMethodId || body.quoteInput?.shippingMethodId,
+      };
+      const quote = calculateCartQuote(db, mergedQuoteInput);
       const totalLinesCount =
         quote.standaloneLines.length +
         quote.buildResults.reduce((sum, b) => sum + b.lines.length, 0);
 
       if (totalLinesCount === 0) {
         throw new Error('EMPTY_CART');
+      }
+
+      if (quote.shippingQuote && !quote.shippingQuote.allowed) {
+        res.status(400).json({
+          error: quote.shippingQuote.restrictionReason || 'Shipping is unavailable for this destination.',
+        });
+        return;
       }
 
       // Pre-validate exact chargeable minor units BEFORE creating an order row (never inflate charges)
@@ -1028,15 +1169,41 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
         ),
       ];
 
+      // Ensure relational inventory items exist for every product in the catalog before locking
+      await ensureInventoryItems(
+        db.products.map((p) => ({
+          sku: p.sku,
+          onHandQty: Math.max(0, Math.floor(p.stockQty ?? 0)),
+          lowStockThreshold: p.lowStockThreshold ?? 5,
+        }))
+      );
+
       const cleanReferralCode = (body.referralCodeUsed || '').trim().toUpperCase();
       const isDemoMode = paymentAdapter.mode === 'demo_manual';
       const nowIso = new Date().toISOString();
+      const reservationTtlMinutes = Math.max(
+        5,
+        Math.min(120, db.shippingRules?.reservationTtlMinutes ?? 15)
+      );
+      const reservationExpiresAt = new Date(
+        Date.now() + reservationTtlMinutes * 60 * 1000
+      ).toISOString();
       const guestTrackingToken = generateOrderTrackingToken();
       const guestTrackingTokenHash = hashOrderTrackingToken(guestTrackingToken);
+      const selectedShipping = quote.shippingQuote?.selectedMethod;
 
-      // Wrap order sequence, order insert, tracking hash, and optional referral ledger entry in one atomic transaction
+      // Wrap order sequence, atomic stock reservation, order insert, tracking hash, and referral ledger in ONE transaction
       const order = await withTransaction(async (tx) => {
         const orderNumber = await tx.nextOrderNumber();
+
+        // Atomically check & reserve stock across standalone products AND bundle components combined
+        const reservation = await tx.reserveStockForOrder({
+          orderNumber,
+          items: itemsSummary.map((i) => ({ sku: i.sku, qty: i.qty, name: i.name })),
+          expiresAt: reservationExpiresAt,
+          nowIso,
+          actor: auth?.email || body.customerEmail.trim(),
+        });
 
         let attributedReferrerId: string | undefined;
         if (cleanReferralCode && db.referralRules.isEnabled) {
@@ -1056,6 +1223,15 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
           customerEmail: body.customerEmail.trim(),
           customerName: body.customerName.trim(),
           shippingAddress: body.shippingAddress.trim(),
+          shippingCountry: quote.shippingQuote?.countryCode,
+          shippingRegion: quote.shippingQuote?.region,
+          shippingZoneId: selectedShipping?.zoneId,
+          shippingZoneName: selectedShipping?.zoneName,
+          shippingMethodId: selectedShipping?.methodId,
+          shippingMethodName: selectedShipping?.label,
+          shippingCostDisplay: quote.shippingCostDisplay ?? 0,
+          estimatedDeliveryWindow: selectedShipping?.estimatedDeliveryWindow,
+          isLocalPickup: selectedShipping?.isLocalPickup,
           currencyCode: quote.currency.code,
           subtotalDisplay: quote.subtotalDisplay,
           storefrontSaleSavingsDisplay: quote.storefrontSaleSavingsDisplay,
@@ -1063,9 +1239,14 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
           promoDiscountDisplay: quote.promoDiscountDisplay,
           grandTotalDisplay: quote.grandTotalDisplay,
           status: 'Pending Payment',
+          fulfillmentStatus: 'Pending Payment',
           paymentStatus: isDemoMode ? 'manual_demo' : 'pending_payment',
           paymentProvider: paymentAdapter.providerId,
           amountMinorExpected: expectedMinor,
+          stockState: reservation.reservationIds.length > 0 ? 'reserved' : 'none',
+          stockReservationIds: reservation.reservationIds,
+          stockReservationExpiresAt: reservation.expiresAt,
+          internalNotes: [],
           referralCodeUsed: attributedReferrerId ? cleanReferralCode : undefined,
           buildSlugs: Array.from(new Set(quote.buildResults.map((b) => b.buildSlug))),
           itemsSummary,
@@ -1074,8 +1255,8 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
               statusLabel: isDemoMode ? 'Order Recorded (Manual / Demo)' : 'Awaiting Payment',
               location: `${db.storeProfile.city} Hub`,
               note: isDemoMode
-                ? 'Order recorded in Manual / Demo mode. No online payment was processed.'
-                : 'Checkout session initiated — awaiting verified payment webhook confirmation.',
+                ? `Order recorded in Manual / Demo mode (no online charge). Stock held for ${reservationTtlMinutes} minutes.`
+                : `Checkout session initiated. Stock reserved for ${reservationTtlMinutes} minutes pending payment settlement.`,
               timestamp: nowIso,
             },
           ],
@@ -1128,6 +1309,14 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
         res.status(400).json({ error: 'Your cart is empty.' });
         return;
       }
+      if (err instanceof InsufficientStockError) {
+        res.status(409).json({
+          error: err.message,
+          code: 'INSUFFICIENT_STOCK',
+          items: err.items,
+        });
+        return;
+      }
       if (err instanceof StripeValidationError) {
         res.status(400).json({ error: err.message });
         return;
@@ -1162,27 +1351,43 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
         await updateOrder(createdTarget);
       }
 
-      // Best-effort confirmation email with private guest tracking link
-      emailAdapter
-        .send({
-          to: order.customerEmail,
-          subject: `${getDb().storeProfile.storeName || 'Space Builds'} Order ${order.orderNumber}`,
-          text: `Thank you for your order (${order.orderNumber}). Track your order securely using this private link:\n\n${trackingUrl}\n\nKeep this link private.`,
-        })
-        .catch(() => {});
+      // Merchant-branded confirmation email with private guest tracking link
+      sendBrandedEmail(order.customerEmail, 'order_confirmation', {
+        order: createdOrder || order,
+        trackingUrl,
+      }).catch(() => {});
 
       res.status(201).json({ order: createdOrder, quote, payment, trackingToken, trackingUrl });
     } catch (err) {
-      const failedTarget = await findOrderByNumber(order.orderNumber);
+      const failedTarget = await withTransaction(async (tx) => {
+        const target = await tx.findOrderByNumber(order.orderNumber);
+        if (target) {
+          target.paymentStatus = 'failed';
+          target.fulfillmentStatus = 'Payment Failed';
+          target.stockState = 'released';
+          target.trackingEvents.push({
+            statusLabel: 'Payment Initialization Failed',
+            location: `${getDb().storeProfile.city} Hub`,
+            note: (err as Error).message,
+            timestamp: new Date().toISOString(),
+          });
+          await tx.releaseStockReservationsForOrder({
+            orderNumber: target.orderNumber,
+            reason: 'order_cancelled',
+            nowIso: new Date().toISOString(),
+            actor: 'system',
+            note: 'Payment session failed to initialize; stock reservation released.',
+          });
+          await tx.updateOrder(target);
+        }
+        return target;
+      });
       if (failedTarget) {
-        failedTarget.paymentStatus = 'failed';
-        failedTarget.trackingEvents.push({
-          statusLabel: 'Payment Initialization Failed',
-          location: `${getDb().storeProfile.city} Hub`,
-          note: (err as Error).message,
-          timestamp: new Date().toISOString(),
-        });
-        await updateOrder(failedTarget);
+        sendBrandedEmail(failedTarget.customerEmail, 'payment_failure', {
+          order: failedTarget,
+          reason: (err as Error).message,
+          retryUrl: trackingUrl,
+        }).catch(() => {});
       }
       res.status(502).json({
         error: (err as Error).message || 'Unable to initialize payment session.',
@@ -1287,17 +1492,34 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
         }
 
         order.status = 'Cancelled';
+        order.fulfillmentStatus = 'Cancelled';
         order.paymentStatus = 'cancelled';
+        const nowCancel = new Date().toISOString();
+        if (order.stockState === 'reserved') {
+          await tx.releaseStockReservationsForOrder({
+            orderNumber: order.orderNumber,
+            reason: 'order_cancelled',
+            nowIso: nowCancel,
+            actor: req.auth?.email || existingOrder.customerEmail,
+            note: 'Customer cancelled order before payment settlement.',
+          });
+          order.stockState = 'released';
+        }
         order.trackingEvents.push({
           statusLabel: 'Order Cancelled',
           location: `${db.storeProfile.city} Hub`,
-          note: 'Order cancelled prior to payment settlement.',
-          timestamp: new Date().toISOString(),
+          note: 'Order cancelled prior to payment settlement. Stock reservation released.',
+          timestamp: nowCancel,
         });
         await tx.updateOrder(order);
         await tx.voidPendingReferralsForOrder(order.orderNumber);
         return order;
       });
+
+      sendBrandedEmail(updatedOrder.customerEmail, 'order_cancelled', {
+        order: updatedOrder,
+        reason: 'Your order was cancelled prior to payment settlement and any stock hold has been released.',
+      }).catch(() => {});
 
       res.json({ order: updatedOrder });
     } catch (err) {
@@ -1430,6 +1652,10 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
           if (!alreadyPaid) {
             order.paymentStatus = 'paid';
             order.status = order.status === 'Pending Payment' ? 'Confirmed' : order.status;
+            order.fulfillmentStatus =
+              !order.fulfillmentStatus || order.fulfillmentStatus === 'Pending Payment' || order.fulfillmentStatus === 'Payment Failed'
+                ? 'Payment Confirmed'
+                : order.fulfillmentStatus;
             order.paymentSettledAt = eventTs;
             order.paymentMismatchNote = undefined;
             if (typeof event.amountTotalMinor === 'number') {
@@ -1440,11 +1666,40 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
             }
             if (event.paymentIntentId) order.paymentIntentId = event.paymentIntentId;
             if (event.paymentReference) order.paymentReference = event.paymentReference;
+
+            // Permanently deduct inventory inside the same transaction
+            let lowStockAlerts: Array<{ sku: string; onHandQty: number; availableQty: number; lowStockThreshold: number }> = [];
+            if (order.stockState !== 'deducted') {
+              const consumed = await tx.consumeStockForOrder({
+                orderNumber: order.orderNumber,
+                items: order.itemsSummary.map((i) => ({ sku: i.sku, qty: i.qty, name: i.name })),
+                nowIso: eventTs,
+                actor: 'stripe_webhook',
+              });
+              if (consumed.deducted) {
+                order.stockState = 'deducted';
+                lowStockAlerts = consumed.lowStockSkus;
+                if (consumed.oversellSkus.length > 0) {
+                  pushUniqueEvent(
+                    'Inventory Review Required',
+                    `Payment settled after hold expiry for SKU(s): ${consumed.oversellSkus.join(', ')}.`
+                  );
+                }
+              }
+            }
+
             pushUniqueEvent(
               'Payment Confirmed',
               'Payment settled and verified (amount, currency, and order ID matched) via Stripe webhook.'
             );
             await tx.updateOrder(order);
+            await tx.completeWebhookEvent(event.eventId, 'processed', { orderNumber: order.orderNumber });
+            return {
+              status: 'processed' as const,
+              mismatch: false,
+              orderNumber: order.orderNumber,
+              emailAction: { type: 'payment_receipt' as const, order: { ...order }, lowStockAlerts },
+            };
           }
         } else if (event.type === 'payment_processing') {
           // Checkout completed, but async payment method (ACH/SEPA/Bacs) has NOT settled yet.
@@ -1465,12 +1720,30 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
             order.paymentStatus !== 'refunded'
           ) {
             order.paymentStatus = event.type === 'payment_expired' ? 'cancelled' : 'failed';
+            order.fulfillmentStatus = event.type === 'payment_expired' ? 'Cancelled' : 'Payment Failed';
+            if (order.stockState === 'reserved') {
+              await tx.releaseStockReservationsForOrder({
+                orderNumber: order.orderNumber,
+                reason: event.type === 'payment_expired' ? 'reservation_expired' : 'order_cancelled',
+                nowIso: eventTs,
+                actor: 'stripe_webhook',
+                note: event.reason || 'Payment failed or checkout expired; stock released.',
+              });
+              order.stockState = 'released';
+            }
             pushUniqueEvent(
               event.type === 'payment_expired' ? 'Checkout Session Expired' : 'Payment Failed',
               event.reason || 'Payment did not complete.'
             );
             await tx.voidPendingReferralsForOrder(order.orderNumber);
             await tx.updateOrder(order);
+            await tx.completeWebhookEvent(event.eventId, 'processed', { orderNumber: order.orderNumber });
+            return {
+              status: 'processed' as const,
+              mismatch: false,
+              orderNumber: order.orderNumber,
+              emailAction: { type: 'payment_failure' as const, order: { ...order }, reason: event.reason },
+            };
           }
         } else if (event.type === 'charge_refunded') {
           const expectedMinor =
@@ -1486,6 +1759,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
           const isFull = expectedMinor > 0 && order.refundedAmountMinor >= expectedMinor;
           if (order.paymentStatus !== 'disputed') {
             order.paymentStatus = isFull ? 'refunded' : 'partially_refunded';
+            order.fulfillmentStatus = isFull ? 'Refunded' : 'Partially Refunded';
           }
           if (isFull) {
             await tx.voidPendingReferralsForOrder(order.orderNumber);
@@ -1497,6 +1771,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
           await tx.updateOrder(order);
         } else if (event.type === 'dispute_opened') {
           order.paymentStatus = 'disputed';
+          order.fulfillmentStatus = 'Disputed';
           order.disputeId = event.disputeId || order.disputeId;
           order.disputeStatus = event.disputeStatus || 'open';
           order.disputeReason = event.disputeReason || order.disputeReason;
@@ -1521,6 +1796,12 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
                 : refundedMinor > 0
                   ? 'partially_refunded'
                   : 'paid';
+            order.fulfillmentStatus =
+              order.paymentStatus === 'refunded'
+                ? 'Refunded'
+                : order.paymentStatus === 'partially_refunded'
+                  ? 'Partially Refunded'
+                  : 'Payment Confirmed';
           }
           pushUniqueEvent(
             `Payment Dispute Closed (${order.disputeStatus})`,
@@ -1543,6 +1824,30 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
           orderNumber: outcome.orderNumber,
         });
         return;
+      }
+
+      if ('emailAction' in outcome && outcome.emailAction) {
+        const ea = outcome.emailAction;
+        if (ea.type === 'payment_receipt') {
+          sendBrandedEmail(ea.order.customerEmail, 'payment_receipt', {
+            order: ea.order,
+            paymentRef: ea.order.paymentReference || ea.order.paymentIntentId,
+          }).catch(() => {});
+          if (ea.lowStockAlerts && ea.lowStockAlerts.length > 0 && db.storeProfile.supportEmail) {
+            const bySku = new Map(db.products.map((p) => [p.sku.toUpperCase(), p.name]));
+            sendBrandedEmail(db.storeProfile.supportEmail, 'low_stock_alert', {
+              items: ea.lowStockAlerts.map((item) => ({
+                ...item,
+                name: bySku.get(item.sku.toUpperCase()),
+              })),
+            }).catch(() => {});
+          }
+        } else if (ea.type === 'payment_failure') {
+          sendBrandedEmail(ea.order.customerEmail, 'payment_failure', {
+            order: ea.order,
+            reason: ea.reason,
+          }).catch(() => {});
+        }
       }
 
       res.json({
@@ -1629,6 +1934,18 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       await insertCustomer(newCustomer);
       const created = newCustomer;
 
+      // Send merchant-branded Welcome + Email Verification emails (non-blocking)
+      const baseUrl = resolveRequestBaseUrl(req, env.appUrl);
+      const verificationCode = crypto.randomBytes(4).toString('hex').toUpperCase();
+      sendBrandedEmail(created.email, 'welcome', {
+        fullName: created.fullName,
+        accountUrl: `${baseUrl}/account`,
+      }).catch(() => {});
+      sendBrandedEmail(created.email, 'email_verification', {
+        fullName: created.fullName,
+        verificationCode,
+      }).catch(() => {});
+
       const token = await issueSession(req, res, { sub: created.id, role: 'customer', email: created.email }, env.isProduction);
       res.status(201).json({
         token,
@@ -1686,10 +2003,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
 
     let rawTokenToSend: string | null = null;
     let recipientEmail = cleanEmail;
-    let storeName = 'Space Builds';
 
-    const db = getDb();
-    storeName = db.storeProfile.storeName || 'Space Builds';
     const customer = await findCustomerByEmail(cleanEmail);
     if (customer) {
       const nowIso = new Date().toISOString();
@@ -1710,10 +2024,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
 
     if (rawTokenToSend) {
       try {
-        await emailAdapter.send({
-          to: recipientEmail,
-          subject: `${storeName} Password Recovery Code`,
-          text: `Use this single-use recovery code within 15 minutes to reset your ${storeName} password:\n\n${rawTokenToSend}\n\nIf you did not request this reset, you can safely ignore this message.`,
+        await sendBrandedEmail(recipientEmail, 'password_reset', {
+          resetCode: rawTokenToSend,
+          expiresMinutes: 15,
         });
       } catch (err) {
         console.error('Failed to dispatch password recovery email:', err);
@@ -2374,9 +2687,10 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       return;
     }
     const db = getDb();
-    const [ordersPage, referralsPage] = await Promise.all([
+    const [ordersPage, referralsPage, enrichedProducts] = await Promise.all([
       listOrders({ page: 1, pageSize: 50 }),
       listReferralLedger({ page: 1, pageSize: 50 }),
+      enrichProductsWithStock(db.products),
     ]);
     res.json({
       isDemo: true,
@@ -2403,7 +2717,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       referralLedgerTotal: referralsPage.total,
       adminGuide: db.adminGuide,
       storefrontFaqs: (db.storefrontFaqs || []).slice().sort((a, b) => a.displayOrder - b.displayOrder),
-      products: db.products,
+      products: enrichedProducts,
       builds: db.builds,
       orders: ordersPage.items.map((o, idx) => ({
         ...o,
@@ -2414,6 +2728,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       })),
       ordersTotal: ordersPage.total,
       promotions: db.promotions,
+      shippingRules: db.shippingRules || createDefaultShippingRules(db.storeProfile.city),
     });
   });
 
@@ -2421,9 +2736,10 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     const db = getDb();
     const page = Number(req.query.page || 1);
     const pageSize = Number(req.query.pageSize || 100);
-    const [ordersPage, referralsPage] = await Promise.all([
+    const [ordersPage, referralsPage, enrichedProducts] = await Promise.all([
       listOrders({ page, pageSize }),
       listReferralLedger({ page, pageSize }),
+      enrichProductsWithStock(db.products),
     ]);
     res.json({
       storeProfile: db.storeProfile,
@@ -2438,11 +2754,12 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       referralLedgerTotal: referralsPage.total,
       adminGuide: db.adminGuide,
       storefrontFaqs: (db.storefrontFaqs || []).slice().sort((a, b) => a.displayOrder - b.displayOrder),
-      products: db.products,
+      products: enrichedProducts,
       builds: db.builds,
       orders: ordersPage.items,
       ordersTotal: ordersPage.total,
       promotions: db.promotions,
+      shippingRules: db.shippingRules || createDefaultShippingRules(db.storeProfile.city),
     });
   });
 
@@ -2451,9 +2768,234 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       page: req.query.page ? Number(req.query.page) : undefined,
       pageSize: req.query.pageSize ? Number(req.query.pageSize) : undefined,
       status: typeof req.query.status === 'string' ? req.query.status : undefined,
+      fulfillmentStatus:
+        typeof req.query.fulfillmentStatus === 'string' ? req.query.fulfillmentStatus : undefined,
+      paymentStatus:
+        typeof req.query.paymentStatus === 'string' ? req.query.paymentStatus : undefined,
       search: typeof req.query.search === 'string' ? req.query.search : undefined,
     });
     res.json(result);
+  });
+
+  app.get('/api/admin/orders/export.csv', requireAdmin, async (req, res) => {
+    const result = await listOrders({
+      page: 1,
+      pageSize: 500,
+      fulfillmentStatus:
+        typeof req.query.fulfillmentStatus === 'string' ? req.query.fulfillmentStatus : undefined,
+      paymentStatus:
+        typeof req.query.paymentStatus === 'string' ? req.query.paymentStatus : undefined,
+      search: typeof req.query.search === 'string' ? req.query.search : undefined,
+    });
+    const header = [
+      'Order Number',
+      'Created At',
+      'Customer Name',
+      'Customer Email',
+      'Fulfillment Status',
+      'Payment Status',
+      'Payment Provider',
+      'Currency',
+      'Subtotal',
+      'Shipping Cost',
+      'Grand Total',
+      'Refunded Amount',
+      'Shipping Method',
+      'Carrier',
+      'Tracking Number',
+      'Shipping Address',
+    ];
+    const rows = result.items.map((o) => [
+      o.orderNumber,
+      o.createdAt,
+      o.customerName,
+      o.customerEmail,
+      getEffectiveFulfillmentStatus(o),
+      o.paymentStatus || '',
+      o.paymentProvider || '',
+      o.currencyCode,
+      o.subtotalDisplay,
+      o.shippingCostDisplay ?? 0,
+      o.grandTotalDisplay,
+      o.refundedAmountDisplay ?? 0,
+      o.shippingMethodName || '',
+      o.carrierName || '',
+      o.trackingNumber || '',
+      o.shippingAddress,
+    ]);
+    const csv = [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
+    res
+      .status(200)
+      .set({
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="space-builds-orders.csv"',
+      })
+      .end(csv);
+  });
+
+  app.get('/api/admin/orders/:orderNumber/details', requireAdmin, async (req, res) => {
+    const order = await findOrderByNumber(String(req.params.orderNumber || ''));
+    if (!order) {
+      res.status(404).json({ error: 'Order not found.' });
+      return;
+    }
+    const reservations = await listStockReservationsForOrder(order.orderNumber);
+    res.json({ order, reservations });
+  });
+
+  app.get('/api/admin/shipping-rules', requireAdmin, (_req, res) => {
+    const db = getDb();
+    res.json({
+      shippingRules: db.shippingRules || createDefaultShippingRules(db.storeProfile.city),
+    });
+  });
+
+  app.put('/api/admin/shipping-rules', requireAdminWith2fa, async (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const before = db.shippingRules;
+    let nextRules: ShippingRuleConfig;
+    try {
+      nextRules = validateShippingRulesInput((req.body || {}) as Partial<ShippingRuleConfig>);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message || 'Invalid shipping rules.' });
+      return;
+    }
+    db.shippingRules = nextRules;
+    saveDb(db);
+    await logAdminAudit(req, 'shipping_rules.updated', 'shipping_rules', 'primary', {
+      before,
+      after: nextRules,
+    });
+    res.json({ shippingRules: nextRules });
+  });
+
+  app.get('/api/admin/inventory', requireAdmin, async (_req, res) => {
+    const db = getDb();
+    const items = await enrichProductsWithStock(db.products);
+    const lowStock = items.filter(
+      (p) => (p.availableQty ?? p.stockQty) <= (p.lowStockThreshold ?? 5)
+    );
+    res.json({ items, lowStockCount: lowStock.length, lowStock });
+  });
+
+  app.get('/api/admin/inventory/low-stock', requireAdmin, async (_req, res) => {
+    const db = getDb();
+    const items = await enrichProductsWithStock(db.products);
+    const lowStock = items.filter(
+      (p) => (p.availableQty ?? p.stockQty) <= (p.lowStockThreshold ?? 5)
+    );
+    res.json({ items: lowStock, count: lowStock.length });
+  });
+
+  app.get('/api/admin/inventory/adjustments', requireAdmin, async (req, res) => {
+    const result = await listInventoryAdjustments({
+      page: req.query.page ? Number(req.query.page) : undefined,
+      pageSize: req.query.pageSize ? Number(req.query.pageSize) : undefined,
+      sku: typeof req.query.sku === 'string' ? req.query.sku : undefined,
+      reason:
+        typeof req.query.reason === 'string'
+          ? (req.query.reason as InventoryAdjustmentReason)
+          : undefined,
+      orderNumber: typeof req.query.orderNumber === 'string' ? req.query.orderNumber : undefined,
+    });
+    res.json(result);
+  });
+
+  app.post('/api/admin/inventory/release-expired', requireAdminWith2fa, async (req: AuthenticatedRequest, res) => {
+    const releasedCount = await releaseExpiredStockReservations();
+    await logAdminAudit(req, 'inventory.expired_released', 'inventory', 'all', {
+      metadata: { releasedCount },
+    });
+    res.json({ releasedCount });
+  });
+
+  app.post('/api/admin/inventory/:sku/adjust', requireAdminWith2fa, async (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const sku = String(req.params.sku || '').trim().toUpperCase();
+    const prod = db.products.find((p) => p.sku.toUpperCase() === sku);
+    if (!prod) {
+      res.status(404).json({ error: 'Product SKU not found.' });
+      return;
+    }
+    const body = (req.body || {}) as {
+      onHandQty?: number;
+      lowStockThreshold?: number;
+      note?: string;
+    };
+    const nextQty = Number(body.onHandQty);
+    if (!Number.isFinite(nextQty) || nextQty < 0) {
+      res.status(400).json({ error: 'Valid non-negative onHandQty is required.' });
+      return;
+    }
+    const updated = await setProductStockFromAdmin({
+      sku,
+      onHandQty: Math.floor(nextQty),
+      lowStockThreshold:
+        typeof body.lowStockThreshold === 'number' ? Math.max(0, Math.floor(body.lowStockThreshold)) : undefined,
+      actor: req.auth?.email || 'admin',
+      note: body.note?.trim() || undefined,
+    });
+    prod.stockQty = updated.onHandQty;
+    prod.lowStockThreshold = updated.lowStockThreshold;
+    saveDb(db);
+    await logAdminAudit(req, 'inventory.adjusted', 'product', sku, {
+      after: updated,
+      metadata: body.note?.trim() ? { note: body.note.trim() } : undefined,
+    });
+    res.json({ inventory: updated });
+  });
+
+  app.get('/api/admin/email-templates', requireAdmin, (_req, res) => {
+    const db = getDb();
+    const sampleOrder: Order = {
+      orderNumber: 'SB-2026-1042',
+      customerEmail: 'customer@example.com',
+      customerName: 'Alex Buyer',
+      shippingAddress: '410 Congress Ave, Austin, TX',
+      currencyCode: 'USD',
+      subtotalDisplay: 1999,
+      storefrontSaleSavingsDisplay: 0,
+      buildTierDiscountDisplay: 100,
+      promoDiscountDisplay: 0,
+      grandTotalDisplay: 1899,
+      status: 'Confirmed',
+      fulfillmentStatus: 'Shipped',
+      paymentStatus: 'paid',
+      carrierName: 'UPS Express',
+      trackingNumber: '1Z999AA10123456784',
+      estimatedDeliveryWindow: '3–5 business days',
+      itemsSummary: [{ sku: 'SB-MON-001', name: 'Sample Monitor', qty: 1, unitDisplay: 1899 }],
+      trackingEvents: [],
+      createdAt: new Date().toISOString(),
+    };
+    const branding = { storeProfile: db.storeProfile, primaryHex: db.brandColors?.primaryHex };
+    const previews = EMAIL_TEMPLATE_KEYS.map((key) => {
+      switch (key) {
+        case 'welcome':
+          return renderTransactionalEmail(key, branding, { fullName: 'Alex Buyer', accountUrl: 'https://spacebuilds.shop/account' });
+        case 'email_verification':
+          return renderTransactionalEmail(key, branding, { fullName: 'Alex Buyer', verificationCode: 'VERIFY-84A2' });
+        case 'password_reset':
+          return renderTransactionalEmail(key, branding, { resetCode: 'RESET-91K4', expiresMinutes: 15 });
+        case 'order_confirmation':
+          return renderTransactionalEmail(key, branding, { order: sampleOrder, trackingUrl: 'https://spacebuilds.shop/track?order=SB-2026-1042' });
+        case 'payment_receipt':
+          return renderTransactionalEmail(key, branding, { order: sampleOrder, paymentRef: 'pi_sample_123' });
+        case 'payment_failure':
+          return renderTransactionalEmail(key, branding, { order: sampleOrder, reason: 'Card declined by issuer' });
+        case 'order_dispatched':
+          return renderTransactionalEmail(key, branding, { order: sampleOrder, carrierName: 'UPS Express', trackingNumber: '1Z999AA10123456784' });
+        case 'order_delivered':
+          return renderTransactionalEmail(key, branding, { order: sampleOrder });
+        case 'order_cancelled':
+          return renderTransactionalEmail(key, branding, { order: sampleOrder, reason: 'Cancelled by request' });
+        case 'refund_confirmation':
+          return renderTransactionalEmail(key, branding, { order: sampleOrder, refundAmountDisplay: 1899, refundId: 're_sample_1', isFullRefund: true });
+        case 'low_stock_alert':
+          return renderTransactionalEmail(key, branding, { items: [{ sku: 'SB-MON-001', name: 'Sample Monitor', onHandQty: 2, availableQty: 1, lowStockThreshold: 5 }] });
+      }
+    });
+    res.json({ provider: emailAdapter.providerId, mode: env.appMode, templates: previews });
   });
 
   app.get('/api/admin/customers', requireAdmin, async (req, res) => {
@@ -2807,12 +3349,26 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       isActive: prod.isActive,
     };
     const body = req.body as Partial<Product>;
+    const prevStock = prod.stockQty;
     Object.assign(prod, {
       ...body,
       sku: prod.sku,
       id: prod.id,
     });
     saveDb(db);
+    if (
+      (typeof body.stockQty === 'number' && Number.isFinite(body.stockQty) && Math.floor(body.stockQty) !== prevStock) ||
+      typeof body.lowStockThreshold === 'number'
+    ) {
+      await setProductStockFromAdmin({
+        sku: prod.sku,
+        onHandQty: Math.max(0, Math.floor(prod.stockQty)),
+        lowStockThreshold:
+          typeof body.lowStockThreshold === 'number' ? Math.max(0, Math.floor(body.lowStockThreshold)) : undefined,
+        actor: req.auth?.email || 'admin',
+        note: `Updated via catalog editor (${prevStock} -> ${prod.stockQty}).`,
+      });
+    }
     await logAdminAudit(req, 'product.updated', 'product', prod.sku, {
       before,
       after: {
@@ -2874,6 +3430,14 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     };
     db.products.unshift(product);
     saveDb(db);
+    await setProductStockFromAdmin({
+      sku: product.sku,
+      onHandQty: Math.max(0, Math.floor(product.stockQty)),
+      lowStockThreshold:
+        typeof body.lowStockThreshold === 'number' ? Math.max(0, Math.floor(body.lowStockThreshold)) : 5,
+      actor: req.auth?.email || 'admin',
+      note: 'Initial stock set on SKU creation.',
+    });
     await logAdminAudit(req, 'product.created', 'product', product.sku, {
       after: {
         sku: product.sku,
@@ -3034,29 +3598,120 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       res.status(404).json({ error: 'Order not found.' });
       return;
     }
-    const before = { status: order.status, paymentStatus: order.paymentStatus };
-    const { status, paymentStatus, statusLabel, location, note } = req.body as {
+    const before = {
+      status: order.status,
+      fulfillmentStatus: getEffectiveFulfillmentStatus(order),
+      paymentStatus: order.paymentStatus,
+      carrierName: order.carrierName,
+      trackingNumber: order.trackingNumber,
+    };
+    const {
+      status,
+      fulfillmentStatus,
+      paymentStatus,
+      carrierName,
+      trackingNumber,
+      notifyCustomer,
+      statusLabel,
+      location,
+      note,
+    } = req.body as {
       status?: Order['status'];
+      fulfillmentStatus?: FulfillmentStatus;
       paymentStatus?: Order['paymentStatus'];
+      carrierName?: string;
+      trackingNumber?: string;
+      notifyCustomer?: boolean;
       statusLabel?: string;
       location?: string;
       note?: string;
     };
-    if (status) {
+    const nowIso = new Date().toISOString();
+    const nextFulfillment: FulfillmentStatus | undefined =
+      fulfillmentStatus ||
+      (status ? getEffectiveFulfillmentStatus({ status, fulfillmentStatus: undefined }) : undefined);
+
+    if (nextFulfillment) {
+      order.fulfillmentStatus = nextFulfillment;
+      order.status = toLegacyStatusFromFulfillment(nextFulfillment);
+      if (nextFulfillment === 'Shipped' && !order.dispatchedAt) {
+        order.dispatchedAt = nowIso;
+      }
+      if (nextFulfillment === 'Delivered' && !order.deliveredAt) {
+        order.deliveredAt = nowIso;
+      }
+    } else if (status) {
       order.status = status;
     }
+
     if (paymentStatus) {
       order.paymentStatus = paymentStatus;
     }
-    if (statusLabel?.trim()) {
-      order.trackingEvents.push({
-        statusLabel: statusLabel.trim(),
-        location: location?.trim() || `${db.storeProfile.city} Hub`,
-        note: note?.trim() || `Status updated to ${status || order.status}`,
-        timestamp: new Date().toISOString(),
+    if (typeof carrierName === 'string') {
+      order.carrierName = carrierName.trim() || undefined;
+    }
+    if (typeof trackingNumber === 'string') {
+      order.trackingNumber = trackingNumber.trim() || undefined;
+    }
+
+    // If admin cancels an order, release active reservations or restock if already deducted
+    const movedToCancelled =
+      nextFulfillment === 'Cancelled' && before.fulfillmentStatus !== 'Cancelled';
+    if (movedToCancelled) {
+      await withTransaction(async (tx) => {
+        const target = await tx.findOrderByNumber(order.orderNumber);
+        if (!target) return;
+        if (target.stockState === 'reserved') {
+          await tx.releaseStockReservationsForOrder({
+            orderNumber: target.orderNumber,
+            reason: 'order_cancelled',
+            nowIso,
+            actor: req.auth?.email || 'admin',
+            note: note?.trim() || 'Cancelled by administrator.',
+          });
+          order.stockState = 'released';
+        }
+        await tx.voidPendingReferralsForOrder(target.orderNumber);
       });
     }
+
+    if (
+      statusLabel?.trim() ||
+      (nextFulfillment && nextFulfillment !== before.fulfillmentStatus) ||
+      note?.trim()
+    ) {
+      order.trackingEvents.push({
+        statusLabel: statusLabel?.trim() || `Order ${order.fulfillmentStatus || order.status}`,
+        location: location?.trim() || `${db.storeProfile.city} Hub`,
+        note:
+          note?.trim() ||
+          (order.trackingNumber
+            ? `Carrier: ${order.carrierName || 'Assigned Courier'} · Tracking: ${order.trackingNumber}`
+            : `Fulfillment status updated to ${order.fulfillmentStatus || order.status}`),
+        timestamp: nowIso,
+      });
+    }
+
     await updateOrder(order);
+
+    const shouldNotify = notifyCustomer !== false;
+    if (shouldNotify && nextFulfillment && nextFulfillment !== before.fulfillmentStatus) {
+      if (nextFulfillment === 'Shipped') {
+        sendBrandedEmail(order.customerEmail, 'order_dispatched', {
+          order,
+          carrierName: order.carrierName,
+          trackingNumber: order.trackingNumber,
+        }).catch(() => {});
+      } else if (nextFulfillment === 'Delivered') {
+        sendBrandedEmail(order.customerEmail, 'order_delivered', { order }).catch(() => {});
+      } else if (nextFulfillment === 'Cancelled') {
+        sendBrandedEmail(order.customerEmail, 'order_cancelled', {
+          order,
+          reason: note?.trim() || undefined,
+        }).catch(() => {});
+      }
+    }
+
     const isRefund = paymentStatus === 'refunded' && before.paymentStatus !== 'refunded';
     await logAdminAudit(
       req,
@@ -3065,11 +3720,42 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       order.orderNumber,
       {
         before,
-        after: { status: order.status, paymentStatus: order.paymentStatus },
+        after: {
+          status: order.status,
+          fulfillmentStatus: order.fulfillmentStatus,
+          paymentStatus: order.paymentStatus,
+          carrierName: order.carrierName,
+          trackingNumber: order.trackingNumber,
+        },
         metadata: note?.trim() ? { note: note.trim() } : undefined,
       }
     );
     res.json({ order });
+  });
+
+  app.post('/api/admin/orders/:orderNumber/notes', requireAdminWith2fa, async (req: AuthenticatedRequest, res) => {
+    const order = await findOrderByNumber(String(req.params.orderNumber || ''));
+    if (!order) {
+      res.status(404).json({ error: 'Order not found.' });
+      return;
+    }
+    const text = String((req.body as { text?: string })?.text || '').trim();
+    if (!text) {
+      res.status(400).json({ error: 'Internal note text is required.' });
+      return;
+    }
+    const entry = {
+      id: `note-${crypto.randomBytes(4).toString('hex')}`,
+      author: req.auth?.email || 'admin',
+      text: text.slice(0, 1000),
+      createdAt: new Date().toISOString(),
+    };
+    order.internalNotes = Array.isArray(order.internalNotes) ? [...order.internalNotes, entry] : [entry];
+    await updateOrder(order);
+    await logAdminAudit(req, 'order.note_added', 'order', order.orderNumber, {
+      metadata: { noteId: entry.id },
+    });
+    res.status(201).json({ note: entry, order });
   });
 
   app.post('/api/admin/orders/:orderNumber/refund', requireAdminWith2fa, async (req: AuthenticatedRequest, res) => {
@@ -3097,6 +3783,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       amountMinor?: number;
       reason?: 'duplicate' | 'fraudulent' | 'requested_by_customer';
       idempotencyKey?: string;
+      restock?: boolean;
     };
     const allowedReasons = new Set(['duplicate', 'fraudulent', 'requested_by_customer']);
     const cleanReason =
@@ -3127,10 +3814,13 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     const db = getDb();
     const before = {
       paymentStatus: order.paymentStatus,
+      fulfillmentStatus: getEffectiveFulfillmentStatus(order),
       refundedAmountMinor: order.refundedAmountMinor ?? 0,
       refundedAmountDisplay: order.refundedAmountDisplay ?? 0,
     };
     const nowIso = new Date().toISOString();
+    const shouldRestock =
+      typeof body.restock === 'boolean' ? body.restock : refundResult.isFullRefund;
 
     const updatedOrder = await withTransaction(async (tx) => {
       const target = await tx.findOrderByNumber(order.orderNumber);
@@ -3154,6 +3844,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
         );
       }
       target.paymentStatus = refundResult.isFullRefund ? 'refunded' : 'partially_refunded';
+      target.fulfillmentStatus = refundResult.isFullRefund ? 'Refunded' : 'Partially Refunded';
       target.trackingEvents.push({
         statusLabel: refundResult.isFullRefund ? 'Full Refund Issued' : 'Partial Refund Issued',
         location: `${db.storeProfile.city} Hub`,
@@ -3163,9 +3854,27 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       if (refundResult.isFullRefund) {
         await tx.voidPendingReferralsForOrder(target.orderNumber);
       }
+      if (shouldRestock && target.stockState === 'deducted') {
+        await tx.restoreStockForOrder({
+          orderNumber: target.orderNumber,
+          items: target.itemsSummary.map((i) => ({ sku: i.sku, qty: i.qty, name: i.name })),
+          reason: 'refund_restored',
+          nowIso,
+          actor: req.auth?.email || 'admin',
+          note: `Inventory restored upon refund ${refundResult.refundId}.`,
+        });
+        target.stockState = 'restored';
+      }
       await tx.updateOrder(target);
       return target;
     });
+
+    sendBrandedEmail(updatedOrder.customerEmail, 'refund_confirmation', {
+      order: updatedOrder,
+      refundAmountDisplay: refundResult.amountDisplay,
+      refundId: refundResult.refundId,
+      isFullRefund: refundResult.isFullRefund,
+    }).catch(() => {});
 
     await logAdminAudit(
       req,
@@ -3176,13 +3885,16 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
         before,
         after: {
           paymentStatus: updatedOrder.paymentStatus,
+          fulfillmentStatus: updatedOrder.fulfillmentStatus,
           refundedAmountMinor: updatedOrder.refundedAmountMinor,
           refundedAmountDisplay: updatedOrder.refundedAmountDisplay,
+          stockState: updatedOrder.stockState,
         },
         metadata: {
           refundId: refundResult.refundId,
           amountMinor: refundResult.amountMinor,
           reason: cleanReason,
+          restocked: shouldRestock,
           idempotencyKey,
         },
       }

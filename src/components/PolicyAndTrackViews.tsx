@@ -4,7 +4,7 @@ import { storeConfig } from '../config/store.config';
 import type { CurrencyConfig, LegalDocument, Order } from '../types';
 import { apiRequest } from '../lib/api';
 import { formatMoney } from '../lib/currency';
-import { formatPaymentStatusLabel, isOrderPaymentVerified } from '../lib/orderStatus';
+import { formatPaymentStatusLabel, getEffectiveFulfillmentStatus, isOrderPaymentVerified } from '../lib/orderStatus';
 import { resolveActiveSectionId } from '../lib/stickySubnav';
 import { Breadcrumbs } from './Breadcrumbs';
 import { StickySubnav, scrollElementBelowStickyNav } from './StickySubnav';
@@ -463,7 +463,11 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold text-[var(--text-secondary)]">
-                  Order #{order.orderNumber} · Status: {order.status} · Payment:{' '}
+                  Order #{order.orderNumber} · Fulfillment:{' '}
+                  <span className="text-[var(--text-primary)]">
+                    {getEffectiveFulfillmentStatus(order)}
+                  </span>{' '}
+                  · Payment:{' '}
                   <span className="text-[var(--text-primary)]">
                     {formatPaymentStatusLabel(order.paymentStatus)}
                   </span>
@@ -474,6 +478,15 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
                 <p className="text-xs text-[var(--text-secondary)]">
                   Shipping to: {order.shippingAddress}
                 </p>
+                {(order.shippingMethodName || order.estimatedDeliveryWindow || order.carrierName || order.trackingNumber) && (
+                  <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                    {order.shippingMethodName ? `Method: ${order.shippingMethodName}` : ''}
+                    {order.estimatedDeliveryWindow ? `${order.shippingMethodName ? ' · ' : ''}Est. ${order.estimatedDeliveryWindow}` : ''}
+                    {order.carrierName || order.trackingNumber
+                      ? ` · Tracking: ${order.carrierName || 'Carrier'} ${order.trackingNumber || ''}`
+                      : ''}
+                  </p>
+                )}
               </div>
               <div className="text-right">
                 <p className="text-xs text-[var(--text-secondary)]">
@@ -488,6 +501,14 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
                 <p className="font-mono-num text-xl font-bold text-[var(--text-primary)]">
                   {formatMoney(order.grandTotalDisplay, orderCurrency)}
                 </p>
+                {typeof order.shippingCostDisplay === 'number' && (
+                  <p className="font-mono-num text-[11px] text-[var(--text-secondary)]">
+                    Includes shipping:{' '}
+                    {order.shippingCostDisplay === 0
+                      ? 'Free'
+                      : formatMoney(order.shippingCostDisplay, orderCurrency)}
+                  </p>
+                )}
               </div>
             </div>
 

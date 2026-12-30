@@ -156,9 +156,10 @@ test('Password reset never leaks raw token in HTTP response, hashes DB record, e
     assert.equal('resetToken' in forgotJson, false);
     assert.equal('resetUrl' in forgotJson, false);
     assert.equal('devResetToken' in forgotJson, false);
-    assert.equal(deliveredEmails.length, 1);
+    const resetEmail = deliveredEmails.find((e) => /password|reset/i.test(e.subject));
+    assert.ok(resetEmail, 'Expected password reset email to be dispatched');
 
-    const tokenMatch = deliveredEmails[0].text.match(/\n\n([a-f0-9]+|[A-Za-z0-9_-]{20,})\n\n/);
+    const tokenMatch = resetEmail.text.match(/\n\n([a-f0-9]+|[A-Za-z0-9_-]{20,})\n\n/);
     const rawToken = tokenMatch?.[1] || '';
     assert.ok(rawToken.length >= 20);
 

@@ -5,13 +5,18 @@ import type {
   CurrencyConfig,
   CustomBuild,
   CustomerPromotion,
+  InventoryAdjustmentReason,
+  InventoryAdjustmentRecord,
+  InventoryItemRecord,
   LegalDocument,
   Order,
   Product,
   ReferralLedgerEntry,
   ReferralRuleConfig,
   SavedBuild,
+  ShippingRuleConfig,
   SocialAccount,
+  StockReservationRecord,
   StorefrontFaqItem,
   StoreProfile,
   ThemeConfig,
@@ -126,6 +131,53 @@ export interface SpaceBuildsDatabase {
   processedWebhookEvents?: ProcessedWebhookEvent[];
   orderTrackingTokenHashes?: Record<string, string>;
   adminAuditLogs?: AdminAuditLogEntry[];
+  shippingRules?: ShippingRuleConfig;
+  inventoryItems?: InventoryItemRecord[];
+  stockReservations?: StockReservationRecord[];
+  inventoryAdjustments?: InventoryAdjustmentRecord[];
+  emailVerificationTokens?: EmailVerificationRecord[];
+}
+
+export interface EmailVerificationRecord {
+  id: string;
+  customerId: string;
+  email: string;
+  tokenHash: string;
+  expiresAt: string;
+  verifiedAt?: string;
+  createdAt: string;
+}
+
+export interface StockLineRequest {
+  sku: string;
+  qty: number;
+  name?: string;
+}
+
+export interface InsufficientStockItem {
+  sku: string;
+  name?: string;
+  requestedQty: number;
+  availableQty: number;
+}
+
+export class InsufficientStockError extends Error {
+  public readonly items: InsufficientStockItem[];
+
+  constructor(items: InsufficientStockItem[], message?: string) {
+    const summary = items
+      .map((i) => `${i.name || i.sku} (requested ${i.requestedQty}, available ${Math.max(0, i.availableQty)})`)
+      .join(', ');
+    super(message || `Insufficient stock for: ${summary}`);
+    this.name = 'InsufficientStockError';
+    this.items = items;
+  }
+}
+
+export interface InventoryAdjustmentQuery extends PageQuery {
+  sku?: string;
+  reason?: InventoryAdjustmentReason;
+  orderNumber?: string;
 }
 
 export interface PageQuery {
@@ -145,6 +197,8 @@ export interface OrderListQuery extends PageQuery {
   customerId?: string;
   customerEmail?: string;
   status?: string;
+  fulfillmentStatus?: string;
+  paymentStatus?: string;
   search?: string;
 }
 
@@ -209,6 +263,46 @@ export interface StoreTransaction {
   insertReferralLedgerEntry(entry: ReferralLedgerEntry): Promise<void>;
   updateReferralLedgerEntry(entry: ReferralLedgerEntry, expectedVersion?: number): Promise<void>;
   voidPendingReferralsForOrder(orderNumber: string): Promise<number>;
+
+  // Transactional Inventory Reservations & Adjustments (Phase 5)
+  releaseExpiredStockReservations(nowIso?: string, targetSkus?: string[]): Promise<number>;
+  reserveStockForOrder(params: {
+    orderNumber: string;
+    items: StockLineRequest[];
+    expiresAt: string;
+    nowIso: string;
+    actor?: string;
+  }): Promise<{ reservationIds: string[]; expiresAt: string }>;
+  consumeStockForOrder(params: {
+    orderNumber: string;
+    items: StockLineRequest[];
+    nowIso: string;
+    actor?: string;
+  }): Promise<{ deducted: boolean; oversellSkus: string[]; lowStockSkus: Array<{ sku: string; onHandQty: number; availableQty: number; lowStockThreshold: number }> }>;
+  releaseStockReservationsForOrder(params: {
+    orderNumber: string;
+    reason: 'order_cancelled' | 'reservation_expired';
+    nowIso: string;
+    actor?: string;
+    note?: string;
+  }): Promise<number>;
+  restoreStockForOrder(params: {
+    orderNumber: string;
+    items: StockLineRequest[];
+    reason: 'refund_restored' | 'order_cancelled';
+    nowIso: string;
+    actor?: string;
+    note?: string;
+  }): Promise<number>;
+  upsertInventoryItem(params: {
+    sku: string;
+    onHandQty: number;
+    lowStockThreshold?: number;
+    reason: InventoryAdjustmentReason;
+    actor?: string;
+    note?: string;
+    nowIso: string;
+  }): Promise<InventoryItemRecord>;
 }
 
 export function normalizePageQuery(query?: PageQuery, defaultSize = 50, maxSize = 200): {
@@ -319,6 +413,21 @@ export interface StoreRepository {
   // Immutable admin audit logs (append + paginated read only)
   appendAdminAuditLog(entry: AdminAuditLogEntry): Promise<void>;
   listAdminAuditLogs(query?: AdminAuditLogQuery): Promise<PaginatedResult<AdminAuditLogEntry>>;
+
+  // Inventory queries & lifecycle (Phase 5)
+  ensureInventoryItems(items: Array<{ sku: string; onHandQty: number; lowStockThreshold?: number }>): Promise<void>;
+  listInventoryItems(): Promise<InventoryItemRecord[]>;
+  getInventoryItem(sku: string): Promise<InventoryItemRecord | null>;
+  listStockReservationsForOrder(orderNumber: string): Promise<StockReservationRecord[]>;
+  listInventoryAdjustments(query?: InventoryAdjustmentQuery): Promise<PaginatedResult<InventoryAdjustmentRecord>>;
+  releaseExpiredStockReservations(nowIso?: string): Promise<number>;
+  setProductStockFromAdmin(params: {
+    sku: string;
+    onHandQty: number;
+    lowStockThreshold?: number;
+    actor?: string;
+    note?: string;
+  }): Promise<InventoryItemRecord>;
 
   // Server-side sessions (hashed opaque tokens)
   createSession(record: SessionRecord): Promise<void>;

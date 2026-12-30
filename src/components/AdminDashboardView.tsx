@@ -18,10 +18,12 @@ import type {
   AnalyticsIntegration,
   CurrencyConfig,
   CustomBuild,
+  InventoryAdjustmentRecord,
   LegalDocument,
   Product,
   ReferralLedgerEntry,
   ReferralRuleConfig,
+  ShippingRuleConfig,
   SocialAccount,
   StorefrontFaqItem,
   StoreProfile,
@@ -29,6 +31,7 @@ import type {
 } from '../types';
 import { storeConfig } from '../config/store.config';
 import { ApiError, apiRequest } from '../lib/api';
+import { getEffectiveFulfillmentStatus } from '../lib/orderStatus';
 import { getTopicLabelForFaqTopic } from '../lib/storefrontFaqs';
 import { applyThemeToDocument } from '../theme/applyTheme';
 import { buildValidatedColorSchemeFromPalette } from '../lib/colorPreview';
@@ -141,6 +144,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [renameCatOldSlug, setRenameCatOldSlug] = React.useState('');
   const [renameCatNewName, setRenameCatNewName] = React.useState('');
   const [orderStatusDrafts, setOrderStatusDrafts] = React.useState<Record<string, OrderStatusDraft>>({});
+  const [inventoryAdjustments, setInventoryAdjustments] = React.useState<InventoryAdjustmentRecord[]>([]);
+  const [adjustmentsLoading, setAdjustmentsLoading] = React.useState(false);
   const [reconciliation, setReconciliation] = React.useState<ReconciliationReport | null>(null);
   const [reconcileLoading, setReconcileLoading] = React.useState(false);
   const [refundingOrder, setRefundingOrder] = React.useState<string | null>(null);
@@ -217,6 +222,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     res.orders.forEach((o) => {
       oMap[o.orderNumber] = {
         status: o.status,
+        fulfillmentStatus: getEffectiveFulfillmentStatus(o),
+        carrierName: o.carrierName || '',
+        trackingNumber: o.trackingNumber || '',
+        notifyCustomer: true,
         note: '',
         location: `${res.storeProfile.city} Dispatch`,
       };
@@ -592,6 +601,100 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     }
   };
 
+  const handleLoadInventoryAdjustments = async () => {
+    if (guardDemoMutation('viewing inventory adjustments')) return;
+    setAdjustmentsLoading(true);
+    try {
+      const res = await apiRequest<{ items: InventoryAdjustmentRecord[] }>(
+        '/api/admin/inventory/adjustments?page=1&pageSize=50'
+      );
+      setInventoryAdjustments(res.items || []);
+    } catch (err) {
+      setErrorBanner((err as Error).message);
+    } finally {
+      setAdjustmentsLoading(false);
+    }
+  };
+
+  const handleReleaseExpiredReservations = async () => {
+    if (guardDemoMutation('releasing expired stock holds')) return;
+    setErrorBanner('');
+    try {
+      const res = await apiRequest<{ releasedCount: number }>(
+        '/api/admin/inventory/release-expired',
+        { method: 'POST' }
+      );
+      await Promise.all([loadAdminOverview(), onRefreshStorefront()]);
+      showNotice(`Released ${res.releasedCount} expired stock reservation(s).`);
+    } catch (err) {
+      setErrorBanner((err as Error).message);
+    }
+  };
+
+  const handleSaveShippingRules = async (rules: ShippingRuleConfig) => {
+    if (guardDemoMutation('saving shipping rules')) return;
+    setErrorBanner('');
+    try {
+      await apiRequest('/api/admin/shipping-rules', {
+        method: 'PUT',
+        body: rules,
+      });
+      await loadAdminOverview();
+      showNotice('Updated configurable shipping zones and stock hold window.');
+    } catch (err) {
+      setErrorBanner((err as Error).message);
+    }
+  };
+
+  const handleAddOrderNote = async (orderNumber: string, text: string) => {
+    if (guardDemoMutation('adding internal notes')) return;
+    setErrorBanner('');
+    try {
+      await apiRequest(`/api/admin/orders/${encodeURIComponent(orderNumber)}/notes`, {
+        method: 'POST',
+        body: { text },
+      });
+      await loadAdminOverview();
+      showNotice(`Added internal note to ${orderNumber}.`);
+    } catch (err) {
+      setErrorBanner((err as Error).message);
+    }
+  };
+
+  const handleExportOrdersCsv = async (filters: {
+    search?: string;
+    fulfillmentStatus?: string;
+    paymentStatus?: string;
+  }) => {
+    if (guardDemoMutation('exporting orders CSV')) return;
+    setErrorBanner('');
+    try {
+      const params = new URLSearchParams();
+      if (filters.search) params.set('search', filters.search);
+      if (filters.fulfillmentStatus) params.set('fulfillmentStatus', filters.fulfillmentStatus);
+      if (filters.paymentStatus) params.set('paymentStatus', filters.paymentStatus);
+      const q = params.toString() ? `?${params.toString()}` : '';
+      const response = await fetch(`/api/admin/orders/export.csv${q}`, {
+        credentials: 'include',
+      });
+      if (!response.ok) {
+        throw new Error('Failed to export orders CSV.');
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `orders-export-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      showNotice('Downloaded orders CSV export.');
+    } catch (err) {
+      setErrorBanner((err as Error).message);
+    }
+  };
+
   const handleUpdateOrder = async (orderNumber: string) => {
     const draft = orderStatusDrafts[orderNumber];
     if (!draft || guardDemoMutation('updating order status')) return;
@@ -601,13 +704,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         method: 'PUT',
         body: {
           status: draft.status,
-          statusLabel: draft.note.trim() ? `Order ${draft.status}` : undefined,
+          fulfillmentStatus: draft.fulfillmentStatus,
+          carrierName: draft.carrierName.trim() || undefined,
+          trackingNumber: draft.trackingNumber.trim() || undefined,
+          notifyCustomer: draft.notifyCustomer,
+          statusLabel: draft.note.trim() ? `Order ${draft.fulfillmentStatus}` : undefined,
           location: draft.location,
           note: draft.note,
         },
       });
       await loadAdminOverview();
-      showNotice(`Updated order ${orderNumber} to ${draft.status}.`);
+      showNotice(`Updated order ${orderNumber} to ${draft.fulfillmentStatus}.`);
     } catch (err) {
       setErrorBanner((err as Error).message);
     }
@@ -1067,6 +1174,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           distinctCategories={distinctCategories}
           productEditDrafts={productEditDrafts}
           addonDrafts={addonDrafts}
+          inventoryAdjustments={inventoryAdjustments}
+          adjustmentsLoading={adjustmentsLoading}
           isDemoMode={isDemoMode}
           onProductSearchChange={setProductSearch}
           onNewSkuFormChange={setNewSkuForm}
@@ -1079,6 +1188,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           onSaveProductRow={handleSaveProductRow}
           onSaveRelatedAddOns={handleSaveRelatedAddOns}
           onToggleProductSale={handleToggleProductSale}
+          onReleaseExpiredReservations={handleReleaseExpiredReservations}
+          onLoadInventoryAdjustments={handleLoadInventoryAdjustments}
           findGuideArticle={findGuideArticle}
           onOpenFullGuide={() => setActiveTab('guide')}
         />
@@ -1088,6 +1199,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         <AdminOrdersTab
           orders={data.orders}
           city={data.storeProfile.city}
+          storeName={data.storeProfile.storeName}
+          shippingRules={data.shippingRules}
           orderStatusDrafts={orderStatusDrafts}
           isDemoMode={isDemoMode}
           reconciliation={reconciliation}
@@ -1095,6 +1208,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           refundingOrder={refundingOrder}
           onOrderStatusDraftsChange={setOrderStatusDrafts}
           onUpdateOrder={handleUpdateOrder}
+          onAddOrderNote={handleAddOrderNote}
+          onExportOrdersCsv={handleExportOrdersCsv}
+          onSaveShippingRules={handleSaveShippingRules}
           onRefundOrder={handleRefundOrder}
           onRunReconciliation={handleRunReconciliation}
           onSyncReconcileOrder={handleSyncReconcileOrder}

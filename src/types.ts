@@ -50,6 +50,9 @@ export interface Product {
   salePriceUsd?: number;
   saleBadgeText?: string;
   stockQty: number;
+  reservedQty?: number;
+  availableQty?: number;
+  lowStockThreshold?: number;
   relatedAddOnSkus: string[];
   keySpecs: string[];
   imageUrl?: string;
@@ -277,19 +280,69 @@ export interface OrderRefundRecord {
   createdAt: string;
 }
 
+export type FulfillmentStatus =
+  | 'Pending Payment'
+  | 'Payment Confirmed'
+  | 'Processing'
+  | 'Ready for Dispatch'
+  | 'Shipped'
+  | 'Delivered'
+  | 'Cancelled'
+  | 'Payment Failed'
+  | 'Partially Refunded'
+  | 'Refunded'
+  | 'Returned'
+  | 'Disputed';
+
+export type OrderLegacyStatus =
+  | 'Pending Payment'
+  | 'Confirmed'
+  | 'Payment Confirmed'
+  | 'Processing'
+  | 'Ready for Dispatch'
+  | 'Shipped'
+  | 'Delivered'
+  | 'Cancelled'
+  | 'Payment Failed'
+  | 'Partially Refunded'
+  | 'Refunded'
+  | 'Returned'
+  | 'Disputed';
+
+export interface OrderInternalNote {
+  id: string;
+  author: string;
+  text: string;
+  createdAt: string;
+}
+
 export interface Order {
   orderNumber: string;
   customerId?: string;
   customerEmail: string;
   customerName: string;
   shippingAddress: string;
+  shippingCountry?: string;
+  shippingRegion?: string;
+  shippingZoneId?: string;
+  shippingZoneName?: string;
+  shippingMethodId?: string;
+  shippingMethodName?: string;
+  shippingCostDisplay?: number;
+  estimatedDeliveryWindow?: string;
+  isLocalPickup?: boolean;
+  carrierName?: string;
+  trackingNumber?: string;
+  dispatchedAt?: string;
+  deliveredAt?: string;
   currencyCode: CurrencyCode;
   subtotalDisplay: number;
   storefrontSaleSavingsDisplay: number;
   buildTierDiscountDisplay: number;
   promoDiscountDisplay: number;
   grandTotalDisplay: number;
-  status: 'Pending Payment' | 'Confirmed' | 'Processing' | 'Shipped' | 'Delivered' | 'Cancelled';
+  status: OrderLegacyStatus;
+  fulfillmentStatus?: FulfillmentStatus;
   paymentStatus?: PaymentStatus;
   paymentProvider?: PaymentProviderId;
   paymentSessionId?: string;
@@ -307,11 +360,111 @@ export interface Order {
   disputeReason?: string;
   disputedAt?: string;
   paymentMismatchNote?: string;
+  stockState?: 'reserved' | 'deducted' | 'released' | 'restored' | 'none';
+  stockReservationIds?: string[];
+  stockReservationExpiresAt?: string;
+  internalNotes?: OrderInternalNote[];
   referralCodeUsed?: string;
   buildSlugs?: string[];
   itemsSummary: Array<{ sku: string; name: string; qty: number; buildName?: string; unitDisplay: number }>;
   trackingEvents: OrderTrackingEvent[];
   createdAt: string;
+}
+
+export type InventoryAdjustmentReason =
+  | 'checkout_reserved'
+  | 'payment_confirmed'
+  | 'reservation_expired'
+  | 'order_cancelled'
+  | 'refund_restored'
+  | 'admin_adjustment'
+  | 'initial_seed';
+
+export interface InventoryItemRecord {
+  sku: string;
+  onHandQty: number;
+  reservedQty: number;
+  lowStockThreshold: number;
+  updatedAt: string;
+}
+
+export interface StockReservationRecord {
+  id: string;
+  orderNumber: string;
+  sku: string;
+  qty: number;
+  status: 'active' | 'consumed' | 'released' | 'expired';
+  expiresAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface InventoryAdjustmentRecord {
+  id: string;
+  sku: string;
+  deltaQty: number;
+  reservedDelta: number;
+  previousOnHand: number;
+  newOnHand: number;
+  reason: InventoryAdjustmentReason;
+  orderNumber?: string;
+  actor?: string;
+  note?: string;
+  createdAt: string;
+}
+
+export interface ShippingProductRule {
+  sku: string;
+  extraFeeUsd?: number;
+  freeShippingEligible?: boolean;
+  pickupOnly?: boolean;
+  note?: string;
+}
+
+export interface ShippingZoneRule {
+  id: string;
+  name: string;
+  countries: string[];
+  regions?: string[];
+  flatRateUsd: number;
+  freeShippingThresholdUsd?: number;
+  estimatedDeliveryWindow: string;
+  isLocalPickup?: boolean;
+  pickupLocation?: string;
+  isActive: boolean;
+}
+
+export interface ShippingRuleConfig {
+  enabled: boolean;
+  restrictedCountries: string[];
+  defaultZoneId: string;
+  reservationTtlMinutes: number;
+  zones: ShippingZoneRule[];
+  productRules: ShippingProductRule[];
+}
+
+export interface ShippingMethodQuote {
+  zoneId: string;
+  zoneName: string;
+  methodId: string;
+  label: string;
+  costDisplay: number;
+  costUsd: number;
+  isFree: boolean;
+  isLocalPickup: boolean;
+  freeShippingThresholdDisplay?: number;
+  amountToFreeShippingDisplay?: number;
+  estimatedDeliveryWindow: string;
+  pickupLocation?: string;
+}
+
+export interface ShippingQuoteResult {
+  allowed: boolean;
+  restrictionReason?: string;
+  countryCode: string;
+  region?: string;
+  methods: ShippingMethodQuote[];
+  selectedMethod?: ShippingMethodQuote;
 }
 
 export interface ReferralLedgerEntry {
@@ -357,6 +510,9 @@ export interface CartQuoteRequest {
   standaloneItems: CartQuoteLineInput[];
   buildGroups: CartQuoteBuildGroupInput[];
   promoCode?: string;
+  shippingCountry?: string;
+  shippingRegion?: string;
+  shippingMethodId?: string;
 }
 
 export interface CartQuoteBuildResult {
@@ -406,6 +562,9 @@ export interface CartQuoteResponse {
   appliedPromoCode?: string;
   promoError?: string;
   discountPrecedence?: DiscountPrecedenceRule;
+  shippingCostDisplay?: number;
+  shippingQuote?: ShippingQuoteResult;
+  hardwareTotalDisplay?: number;
   grandTotalDisplay: number;
   totalSavingsDisplay: number;
 }

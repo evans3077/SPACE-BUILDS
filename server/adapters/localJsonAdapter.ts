@@ -1,13 +1,25 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Order, ReferralLedgerEntry, SavedBuild } from '../../src/types';
+import type {
+  InventoryAdjustmentReason,
+  InventoryAdjustmentRecord,
+  InventoryItemRecord,
+  Order,
+  ReferralLedgerEntry,
+  SavedBuild,
+  StockReservationRecord,
+} from '../../src/types';
 import {
   buildPaginatedResult,
+  InsufficientStockError,
   normalizePageQuery,
   type AdminAuditLogEntry,
   type AdminAuditLogQuery,
   type CustomerListQuery,
   type CustomerRecord,
+  type InsufficientStockItem,
+  type InventoryAdjustmentQuery,
   type OrderListQuery,
   type PageQuery,
   type PaginatedResult,
@@ -17,11 +29,29 @@ import {
   type SavedBuildListQuery,
   type SessionRecord,
   type SpaceBuildsDatabase,
+  type StockLineRequest,
   type StoreRepository,
   type StoreTransaction,
   type WebhookEventClaimResult,
   type WebhookEventStatus,
 } from './types';
+
+function aggregateLines(items: StockLineRequest[]): Array<{ sku: string; qty: number; name?: string }> {
+  const map = new Map<string, { sku: string; qty: number; name?: string }>();
+  for (const item of items) {
+    const sku = item.sku.trim().toUpperCase();
+    const qty = Math.max(0, Math.floor(item.qty || 0));
+    if (!sku || qty <= 0) continue;
+    const prev = map.get(sku);
+    if (prev) {
+      prev.qty += qty;
+      if (!prev.name && item.name) prev.name = item.name;
+    } else {
+      map.set(sku, { sku, qty, name: item.name });
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => a.sku.localeCompare(b.sku));
+}
 
 export class LocalJsonStoreAdapter implements StoreRepository {
   public readonly adapterName: 'local-json' | 'memory';
@@ -230,6 +260,14 @@ export class LocalJsonStoreAdapter implements StoreRepository {
           }
           return count;
         },
+        releaseExpiredStockReservations: async (nowIso, targetSkus) =>
+          this.releaseExpiredInDb(current, nowIso || new Date().toISOString(), targetSkus),
+        reserveStockForOrder: async (params) => this.reserveStockInDb(current, params),
+        consumeStockForOrder: async (params) => this.consumeStockInDb(current, params),
+        releaseStockReservationsForOrder: async (params) =>
+          this.releaseOrderReservationsInDb(current, params),
+        restoreStockForOrder: async (params) => this.restoreStockInDb(current, params),
+        upsertInventoryItem: async (params) => this.upsertInventoryInDb(current, params),
       };
 
       try {
@@ -294,13 +332,25 @@ export class LocalJsonStoreAdapter implements StoreRepository {
       const status = query.status.trim();
       items = items.filter((o) => o.status === status);
     }
+    if (query.fulfillmentStatus?.trim()) {
+      const target = query.fulfillmentStatus.trim();
+      items = items.filter((o) => {
+        const eff = o.fulfillmentStatus || (o.status === 'Confirmed' ? 'Payment Confirmed' : o.status);
+        return eff === target;
+      });
+    }
+    if (query.paymentStatus?.trim()) {
+      const target = query.paymentStatus.trim();
+      items = items.filter((o) => o.paymentStatus === target);
+    }
     if (query.search?.trim()) {
       const needle = query.search.trim().toLowerCase();
       items = items.filter(
         (o) =>
           o.orderNumber.toLowerCase().includes(needle) ||
           o.customerEmail.toLowerCase().includes(needle) ||
-          o.customerName.toLowerCase().includes(needle)
+          o.customerName.toLowerCase().includes(needle) ||
+          (o.trackingNumber || '').toLowerCase().includes(needle)
       );
     }
 
@@ -751,6 +801,453 @@ export class LocalJsonStoreAdapter implements StoreRepository {
 
   async revokeSessionsForSubject(sub: string, role?: SessionRecord['role']): Promise<number> {
     return this.revokeSessionsSync(sub, role);
+  }
+
+  private ensureInventoryCollections(db: SpaceBuildsDatabase): void {
+    if (!Array.isArray(db.inventoryItems)) db.inventoryItems = [];
+    if (!Array.isArray(db.stockReservations)) db.stockReservations = [];
+    if (!Array.isArray(db.inventoryAdjustments)) db.inventoryAdjustments = [];
+    // Ensure every catalog product has an inventory record initialized
+    const bySku = new Map(db.inventoryItems.map((i) => [i.sku.toUpperCase(), i]));
+    const nowIso = new Date().toISOString();
+    for (const prod of db.products || []) {
+      const sku = prod.sku.toUpperCase();
+      if (!bySku.has(sku)) {
+        const rec: InventoryItemRecord = {
+          sku,
+          onHandQty: Math.max(0, Math.floor(prod.stockQty ?? 0)),
+          reservedQty: 0,
+          lowStockThreshold: prod.lowStockThreshold ?? 5,
+          updatedAt: nowIso,
+        };
+        db.inventoryItems.push(rec);
+        bySku.set(sku, rec);
+      }
+    }
+  }
+
+  private pushAdjustment(db: SpaceBuildsDatabase, entry: InventoryAdjustmentRecord): void {
+    if (!Array.isArray(db.inventoryAdjustments)) db.inventoryAdjustments = [];
+    db.inventoryAdjustments.unshift(entry);
+    if (db.inventoryAdjustments.length > 5000) {
+      db.inventoryAdjustments = db.inventoryAdjustments.slice(0, 5000);
+    }
+  }
+
+  private syncProductStockQty(db: SpaceBuildsDatabase, sku: string, onHandQty: number): void {
+    const prod = (db.products || []).find((p) => p.sku.toUpperCase() === sku.toUpperCase());
+    if (prod) {
+      prod.stockQty = Math.max(0, onHandQty);
+    }
+  }
+
+  private releaseExpiredInDb(db: SpaceBuildsDatabase, nowIso: string, targetSkus?: string[]): number {
+    this.ensureInventoryCollections(db);
+    const nowMs = Date.parse(nowIso);
+    const skuFilter = targetSkus && targetSkus.length > 0 ? new Set(targetSkus.map((s) => s.toUpperCase())) : null;
+    let released = 0;
+
+    for (const res of db.stockReservations!) {
+      if (res.status !== 'active') continue;
+      if (skuFilter && !skuFilter.has(res.sku.toUpperCase())) continue;
+      if (Date.parse(res.expiresAt) > nowMs) continue;
+
+      res.status = 'expired';
+      res.updatedAt = nowIso;
+      const item = db.inventoryItems!.find((i) => i.sku.toUpperCase() === res.sku.toUpperCase());
+      if (item) {
+        item.reservedQty = Math.max(0, item.reservedQty - res.qty);
+        item.updatedAt = nowIso;
+        this.pushAdjustment(db, {
+          id: `adj-${crypto.randomBytes(6).toString('hex')}`,
+          sku: item.sku,
+          deltaQty: 0,
+          reservedDelta: -res.qty,
+          previousOnHand: item.onHandQty,
+          newOnHand: item.onHandQty,
+          reason: 'reservation_expired',
+          orderNumber: res.orderNumber,
+          actor: 'system',
+          note: 'Expired reservation released automatically.',
+          createdAt: nowIso,
+        });
+      }
+      released += 1;
+    }
+    return released;
+  }
+
+  private reserveStockInDb(
+    db: SpaceBuildsDatabase,
+    params: { orderNumber: string; items: StockLineRequest[]; expiresAt: string; nowIso: string; actor?: string }
+  ): { reservationIds: string[]; expiresAt: string } {
+    this.ensureInventoryCollections(db);
+    const aggregated = aggregateLines(params.items);
+    if (aggregated.length === 0) return { reservationIds: [], expiresAt: params.expiresAt };
+
+    this.releaseExpiredInDb(
+      db,
+      params.nowIso,
+      aggregated.map((a) => a.sku)
+    );
+
+    const bySku = new Map(db.inventoryItems!.map((i) => [i.sku.toUpperCase(), i]));
+    const shortItems: InsufficientStockItem[] = [];
+    for (const line of aggregated) {
+      const inv = bySku.get(line.sku);
+      const available = inv ? inv.onHandQty - inv.reservedQty : 0;
+      if (!inv || available < line.qty) {
+        shortItems.push({
+          sku: line.sku,
+          name: line.name,
+          requestedQty: line.qty,
+          availableQty: Math.max(0, available),
+        });
+      }
+    }
+    if (shortItems.length > 0) {
+      throw new InsufficientStockError(shortItems);
+    }
+
+    const reservationIds: string[] = [];
+    for (const line of aggregated) {
+      const inv = bySku.get(line.sku)!;
+      const id = `res-${crypto.randomBytes(6).toString('hex')}`;
+      reservationIds.push(id);
+      inv.reservedQty += line.qty;
+      inv.updatedAt = params.nowIso;
+      db.stockReservations!.push({
+        id,
+        orderNumber: params.orderNumber,
+        sku: line.sku,
+        qty: line.qty,
+        status: 'active',
+        expiresAt: params.expiresAt,
+        createdAt: params.nowIso,
+        updatedAt: params.nowIso,
+      });
+      this.pushAdjustment(db, {
+        id: `adj-${crypto.randomBytes(6).toString('hex')}`,
+        sku: line.sku,
+        deltaQty: 0,
+        reservedDelta: line.qty,
+        previousOnHand: inv.onHandQty,
+        newOnHand: inv.onHandQty,
+        reason: 'checkout_reserved',
+        orderNumber: params.orderNumber,
+        actor: params.actor || 'customer',
+        note: `Reserved ${line.qty} unit(s) until ${params.expiresAt}.`,
+        createdAt: params.nowIso,
+      });
+    }
+    return { reservationIds, expiresAt: params.expiresAt };
+  }
+
+  private consumeStockInDb(
+    db: SpaceBuildsDatabase,
+    params: { orderNumber: string; items: StockLineRequest[]; nowIso: string; actor?: string }
+  ): {
+    deducted: boolean;
+    oversellSkus: string[];
+    lowStockSkus: Array<{ sku: string; onHandQty: number; availableQty: number; lowStockThreshold: number }>;
+  } {
+    this.ensureInventoryCollections(db);
+    const reservedBySku = new Map<string, number>();
+    for (const res of db.stockReservations!) {
+      if (res.orderNumber === params.orderNumber && res.status === 'active') {
+        res.status = 'consumed';
+        res.updatedAt = params.nowIso;
+        const sku = res.sku.toUpperCase();
+        reservedBySku.set(sku, (reservedBySku.get(sku) ?? 0) + res.qty);
+      }
+    }
+
+    const aggregated = aggregateLines(params.items);
+    if (aggregated.length === 0 && reservedBySku.size === 0) {
+      return { deducted: false, oversellSkus: [], lowStockSkus: [] };
+    }
+
+    const skus = Array.from(new Set([...aggregated.map((a) => a.sku), ...reservedBySku.keys()])).sort();
+    const bySku = new Map(db.inventoryItems!.map((i) => [i.sku.toUpperCase(), i]));
+    const reqBySku = new Map(aggregated.map((a) => [a.sku, a.qty]));
+    const oversellSkus: string[] = [];
+    const lowStockSkus: Array<{ sku: string; onHandQty: number; availableQty: number; lowStockThreshold: number }> = [];
+
+    for (const sku of skus) {
+      const inv = bySku.get(sku);
+      if (!inv) continue;
+      const prevOnHand = inv.onHandQty;
+      const prevReserved = inv.reservedQty;
+      const qtyToDeduct = reqBySku.get(sku) ?? reservedBySku.get(sku) ?? 0;
+      const reservedRelease = reservedBySku.get(sku) ?? 0;
+      if (prevOnHand < qtyToDeduct) {
+        oversellSkus.push(sku);
+      }
+      inv.onHandQty = Math.max(0, prevOnHand - qtyToDeduct);
+      inv.reservedQty = Math.max(0, prevReserved - reservedRelease);
+      inv.updatedAt = params.nowIso;
+      this.syncProductStockQty(db, sku, inv.onHandQty);
+      this.pushAdjustment(db, {
+        id: `adj-${crypto.randomBytes(6).toString('hex')}`,
+        sku,
+        deltaQty: inv.onHandQty - prevOnHand,
+        reservedDelta: inv.reservedQty - prevReserved,
+        previousOnHand: prevOnHand,
+        newOnHand: inv.onHandQty,
+        reason: 'payment_confirmed',
+        orderNumber: params.orderNumber,
+        actor: params.actor || 'stripe_webhook',
+        note:
+          prevOnHand < qtyToDeduct
+            ? `Payment settled after reservation expiry; clamped on-hand stock at 0 (requested ${qtyToDeduct}, had ${prevOnHand}).`
+            : `Permanently deducted ${qtyToDeduct} unit(s) upon payment confirmation.`,
+        createdAt: params.nowIso,
+      });
+      const availableQty = Math.max(0, inv.onHandQty - inv.reservedQty);
+      if (availableQty <= inv.lowStockThreshold) {
+        lowStockSkus.push({
+          sku,
+          onHandQty: inv.onHandQty,
+          availableQty,
+          lowStockThreshold: inv.lowStockThreshold,
+        });
+      }
+    }
+    return { deducted: true, oversellSkus, lowStockSkus };
+  }
+
+  private releaseOrderReservationsInDb(
+    db: SpaceBuildsDatabase,
+    params: {
+      orderNumber: string;
+      reason: 'order_cancelled' | 'reservation_expired';
+      nowIso: string;
+      actor?: string;
+      note?: string;
+    }
+  ): number {
+    this.ensureInventoryCollections(db);
+    const nextStatus = params.reason === 'reservation_expired' ? 'expired' : 'released';
+    let count = 0;
+    for (const res of db.stockReservations!) {
+      if (res.orderNumber === params.orderNumber && res.status === 'active') {
+        res.status = nextStatus;
+        res.updatedAt = params.nowIso;
+        const inv = db.inventoryItems!.find((i) => i.sku.toUpperCase() === res.sku.toUpperCase());
+        if (inv) {
+          inv.reservedQty = Math.max(0, inv.reservedQty - res.qty);
+          inv.updatedAt = params.nowIso;
+          this.pushAdjustment(db, {
+            id: `adj-${crypto.randomBytes(6).toString('hex')}`,
+            sku: inv.sku,
+            deltaQty: 0,
+            reservedDelta: -res.qty,
+            previousOnHand: inv.onHandQty,
+            newOnHand: inv.onHandQty,
+            reason: params.reason,
+            orderNumber: params.orderNumber,
+            actor: params.actor || 'system',
+            note: params.note || `Released ${res.qty} reserved unit(s).`,
+            createdAt: params.nowIso,
+          });
+        }
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  private restoreStockInDb(
+    db: SpaceBuildsDatabase,
+    params: {
+      orderNumber: string;
+      items: StockLineRequest[];
+      reason: 'refund_restored' | 'order_cancelled';
+      nowIso: string;
+      actor?: string;
+      note?: string;
+    }
+  ): number {
+    this.ensureInventoryCollections(db);
+    const aggregated = aggregateLines(params.items);
+    let restored = 0;
+    for (const line of aggregated) {
+      const inv = db.inventoryItems!.find((i) => i.sku.toUpperCase() === line.sku);
+      if (!inv) continue;
+      const prev = inv.onHandQty;
+      inv.onHandQty += line.qty;
+      inv.updatedAt = params.nowIso;
+      this.syncProductStockQty(db, line.sku, inv.onHandQty);
+      this.pushAdjustment(db, {
+        id: `adj-${crypto.randomBytes(6).toString('hex')}`,
+        sku: line.sku,
+        deltaQty: line.qty,
+        reservedDelta: 0,
+        previousOnHand: prev,
+        newOnHand: inv.onHandQty,
+        reason: params.reason,
+        orderNumber: params.orderNumber,
+        actor: params.actor || 'admin',
+        note: params.note || `Restored ${line.qty} unit(s) back to inventory.`,
+        createdAt: params.nowIso,
+      });
+      restored += line.qty;
+    }
+    return restored;
+  }
+
+  private upsertInventoryInDb(
+    db: SpaceBuildsDatabase,
+    params: {
+      sku: string;
+      onHandQty: number;
+      lowStockThreshold?: number;
+      reason: InventoryAdjustmentReason;
+      actor?: string;
+      note?: string;
+      nowIso: string;
+    }
+  ): InventoryItemRecord {
+    this.ensureInventoryCollections(db);
+    const sku = params.sku.trim().toUpperCase();
+    const nextQty = Math.max(0, Math.floor(params.onHandQty));
+    const existing = db.inventoryItems!.find((i) => i.sku.toUpperCase() === sku);
+
+    if (!existing) {
+      const rec: InventoryItemRecord = {
+        sku,
+        onHandQty: nextQty,
+        reservedQty: 0,
+        lowStockThreshold:
+          typeof params.lowStockThreshold === 'number' && params.lowStockThreshold >= 0
+            ? Math.floor(params.lowStockThreshold)
+            : 5,
+        updatedAt: params.nowIso,
+      };
+      db.inventoryItems!.push(rec);
+      this.syncProductStockQty(db, sku, nextQty);
+      this.pushAdjustment(db, {
+        id: `adj-${crypto.randomBytes(6).toString('hex')}`,
+        sku,
+        deltaQty: nextQty,
+        reservedDelta: 0,
+        previousOnHand: 0,
+        newOnHand: nextQty,
+        reason: params.reason,
+        actor: params.actor || 'admin',
+        note: params.note || 'Inventory item initialized.',
+        createdAt: params.nowIso,
+      });
+      return rec;
+    }
+
+    const prev = existing.onHandQty;
+    existing.onHandQty = nextQty;
+    if (typeof params.lowStockThreshold === 'number' && params.lowStockThreshold >= 0) {
+      existing.lowStockThreshold = Math.floor(params.lowStockThreshold);
+    }
+    existing.updatedAt = params.nowIso;
+    this.syncProductStockQty(db, sku, nextQty);
+    if (nextQty !== prev) {
+      this.pushAdjustment(db, {
+        id: `adj-${crypto.randomBytes(6).toString('hex')}`,
+        sku,
+        deltaQty: nextQty - prev,
+        reservedDelta: 0,
+        previousOnHand: prev,
+        newOnHand: nextQty,
+        reason: params.reason,
+        actor: params.actor || 'admin',
+        note: params.note || `Admin stock adjustment (${prev} -> ${nextQty}).`,
+        createdAt: params.nowIso,
+      });
+    }
+    return existing;
+  }
+
+  async ensureInventoryItems(
+    items: Array<{ sku: string; onHandQty: number; lowStockThreshold?: number }>
+  ): Promise<void> {
+    await this.mutate((db) => {
+      this.ensureInventoryCollections(db);
+      const bySku = new Map(db.inventoryItems!.map((i) => [i.sku.toUpperCase(), i]));
+      const nowIso = new Date().toISOString();
+      for (const item of items) {
+        const sku = item.sku.trim().toUpperCase();
+        if (!bySku.has(sku)) {
+          const rec: InventoryItemRecord = {
+            sku,
+            onHandQty: Math.max(0, Math.floor(item.onHandQty || 0)),
+            reservedQty: 0,
+            lowStockThreshold: Math.max(0, Math.floor(item.lowStockThreshold ?? 5)),
+            updatedAt: nowIso,
+          };
+          db.inventoryItems!.push(rec);
+          bySku.set(sku, rec);
+        }
+      }
+    });
+  }
+
+  async listInventoryItems(): Promise<InventoryItemRecord[]> {
+    const db = this.getSnapshot();
+    this.ensureInventoryCollections(db);
+    return [...(db.inventoryItems || [])].sort((a, b) => a.sku.localeCompare(b.sku));
+  }
+
+  async getInventoryItem(sku: string): Promise<InventoryItemRecord | null> {
+    const db = this.getSnapshot();
+    this.ensureInventoryCollections(db);
+    return (db.inventoryItems || []).find((i) => i.sku.toUpperCase() === sku.trim().toUpperCase()) ?? null;
+  }
+
+  async listStockReservationsForOrder(orderNumber: string): Promise<StockReservationRecord[]> {
+    const db = this.getSnapshot();
+    this.ensureInventoryCollections(db);
+    return (db.stockReservations || [])
+      .filter((r) => r.orderNumber === orderNumber)
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  }
+
+  async listInventoryAdjustments(
+    query: InventoryAdjustmentQuery = {}
+  ): Promise<PaginatedResult<InventoryAdjustmentRecord>> {
+    const { page, pageSize, offset } = normalizePageQuery(query);
+    const db = this.getSnapshot();
+    this.ensureInventoryCollections(db);
+    let items = [...(db.inventoryAdjustments || [])];
+    if (query.sku?.trim()) {
+      const target = query.sku.trim().toUpperCase();
+      items = items.filter((a) => a.sku.toUpperCase() === target);
+    }
+    if (query.reason?.trim()) {
+      items = items.filter((a) => a.reason === query.reason);
+    }
+    if (query.orderNumber?.trim()) {
+      items = items.filter((a) => a.orderNumber === query.orderNumber);
+    }
+    items.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    return buildPaginatedResult(items.slice(offset, offset + pageSize), items.length, page, pageSize);
+  }
+
+  async releaseExpiredStockReservations(nowIso?: string): Promise<number> {
+    return this.mutate((db) => this.releaseExpiredInDb(db, nowIso || new Date().toISOString()));
+  }
+
+  async setProductStockFromAdmin(params: {
+    sku: string;
+    onHandQty: number;
+    lowStockThreshold?: number;
+    actor?: string;
+    note?: string;
+  }): Promise<InventoryItemRecord> {
+    return this.mutate((db) =>
+      this.upsertInventoryInDb(db, {
+        ...params,
+        reason: 'admin_adjustment',
+        nowIso: new Date().toISOString(),
+      })
+    );
   }
 
   async checkHealth(): Promise<boolean> {

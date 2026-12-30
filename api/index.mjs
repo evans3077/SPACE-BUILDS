@@ -1,8 +1,36 @@
 // server/app.ts
-import crypto4 from "node:crypto";
+import crypto6 from "node:crypto";
 import fs4 from "node:fs";
 import path4 from "node:path";
 import express from "express";
+
+// src/lib/orderStatus.ts
+var FULFILLMENT_STATUS_OPTIONS = [
+  "Pending Payment",
+  "Payment Confirmed",
+  "Processing",
+  "Ready for Dispatch",
+  "Shipped",
+  "Delivered",
+  "Cancelled",
+  "Payment Failed",
+  "Partially Refunded",
+  "Refunded",
+  "Returned",
+  "Disputed"
+];
+function getEffectiveFulfillmentStatus(order) {
+  if (order.fulfillmentStatus) return order.fulfillmentStatus;
+  if (order.status === "Confirmed") return "Payment Confirmed";
+  if (FULFILLMENT_STATUS_OPTIONS.includes(order.status)) {
+    return order.status;
+  }
+  return "Pending Payment";
+}
+function toLegacyStatusFromFulfillment(status) {
+  if (status === "Payment Confirmed") return "Confirmed";
+  return status;
+}
 
 // src/lib/storefrontFaqs.ts
 var STOREFRONT_FAQ_TOPIC_OPTIONS = [
@@ -1427,10 +1455,20 @@ import fs3 from "node:fs";
 import path3 from "node:path";
 
 // server/adapters/localJsonAdapter.ts
+import crypto2 from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
 // server/adapters/types.ts
+var InsufficientStockError = class extends Error {
+  items;
+  constructor(items, message) {
+    const summary = items.map((i) => `${i.name || i.sku} (requested ${i.requestedQty}, available ${Math.max(0, i.availableQty)})`).join(", ");
+    super(message || `Insufficient stock for: ${summary}`);
+    this.name = "InsufficientStockError";
+    this.items = items;
+  }
+};
 var ConcurrencyConflictError = class extends Error {
   resource;
   id;
@@ -1462,6 +1500,22 @@ function buildPaginatedResult(items, total, page, pageSize) {
 }
 
 // server/adapters/localJsonAdapter.ts
+function aggregateLines(items) {
+  const map = /* @__PURE__ */ new Map();
+  for (const item of items) {
+    const sku = item.sku.trim().toUpperCase();
+    const qty = Math.max(0, Math.floor(item.qty || 0));
+    if (!sku || qty <= 0) continue;
+    const prev = map.get(sku);
+    if (prev) {
+      prev.qty += qty;
+      if (!prev.name && item.name) prev.name = item.name;
+    } else {
+      map.set(sku, { sku, qty, name: item.name });
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => a.sku.localeCompare(b.sku));
+}
 var LocalJsonStoreAdapter = class {
   adapterName;
   isPersistent;
@@ -1652,7 +1706,13 @@ var LocalJsonStoreAdapter = class {
             }
           }
           return count;
-        }
+        },
+        releaseExpiredStockReservations: async (nowIso, targetSkus) => this.releaseExpiredInDb(current, nowIso || (/* @__PURE__ */ new Date()).toISOString(), targetSkus),
+        reserveStockForOrder: async (params) => this.reserveStockInDb(current, params),
+        consumeStockForOrder: async (params) => this.consumeStockInDb(current, params),
+        releaseStockReservationsForOrder: async (params) => this.releaseOrderReservationsInDb(current, params),
+        restoreStockForOrder: async (params) => this.restoreStockInDb(current, params),
+        upsertInventoryItem: async (params) => this.upsertInventoryInDb(current, params)
       };
       try {
         const result = await fn(tx);
@@ -1707,10 +1767,21 @@ var LocalJsonStoreAdapter = class {
       const status = query.status.trim();
       items = items.filter((o) => o.status === status);
     }
+    if (query.fulfillmentStatus?.trim()) {
+      const target = query.fulfillmentStatus.trim();
+      items = items.filter((o) => {
+        const eff = o.fulfillmentStatus || (o.status === "Confirmed" ? "Payment Confirmed" : o.status);
+        return eff === target;
+      });
+    }
+    if (query.paymentStatus?.trim()) {
+      const target = query.paymentStatus.trim();
+      items = items.filter((o) => o.paymentStatus === target);
+    }
     if (query.search?.trim()) {
       const needle = query.search.trim().toLowerCase();
       items = items.filter(
-        (o) => o.orderNumber.toLowerCase().includes(needle) || o.customerEmail.toLowerCase().includes(needle) || o.customerName.toLowerCase().includes(needle)
+        (o) => o.orderNumber.toLowerCase().includes(needle) || o.customerEmail.toLowerCase().includes(needle) || o.customerName.toLowerCase().includes(needle) || (o.trackingNumber || "").toLowerCase().includes(needle)
       );
     }
     items.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
@@ -2080,16 +2151,379 @@ var LocalJsonStoreAdapter = class {
   async revokeSessionsForSubject(sub, role) {
     return this.revokeSessionsSync(sub, role);
   }
+  ensureInventoryCollections(db) {
+    if (!Array.isArray(db.inventoryItems)) db.inventoryItems = [];
+    if (!Array.isArray(db.stockReservations)) db.stockReservations = [];
+    if (!Array.isArray(db.inventoryAdjustments)) db.inventoryAdjustments = [];
+    const bySku = new Map(db.inventoryItems.map((i) => [i.sku.toUpperCase(), i]));
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    for (const prod of db.products || []) {
+      const sku = prod.sku.toUpperCase();
+      if (!bySku.has(sku)) {
+        const rec = {
+          sku,
+          onHandQty: Math.max(0, Math.floor(prod.stockQty ?? 0)),
+          reservedQty: 0,
+          lowStockThreshold: prod.lowStockThreshold ?? 5,
+          updatedAt: nowIso
+        };
+        db.inventoryItems.push(rec);
+        bySku.set(sku, rec);
+      }
+    }
+  }
+  pushAdjustment(db, entry) {
+    if (!Array.isArray(db.inventoryAdjustments)) db.inventoryAdjustments = [];
+    db.inventoryAdjustments.unshift(entry);
+    if (db.inventoryAdjustments.length > 5e3) {
+      db.inventoryAdjustments = db.inventoryAdjustments.slice(0, 5e3);
+    }
+  }
+  syncProductStockQty(db, sku, onHandQty) {
+    const prod = (db.products || []).find((p) => p.sku.toUpperCase() === sku.toUpperCase());
+    if (prod) {
+      prod.stockQty = Math.max(0, onHandQty);
+    }
+  }
+  releaseExpiredInDb(db, nowIso, targetSkus) {
+    this.ensureInventoryCollections(db);
+    const nowMs = Date.parse(nowIso);
+    const skuFilter = targetSkus && targetSkus.length > 0 ? new Set(targetSkus.map((s) => s.toUpperCase())) : null;
+    let released = 0;
+    for (const res of db.stockReservations) {
+      if (res.status !== "active") continue;
+      if (skuFilter && !skuFilter.has(res.sku.toUpperCase())) continue;
+      if (Date.parse(res.expiresAt) > nowMs) continue;
+      res.status = "expired";
+      res.updatedAt = nowIso;
+      const item = db.inventoryItems.find((i) => i.sku.toUpperCase() === res.sku.toUpperCase());
+      if (item) {
+        item.reservedQty = Math.max(0, item.reservedQty - res.qty);
+        item.updatedAt = nowIso;
+        this.pushAdjustment(db, {
+          id: `adj-${crypto2.randomBytes(6).toString("hex")}`,
+          sku: item.sku,
+          deltaQty: 0,
+          reservedDelta: -res.qty,
+          previousOnHand: item.onHandQty,
+          newOnHand: item.onHandQty,
+          reason: "reservation_expired",
+          orderNumber: res.orderNumber,
+          actor: "system",
+          note: "Expired reservation released automatically.",
+          createdAt: nowIso
+        });
+      }
+      released += 1;
+    }
+    return released;
+  }
+  reserveStockInDb(db, params) {
+    this.ensureInventoryCollections(db);
+    const aggregated = aggregateLines(params.items);
+    if (aggregated.length === 0) return { reservationIds: [], expiresAt: params.expiresAt };
+    this.releaseExpiredInDb(
+      db,
+      params.nowIso,
+      aggregated.map((a) => a.sku)
+    );
+    const bySku = new Map(db.inventoryItems.map((i) => [i.sku.toUpperCase(), i]));
+    const shortItems = [];
+    for (const line of aggregated) {
+      const inv = bySku.get(line.sku);
+      const available = inv ? inv.onHandQty - inv.reservedQty : 0;
+      if (!inv || available < line.qty) {
+        shortItems.push({
+          sku: line.sku,
+          name: line.name,
+          requestedQty: line.qty,
+          availableQty: Math.max(0, available)
+        });
+      }
+    }
+    if (shortItems.length > 0) {
+      throw new InsufficientStockError(shortItems);
+    }
+    const reservationIds = [];
+    for (const line of aggregated) {
+      const inv = bySku.get(line.sku);
+      const id = `res-${crypto2.randomBytes(6).toString("hex")}`;
+      reservationIds.push(id);
+      inv.reservedQty += line.qty;
+      inv.updatedAt = params.nowIso;
+      db.stockReservations.push({
+        id,
+        orderNumber: params.orderNumber,
+        sku: line.sku,
+        qty: line.qty,
+        status: "active",
+        expiresAt: params.expiresAt,
+        createdAt: params.nowIso,
+        updatedAt: params.nowIso
+      });
+      this.pushAdjustment(db, {
+        id: `adj-${crypto2.randomBytes(6).toString("hex")}`,
+        sku: line.sku,
+        deltaQty: 0,
+        reservedDelta: line.qty,
+        previousOnHand: inv.onHandQty,
+        newOnHand: inv.onHandQty,
+        reason: "checkout_reserved",
+        orderNumber: params.orderNumber,
+        actor: params.actor || "customer",
+        note: `Reserved ${line.qty} unit(s) until ${params.expiresAt}.`,
+        createdAt: params.nowIso
+      });
+    }
+    return { reservationIds, expiresAt: params.expiresAt };
+  }
+  consumeStockInDb(db, params) {
+    this.ensureInventoryCollections(db);
+    const reservedBySku = /* @__PURE__ */ new Map();
+    for (const res of db.stockReservations) {
+      if (res.orderNumber === params.orderNumber && res.status === "active") {
+        res.status = "consumed";
+        res.updatedAt = params.nowIso;
+        const sku = res.sku.toUpperCase();
+        reservedBySku.set(sku, (reservedBySku.get(sku) ?? 0) + res.qty);
+      }
+    }
+    const aggregated = aggregateLines(params.items);
+    if (aggregated.length === 0 && reservedBySku.size === 0) {
+      return { deducted: false, oversellSkus: [], lowStockSkus: [] };
+    }
+    const skus = Array.from(/* @__PURE__ */ new Set([...aggregated.map((a) => a.sku), ...reservedBySku.keys()])).sort();
+    const bySku = new Map(db.inventoryItems.map((i) => [i.sku.toUpperCase(), i]));
+    const reqBySku = new Map(aggregated.map((a) => [a.sku, a.qty]));
+    const oversellSkus = [];
+    const lowStockSkus = [];
+    for (const sku of skus) {
+      const inv = bySku.get(sku);
+      if (!inv) continue;
+      const prevOnHand = inv.onHandQty;
+      const prevReserved = inv.reservedQty;
+      const qtyToDeduct = reqBySku.get(sku) ?? reservedBySku.get(sku) ?? 0;
+      const reservedRelease = reservedBySku.get(sku) ?? 0;
+      if (prevOnHand < qtyToDeduct) {
+        oversellSkus.push(sku);
+      }
+      inv.onHandQty = Math.max(0, prevOnHand - qtyToDeduct);
+      inv.reservedQty = Math.max(0, prevReserved - reservedRelease);
+      inv.updatedAt = params.nowIso;
+      this.syncProductStockQty(db, sku, inv.onHandQty);
+      this.pushAdjustment(db, {
+        id: `adj-${crypto2.randomBytes(6).toString("hex")}`,
+        sku,
+        deltaQty: inv.onHandQty - prevOnHand,
+        reservedDelta: inv.reservedQty - prevReserved,
+        previousOnHand: prevOnHand,
+        newOnHand: inv.onHandQty,
+        reason: "payment_confirmed",
+        orderNumber: params.orderNumber,
+        actor: params.actor || "stripe_webhook",
+        note: prevOnHand < qtyToDeduct ? `Payment settled after reservation expiry; clamped on-hand stock at 0 (requested ${qtyToDeduct}, had ${prevOnHand}).` : `Permanently deducted ${qtyToDeduct} unit(s) upon payment confirmation.`,
+        createdAt: params.nowIso
+      });
+      const availableQty = Math.max(0, inv.onHandQty - inv.reservedQty);
+      if (availableQty <= inv.lowStockThreshold) {
+        lowStockSkus.push({
+          sku,
+          onHandQty: inv.onHandQty,
+          availableQty,
+          lowStockThreshold: inv.lowStockThreshold
+        });
+      }
+    }
+    return { deducted: true, oversellSkus, lowStockSkus };
+  }
+  releaseOrderReservationsInDb(db, params) {
+    this.ensureInventoryCollections(db);
+    const nextStatus = params.reason === "reservation_expired" ? "expired" : "released";
+    let count = 0;
+    for (const res of db.stockReservations) {
+      if (res.orderNumber === params.orderNumber && res.status === "active") {
+        res.status = nextStatus;
+        res.updatedAt = params.nowIso;
+        const inv = db.inventoryItems.find((i) => i.sku.toUpperCase() === res.sku.toUpperCase());
+        if (inv) {
+          inv.reservedQty = Math.max(0, inv.reservedQty - res.qty);
+          inv.updatedAt = params.nowIso;
+          this.pushAdjustment(db, {
+            id: `adj-${crypto2.randomBytes(6).toString("hex")}`,
+            sku: inv.sku,
+            deltaQty: 0,
+            reservedDelta: -res.qty,
+            previousOnHand: inv.onHandQty,
+            newOnHand: inv.onHandQty,
+            reason: params.reason,
+            orderNumber: params.orderNumber,
+            actor: params.actor || "system",
+            note: params.note || `Released ${res.qty} reserved unit(s).`,
+            createdAt: params.nowIso
+          });
+        }
+        count += 1;
+      }
+    }
+    return count;
+  }
+  restoreStockInDb(db, params) {
+    this.ensureInventoryCollections(db);
+    const aggregated = aggregateLines(params.items);
+    let restored = 0;
+    for (const line of aggregated) {
+      const inv = db.inventoryItems.find((i) => i.sku.toUpperCase() === line.sku);
+      if (!inv) continue;
+      const prev = inv.onHandQty;
+      inv.onHandQty += line.qty;
+      inv.updatedAt = params.nowIso;
+      this.syncProductStockQty(db, line.sku, inv.onHandQty);
+      this.pushAdjustment(db, {
+        id: `adj-${crypto2.randomBytes(6).toString("hex")}`,
+        sku: line.sku,
+        deltaQty: line.qty,
+        reservedDelta: 0,
+        previousOnHand: prev,
+        newOnHand: inv.onHandQty,
+        reason: params.reason,
+        orderNumber: params.orderNumber,
+        actor: params.actor || "admin",
+        note: params.note || `Restored ${line.qty} unit(s) back to inventory.`,
+        createdAt: params.nowIso
+      });
+      restored += line.qty;
+    }
+    return restored;
+  }
+  upsertInventoryInDb(db, params) {
+    this.ensureInventoryCollections(db);
+    const sku = params.sku.trim().toUpperCase();
+    const nextQty = Math.max(0, Math.floor(params.onHandQty));
+    const existing = db.inventoryItems.find((i) => i.sku.toUpperCase() === sku);
+    if (!existing) {
+      const rec = {
+        sku,
+        onHandQty: nextQty,
+        reservedQty: 0,
+        lowStockThreshold: typeof params.lowStockThreshold === "number" && params.lowStockThreshold >= 0 ? Math.floor(params.lowStockThreshold) : 5,
+        updatedAt: params.nowIso
+      };
+      db.inventoryItems.push(rec);
+      this.syncProductStockQty(db, sku, nextQty);
+      this.pushAdjustment(db, {
+        id: `adj-${crypto2.randomBytes(6).toString("hex")}`,
+        sku,
+        deltaQty: nextQty,
+        reservedDelta: 0,
+        previousOnHand: 0,
+        newOnHand: nextQty,
+        reason: params.reason,
+        actor: params.actor || "admin",
+        note: params.note || "Inventory item initialized.",
+        createdAt: params.nowIso
+      });
+      return rec;
+    }
+    const prev = existing.onHandQty;
+    existing.onHandQty = nextQty;
+    if (typeof params.lowStockThreshold === "number" && params.lowStockThreshold >= 0) {
+      existing.lowStockThreshold = Math.floor(params.lowStockThreshold);
+    }
+    existing.updatedAt = params.nowIso;
+    this.syncProductStockQty(db, sku, nextQty);
+    if (nextQty !== prev) {
+      this.pushAdjustment(db, {
+        id: `adj-${crypto2.randomBytes(6).toString("hex")}`,
+        sku,
+        deltaQty: nextQty - prev,
+        reservedDelta: 0,
+        previousOnHand: prev,
+        newOnHand: nextQty,
+        reason: params.reason,
+        actor: params.actor || "admin",
+        note: params.note || `Admin stock adjustment (${prev} -> ${nextQty}).`,
+        createdAt: params.nowIso
+      });
+    }
+    return existing;
+  }
+  async ensureInventoryItems(items) {
+    await this.mutate((db) => {
+      this.ensureInventoryCollections(db);
+      const bySku = new Map(db.inventoryItems.map((i) => [i.sku.toUpperCase(), i]));
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      for (const item of items) {
+        const sku = item.sku.trim().toUpperCase();
+        if (!bySku.has(sku)) {
+          const rec = {
+            sku,
+            onHandQty: Math.max(0, Math.floor(item.onHandQty || 0)),
+            reservedQty: 0,
+            lowStockThreshold: Math.max(0, Math.floor(item.lowStockThreshold ?? 5)),
+            updatedAt: nowIso
+          };
+          db.inventoryItems.push(rec);
+          bySku.set(sku, rec);
+        }
+      }
+    });
+  }
+  async listInventoryItems() {
+    const db = this.getSnapshot();
+    this.ensureInventoryCollections(db);
+    return [...db.inventoryItems || []].sort((a, b) => a.sku.localeCompare(b.sku));
+  }
+  async getInventoryItem(sku) {
+    const db = this.getSnapshot();
+    this.ensureInventoryCollections(db);
+    return (db.inventoryItems || []).find((i) => i.sku.toUpperCase() === sku.trim().toUpperCase()) ?? null;
+  }
+  async listStockReservationsForOrder(orderNumber) {
+    const db = this.getSnapshot();
+    this.ensureInventoryCollections(db);
+    return (db.stockReservations || []).filter((r) => r.orderNumber === orderNumber).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  }
+  async listInventoryAdjustments(query = {}) {
+    const { page, pageSize, offset } = normalizePageQuery(query);
+    const db = this.getSnapshot();
+    this.ensureInventoryCollections(db);
+    let items = [...db.inventoryAdjustments || []];
+    if (query.sku?.trim()) {
+      const target = query.sku.trim().toUpperCase();
+      items = items.filter((a) => a.sku.toUpperCase() === target);
+    }
+    if (query.reason?.trim()) {
+      items = items.filter((a) => a.reason === query.reason);
+    }
+    if (query.orderNumber?.trim()) {
+      items = items.filter((a) => a.orderNumber === query.orderNumber);
+    }
+    items.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    return buildPaginatedResult(items.slice(offset, offset + pageSize), items.length, page, pageSize);
+  }
+  async releaseExpiredStockReservations(nowIso) {
+    return this.mutate((db) => this.releaseExpiredInDb(db, nowIso || (/* @__PURE__ */ new Date()).toISOString()));
+  }
+  async setProductStockFromAdmin(params) {
+    return this.mutate(
+      (db) => this.upsertInventoryInDb(db, {
+        ...params,
+        reason: "admin_adjustment",
+        nowIso: (/* @__PURE__ */ new Date()).toISOString()
+      })
+    );
+  }
   async checkHealth() {
     return Boolean(this.cache);
   }
 };
 
 // server/adapters/postgresAdapter.ts
+import crypto4 from "node:crypto";
 import { Pool as Pool2 } from "pg";
 
 // server/db/migrator.ts
-import crypto2 from "node:crypto";
+import crypto3 from "node:crypto";
 import fs2 from "node:fs";
 import path2 from "node:path";
 import { pathToFileURL } from "node:url";
@@ -2277,10 +2711,67 @@ CREATE INDEX IF NOT EXISTS idx_sb_orders_payment_session
   ON sb_orders (payment_session_id)
   WHERE payment_session_id IS NOT NULL;
 `
+  },
+  {
+    version: "005",
+    name: "005_phase5_inventory_shipping_orders.sql",
+    sql: `
+CREATE TABLE IF NOT EXISTS sb_inventory_items (
+  sku TEXT PRIMARY KEY,
+  on_hand_qty INTEGER NOT NULL CHECK (on_hand_qty >= 0),
+  reserved_qty INTEGER NOT NULL DEFAULT 0 CHECK (reserved_qty >= 0),
+  low_stock_threshold INTEGER NOT NULL DEFAULT 5 CHECK (low_stock_threshold >= 0),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS sb_stock_reservations (
+  id TEXT PRIMARY KEY,
+  order_number TEXT NOT NULL,
+  sku TEXT NOT NULL,
+  qty INTEGER NOT NULL CHECK (qty > 0),
+  status TEXT NOT NULL DEFAULT 'active',
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sb_stock_reservations_order_status
+  ON sb_stock_reservations (order_number, status);
+
+CREATE INDEX IF NOT EXISTS idx_sb_stock_reservations_status_expires
+  ON sb_stock_reservations (status, expires_at)
+  WHERE status = 'active';
+
+CREATE INDEX IF NOT EXISTS idx_sb_stock_reservations_sku_status
+  ON sb_stock_reservations (sku, status);
+
+CREATE TABLE IF NOT EXISTS sb_inventory_adjustments (
+  id TEXT PRIMARY KEY,
+  sku TEXT NOT NULL,
+  delta_qty INTEGER NOT NULL,
+  reserved_delta INTEGER NOT NULL DEFAULT 0,
+  previous_on_hand INTEGER NOT NULL,
+  new_on_hand INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  order_number TEXT,
+  actor TEXT,
+  note TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sb_inventory_adjustments_sku_created
+  ON sb_inventory_adjustments (sku, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_sb_inventory_adjustments_created
+  ON sb_inventory_adjustments (created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_sb_orders_fulfillment_status_created
+  ON sb_orders ((COALESCE(payload->>'fulfillmentStatus', status)), created_at DESC);
+`
   }
 ];
 function computeChecksum(sql) {
-  return crypto2.createHash("sha256").update(sql.trim(), "utf8").digest("hex");
+  return crypto3.createHash("sha256").update(sql.trim(), "utf8").digest("hex");
 }
 function loadMigrationsFromDisk(migrationsDir) {
   const dir = migrationsDir || path2.resolve(process.cwd(), "server/db/migrations");
@@ -2423,7 +2914,11 @@ var TABLE_BACKED_KEYS = [
   "passwordResetTokens",
   "processedWebhookEvents",
   "orderTrackingTokenHashes",
-  "adminAuditLogs"
+  "adminAuditLogs",
+  "inventoryItems",
+  "stockReservations",
+  "inventoryAdjustments",
+  "emailVerificationTokens"
 ];
 function stripTableBacked(db) {
   const config = { ...db };
@@ -2442,7 +2937,11 @@ function attachEmptyCollections(config) {
     passwordResetTokens: [],
     processedWebhookEvents: [],
     orderTrackingTokenHashes: {},
-    adminAuditLogs: []
+    adminAuditLogs: [],
+    inventoryItems: [],
+    stockReservations: [],
+    inventoryAdjustments: [],
+    emailVerificationTokens: []
   };
 }
 function formatOrderNumber(seq) {
@@ -2881,8 +3380,357 @@ function createTxHandle(client) {
     completeWebhookEvent: (eventId, status, details) => completeWebhookEventRow(client, eventId, status, details),
     insertReferralLedgerEntry: (entry) => insertReferralLedgerRow(client, entry),
     updateReferralLedgerEntry: (entry, expectedVersion) => updateReferralLedgerRow(client, entry, expectedVersion),
-    voidPendingReferralsForOrder: (orderNumber) => voidPendingReferralsForOrderRows(client, orderNumber)
+    voidPendingReferralsForOrder: (orderNumber) => voidPendingReferralsForOrderRows(client, orderNumber),
+    releaseExpiredStockReservations: (nowIso, targetSkus) => releaseExpiredStockReservationsRows(client, nowIso || (/* @__PURE__ */ new Date()).toISOString(), targetSkus),
+    reserveStockForOrder: (params) => reserveStockForOrderRows(client, params),
+    consumeStockForOrder: (params) => consumeStockForOrderRows(client, params),
+    releaseStockReservationsForOrder: (params) => releaseStockReservationsForOrderRows(client, params),
+    restoreStockForOrder: (params) => restoreStockForOrderRows(client, params),
+    upsertInventoryItem: (params) => upsertInventoryItemRow(client, params)
   };
+}
+function aggregateStockLines(items) {
+  const map = /* @__PURE__ */ new Map();
+  for (const item of items) {
+    const sku = item.sku.trim().toUpperCase();
+    const qty = Math.max(0, Math.floor(item.qty || 0));
+    if (!sku || qty <= 0) continue;
+    const prev = map.get(sku);
+    if (prev) {
+      prev.qty += qty;
+      if (!prev.name && item.name) prev.name = item.name;
+    } else {
+      map.set(sku, { sku, qty, name: item.name });
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => a.sku.localeCompare(b.sku));
+}
+function mapInventoryItemRow(row) {
+  return {
+    sku: row.sku,
+    onHandQty: Number(row.on_hand_qty),
+    reservedQty: Number(row.reserved_qty),
+    lowStockThreshold: Number(row.low_stock_threshold),
+    updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : String(row.updated_at)
+  };
+}
+async function insertInventoryAdjustmentRow(client, entry) {
+  await client.query(
+    `INSERT INTO sb_inventory_adjustments
+       (id, sku, delta_qty, reserved_delta, previous_on_hand, new_on_hand, reason, order_number, actor, note, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::timestamptz)`,
+    [
+      entry.id,
+      entry.sku,
+      entry.deltaQty,
+      entry.reservedDelta,
+      entry.previousOnHand,
+      entry.newOnHand,
+      entry.reason,
+      entry.orderNumber ?? null,
+      entry.actor ?? null,
+      entry.note ?? null,
+      entry.createdAt
+    ]
+  );
+}
+async function releaseExpiredStockReservationsRows(client, nowIso, targetSkus) {
+  const hasFilter = Array.isArray(targetSkus) && targetSkus.length > 0;
+  const expiredRes = hasFilter ? await client.query(
+    `UPDATE sb_stock_reservations
+         SET status = 'expired', updated_at = $1::timestamptz
+         WHERE status = 'active'
+           AND expires_at <= $1::timestamptz
+           AND sku = ANY($2::text[])
+         RETURNING id, order_number, sku, qty`,
+    [nowIso, targetSkus]
+  ) : await client.query(
+    `UPDATE sb_stock_reservations
+         SET status = 'expired', updated_at = $1::timestamptz
+         WHERE status = 'active' AND expires_at <= $1::timestamptz
+         RETURNING id, order_number, sku, qty`,
+    [nowIso]
+  );
+  for (const row of expiredRes.rows) {
+    const invRes = await client.query(
+      `UPDATE sb_inventory_items
+       SET reserved_qty = GREATEST(0, reserved_qty - $2), updated_at = $3::timestamptz
+       WHERE sku = $1
+       RETURNING on_hand_qty`,
+      [row.sku, row.qty, nowIso]
+    );
+    const onHand = Number(invRes.rows[0]?.on_hand_qty ?? 0);
+    await insertInventoryAdjustmentRow(client, {
+      id: `adj-${crypto4.randomBytes(6).toString("hex")}`,
+      sku: row.sku,
+      deltaQty: 0,
+      reservedDelta: -row.qty,
+      previousOnHand: onHand,
+      newOnHand: onHand,
+      reason: "reservation_expired",
+      orderNumber: row.order_number,
+      actor: "system",
+      note: "Expired reservation released automatically.",
+      createdAt: nowIso
+    });
+  }
+  return expiredRes.rows.length;
+}
+async function reserveStockForOrderRows(client, params) {
+  const aggregated = aggregateStockLines(params.items);
+  if (aggregated.length === 0) {
+    return { reservationIds: [], expiresAt: params.expiresAt };
+  }
+  const skus = aggregated.map((a) => a.sku);
+  await releaseExpiredStockReservationsRows(client, params.nowIso, skus);
+  const lockedRes = await client.query(
+    `SELECT sku, on_hand_qty, reserved_qty, low_stock_threshold
+     FROM sb_inventory_items
+     WHERE sku = ANY($1::text[])
+     ORDER BY sku ASC
+     FOR UPDATE`,
+    [skus]
+  );
+  const bySku = new Map(lockedRes.rows.map((r) => [r.sku, r]));
+  const shortItems = [];
+  for (const reqLine of aggregated) {
+    const inv = bySku.get(reqLine.sku);
+    const available = inv ? Number(inv.on_hand_qty) - Number(inv.reserved_qty) : 0;
+    if (!inv || available < reqLine.qty) {
+      shortItems.push({
+        sku: reqLine.sku,
+        name: reqLine.name,
+        requestedQty: reqLine.qty,
+        availableQty: Math.max(0, available)
+      });
+    }
+  }
+  if (shortItems.length > 0) {
+    throw new InsufficientStockError(shortItems);
+  }
+  const reservationIds = [];
+  for (const reqLine of aggregated) {
+    const inv = bySku.get(reqLine.sku);
+    const resId = `res-${crypto4.randomBytes(6).toString("hex")}`;
+    reservationIds.push(resId);
+    await client.query(
+      `UPDATE sb_inventory_items
+       SET reserved_qty = reserved_qty + $2, updated_at = $3::timestamptz
+       WHERE sku = $1`,
+      [reqLine.sku, reqLine.qty, params.nowIso]
+    );
+    await client.query(
+      `INSERT INTO sb_stock_reservations (id, order_number, sku, qty, status, expires_at, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, 'active', $5::timestamptz, $6::timestamptz, $6::timestamptz)`,
+      [resId, params.orderNumber, reqLine.sku, reqLine.qty, params.expiresAt, params.nowIso]
+    );
+    await insertInventoryAdjustmentRow(client, {
+      id: `adj-${crypto4.randomBytes(6).toString("hex")}`,
+      sku: reqLine.sku,
+      deltaQty: 0,
+      reservedDelta: reqLine.qty,
+      previousOnHand: Number(inv.on_hand_qty),
+      newOnHand: Number(inv.on_hand_qty),
+      reason: "checkout_reserved",
+      orderNumber: params.orderNumber,
+      actor: params.actor || "customer",
+      note: `Reserved ${reqLine.qty} unit(s) until ${params.expiresAt}.`,
+      createdAt: params.nowIso
+    });
+  }
+  return { reservationIds, expiresAt: params.expiresAt };
+}
+async function consumeStockForOrderRows(client, params) {
+  const activeRes = await client.query(
+    `UPDATE sb_stock_reservations
+     SET status = 'consumed', updated_at = $2::timestamptz
+     WHERE order_number = $1 AND status = 'active'
+     RETURNING id, sku, qty`,
+    [params.orderNumber, params.nowIso]
+  );
+  const reservedBySku = /* @__PURE__ */ new Map();
+  for (const row of activeRes.rows) {
+    reservedBySku.set(row.sku, (reservedBySku.get(row.sku) ?? 0) + Number(row.qty));
+  }
+  const aggregated = aggregateStockLines(params.items);
+  if (aggregated.length === 0 && reservedBySku.size === 0) {
+    return { deducted: false, oversellSkus: [], lowStockSkus: [] };
+  }
+  const skus = Array.from(/* @__PURE__ */ new Set([...aggregated.map((a) => a.sku), ...reservedBySku.keys()])).sort();
+  const lockedRes = await client.query(
+    `SELECT sku, on_hand_qty, reserved_qty, low_stock_threshold
+     FROM sb_inventory_items
+     WHERE sku = ANY($1::text[])
+     ORDER BY sku ASC
+     FOR UPDATE`,
+    [skus]
+  );
+  const bySku = new Map(lockedRes.rows.map((r) => [r.sku, r]));
+  const reqBySku = new Map(aggregated.map((a) => [a.sku, a.qty]));
+  const oversellSkus = [];
+  const lowStockSkus = [];
+  for (const sku of skus) {
+    const inv = bySku.get(sku);
+    if (!inv) continue;
+    const prevOnHand = Number(inv.on_hand_qty);
+    const prevReserved = Number(inv.reserved_qty);
+    const qtyToDeduct = reqBySku.get(sku) ?? reservedBySku.get(sku) ?? 0;
+    const reservedRelease = reservedBySku.get(sku) ?? 0;
+    if (prevOnHand < qtyToDeduct) {
+      oversellSkus.push(sku);
+    }
+    const newOnHand = Math.max(0, prevOnHand - qtyToDeduct);
+    const newReserved = Math.max(0, prevReserved - reservedRelease);
+    await client.query(
+      `UPDATE sb_inventory_items
+       SET on_hand_qty = $2, reserved_qty = $3, updated_at = $4::timestamptz
+       WHERE sku = $1`,
+      [sku, newOnHand, newReserved, params.nowIso]
+    );
+    await insertInventoryAdjustmentRow(client, {
+      id: `adj-${crypto4.randomBytes(6).toString("hex")}`,
+      sku,
+      deltaQty: newOnHand - prevOnHand,
+      reservedDelta: newReserved - prevReserved,
+      previousOnHand: prevOnHand,
+      newOnHand,
+      reason: "payment_confirmed",
+      orderNumber: params.orderNumber,
+      actor: params.actor || "stripe_webhook",
+      note: prevOnHand < qtyToDeduct ? `Payment settled after reservation expiry; clamped on-hand stock at 0 (requested ${qtyToDeduct}, had ${prevOnHand}).` : `Permanently deducted ${qtyToDeduct} unit(s) upon payment confirmation.`,
+      createdAt: params.nowIso
+    });
+    const availableQty = Math.max(0, newOnHand - newReserved);
+    if (availableQty <= Number(inv.low_stock_threshold)) {
+      lowStockSkus.push({
+        sku,
+        onHandQty: newOnHand,
+        availableQty,
+        lowStockThreshold: Number(inv.low_stock_threshold)
+      });
+    }
+  }
+  return { deducted: true, oversellSkus, lowStockSkus };
+}
+async function releaseStockReservationsForOrderRows(client, params) {
+  const nextStatus = params.reason === "reservation_expired" ? "expired" : "released";
+  const res = await client.query(
+    `UPDATE sb_stock_reservations
+     SET status = $2, updated_at = $3::timestamptz
+     WHERE order_number = $1 AND status = 'active'
+     RETURNING id, sku, qty`,
+    [params.orderNumber, nextStatus, params.nowIso]
+  );
+  for (const row of res.rows) {
+    const invRes = await client.query(
+      `UPDATE sb_inventory_items
+       SET reserved_qty = GREATEST(0, reserved_qty - $2), updated_at = $3::timestamptz
+       WHERE sku = $1
+       RETURNING on_hand_qty`,
+      [row.sku, row.qty, params.nowIso]
+    );
+    const onHand = Number(invRes.rows[0]?.on_hand_qty ?? 0);
+    await insertInventoryAdjustmentRow(client, {
+      id: `adj-${crypto4.randomBytes(6).toString("hex")}`,
+      sku: row.sku,
+      deltaQty: 0,
+      reservedDelta: -row.qty,
+      previousOnHand: onHand,
+      newOnHand: onHand,
+      reason: params.reason,
+      orderNumber: params.orderNumber,
+      actor: params.actor || "system",
+      note: params.note || `Released ${row.qty} reserved unit(s).`,
+      createdAt: params.nowIso
+    });
+  }
+  return res.rows.length;
+}
+async function restoreStockForOrderRows(client, params) {
+  const aggregated = aggregateStockLines(params.items);
+  let restoredCount = 0;
+  for (const line of aggregated) {
+    const locked = await client.query(
+      `SELECT on_hand_qty FROM sb_inventory_items WHERE sku = $1 FOR UPDATE`,
+      [line.sku]
+    );
+    if (!locked.rows[0]) continue;
+    const prev = Number(locked.rows[0].on_hand_qty);
+    const next = prev + line.qty;
+    await client.query(
+      `UPDATE sb_inventory_items SET on_hand_qty = $2, updated_at = $3::timestamptz WHERE sku = $1`,
+      [line.sku, next, params.nowIso]
+    );
+    await insertInventoryAdjustmentRow(client, {
+      id: `adj-${crypto4.randomBytes(6).toString("hex")}`,
+      sku: line.sku,
+      deltaQty: line.qty,
+      reservedDelta: 0,
+      previousOnHand: prev,
+      newOnHand: next,
+      reason: params.reason,
+      orderNumber: params.orderNumber,
+      actor: params.actor || "admin",
+      note: params.note || `Restored ${line.qty} unit(s) back to inventory.`,
+      createdAt: params.nowIso
+    });
+    restoredCount += line.qty;
+  }
+  return restoredCount;
+}
+async function upsertInventoryItemRow(client, params) {
+  const sku = params.sku.trim().toUpperCase();
+  const nextQty = Math.max(0, Math.floor(params.onHandQty));
+  const threshold = typeof params.lowStockThreshold === "number" && params.lowStockThreshold >= 0 ? Math.floor(params.lowStockThreshold) : 5;
+  const existing = await client.query(
+    `SELECT on_hand_qty, reserved_qty, low_stock_threshold FROM sb_inventory_items WHERE sku = $1 FOR UPDATE`,
+    [sku]
+  );
+  if (!existing.rows[0]) {
+    const ins = await client.query(
+      `INSERT INTO sb_inventory_items (sku, on_hand_qty, reserved_qty, low_stock_threshold, updated_at)
+       VALUES ($1, $2, 0, $3, $4::timestamptz)
+       RETURNING sku, on_hand_qty, reserved_qty, low_stock_threshold, updated_at`,
+      [sku, nextQty, threshold, params.nowIso]
+    );
+    await insertInventoryAdjustmentRow(client, {
+      id: `adj-${crypto4.randomBytes(6).toString("hex")}`,
+      sku,
+      deltaQty: nextQty,
+      reservedDelta: 0,
+      previousOnHand: 0,
+      newOnHand: nextQty,
+      reason: params.reason,
+      actor: params.actor || "admin",
+      note: params.note || "Inventory item initialized.",
+      createdAt: params.nowIso
+    });
+    return mapInventoryItemRow(ins.rows[0]);
+  }
+  const prevQty = Number(existing.rows[0].on_hand_qty);
+  const nextThreshold = typeof params.lowStockThreshold === "number" && params.lowStockThreshold >= 0 ? threshold : Number(existing.rows[0].low_stock_threshold);
+  const upd = await client.query(
+    `UPDATE sb_inventory_items
+     SET on_hand_qty = $2, low_stock_threshold = $3, updated_at = $4::timestamptz
+     WHERE sku = $1
+     RETURNING sku, on_hand_qty, reserved_qty, low_stock_threshold, updated_at`,
+    [sku, nextQty, nextThreshold, params.nowIso]
+  );
+  if (nextQty !== prevQty) {
+    await insertInventoryAdjustmentRow(client, {
+      id: `adj-${crypto4.randomBytes(6).toString("hex")}`,
+      sku,
+      deltaQty: nextQty - prevQty,
+      reservedDelta: 0,
+      previousOnHand: prevQty,
+      newOnHand: nextQty,
+      reason: params.reason,
+      actor: params.actor || "admin",
+      note: params.note || `Admin stock adjustment (${prevQty} -> ${nextQty}).`,
+      createdAt: params.nowIso
+    });
+  }
+  return mapInventoryItemRow(upd.rows[0]);
 }
 var PostgresStoreAdapter = class {
   adapterName = "postgres";
@@ -3083,11 +3931,19 @@ var PostgresStoreAdapter = class {
       params.push(query.status.trim());
       clauses.push(`status = $${params.length}`);
     }
+    if (query.fulfillmentStatus?.trim()) {
+      params.push(query.fulfillmentStatus.trim());
+      clauses.push(`COALESCE(payload->>'fulfillmentStatus', status) = $${params.length}`);
+    }
+    if (query.paymentStatus?.trim()) {
+      params.push(query.paymentStatus.trim());
+      clauses.push(`payment_status = $${params.length}`);
+    }
     if (query.search?.trim()) {
       params.push(`%${query.search.trim().toLowerCase()}%`);
       const idx = params.length;
       clauses.push(
-        `(LOWER(order_number) LIKE $${idx} OR LOWER(customer_email) LIKE $${idx} OR LOWER(COALESCE(payload->>'customerName', '')) LIKE $${idx})`
+        `(LOWER(order_number) LIKE $${idx} OR LOWER(customer_email) LIKE $${idx} OR LOWER(COALESCE(payload->>'customerName', '')) LIKE $${idx} OR LOWER(COALESCE(payload->>'trackingNumber', '')) LIKE $${idx})`
       );
     }
     const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
@@ -3524,6 +4380,128 @@ var PostgresStoreAdapter = class {
   }
   async revokeSessionsForSubject(sub, role) {
     return revokeSessionsForSubjectRows(this.pool, sub, role);
+  }
+  async ensureInventoryItems(items) {
+    if (items.length === 0) return;
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    await this.withTx(async (client) => {
+      for (const item of items) {
+        const sku = item.sku.trim().toUpperCase();
+        const ins = await client.query(
+          `INSERT INTO sb_inventory_items (sku, on_hand_qty, reserved_qty, low_stock_threshold, updated_at)
+           VALUES ($1, $2, 0, $3, $4::timestamptz)
+           ON CONFLICT (sku) DO NOTHING
+           RETURNING sku`,
+          [sku, Math.max(0, Math.floor(item.onHandQty || 0)), Math.max(0, Math.floor(item.lowStockThreshold ?? 5)), nowIso]
+        );
+        if ((ins.rowCount ?? 0) > 0) {
+          await insertInventoryAdjustmentRow(client, {
+            id: `adj-${crypto4.randomBytes(6).toString("hex")}`,
+            sku,
+            deltaQty: Math.max(0, Math.floor(item.onHandQty || 0)),
+            reservedDelta: 0,
+            previousOnHand: 0,
+            newOnHand: Math.max(0, Math.floor(item.onHandQty || 0)),
+            reason: "initial_seed",
+            actor: "system",
+            note: "Initial inventory baseline synced from catalog.",
+            createdAt: nowIso
+          });
+        }
+      }
+    });
+  }
+  async listInventoryItems() {
+    const res = await this.pool.query(`SELECT sku, on_hand_qty, reserved_qty, low_stock_threshold, updated_at FROM sb_inventory_items ORDER BY sku ASC`);
+    return res.rows.map(mapInventoryItemRow);
+  }
+  async getInventoryItem(sku) {
+    const res = await this.pool.query(
+      `SELECT sku, on_hand_qty, reserved_qty, low_stock_threshold, updated_at FROM sb_inventory_items WHERE sku = $1 LIMIT 1`,
+      [sku.trim().toUpperCase()]
+    );
+    return res.rows[0] ? mapInventoryItemRow(res.rows[0]) : null;
+  }
+  async listStockReservationsForOrder(orderNumber) {
+    const res = await this.pool.query(
+      `SELECT id, order_number, sku, qty, status, expires_at, created_at, updated_at
+       FROM sb_stock_reservations
+       WHERE order_number = $1
+       ORDER BY created_at DESC`,
+      [orderNumber]
+    );
+    return res.rows.map((r) => ({
+      id: r.id,
+      orderNumber: r.order_number,
+      sku: r.sku,
+      qty: Number(r.qty),
+      status: r.status,
+      expiresAt: r.expires_at instanceof Date ? r.expires_at.toISOString() : String(r.expires_at),
+      createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+      updatedAt: r.updated_at instanceof Date ? r.updated_at.toISOString() : String(r.updated_at)
+    }));
+  }
+  async listInventoryAdjustments(query = {}) {
+    const { page, pageSize, offset } = normalizePageQuery(query);
+    const clauses = [];
+    const params = [];
+    if (query.sku?.trim()) {
+      params.push(query.sku.trim().toUpperCase());
+      clauses.push(`sku = $${params.length}`);
+    }
+    if (query.reason?.trim()) {
+      params.push(query.reason.trim());
+      clauses.push(`reason = $${params.length}`);
+    }
+    if (query.orderNumber?.trim()) {
+      params.push(query.orderNumber.trim());
+      clauses.push(`order_number = $${params.length}`);
+    }
+    const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+    const countRes = await this.pool.query(
+      `SELECT COUNT(*)::text AS total FROM sb_inventory_adjustments ${whereSql}`,
+      params
+    );
+    const total = Number(countRes.rows[0]?.total ?? 0);
+    const itemsRes = await this.pool.query(
+      `SELECT id, sku, delta_qty, reserved_delta, previous_on_hand, new_on_hand, reason, order_number, actor, note, created_at
+       FROM sb_inventory_adjustments ${whereSql}
+       ORDER BY created_at DESC
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      [...params, pageSize, offset]
+    );
+    return buildPaginatedResult(
+      itemsRes.rows.map((r) => ({
+        id: r.id,
+        sku: r.sku,
+        deltaQty: Number(r.delta_qty),
+        reservedDelta: Number(r.reserved_delta),
+        previousOnHand: Number(r.previous_on_hand),
+        newOnHand: Number(r.new_on_hand),
+        reason: r.reason,
+        orderNumber: r.order_number ?? void 0,
+        actor: r.actor ?? void 0,
+        note: r.note ?? void 0,
+        createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at)
+      })),
+      total,
+      page,
+      pageSize
+    );
+  }
+  async releaseExpiredStockReservations(nowIso) {
+    return this.withTx(
+      (client) => releaseExpiredStockReservationsRows(client, nowIso || (/* @__PURE__ */ new Date()).toISOString())
+    );
+  }
+  async setProductStockFromAdmin(params) {
+    return this.withTx(
+      (client) => upsertInventoryItemRow(client, {
+        ...params,
+        reason: "admin_adjustment",
+        nowIso: (/* @__PURE__ */ new Date()).toISOString()
+      })
+    );
   }
   async checkHealth() {
     if (!this.initialized || !this.configCache) return false;
@@ -4350,6 +5328,228 @@ var SEED_CATALOG = {
     }
   ]
 };
+
+// server/shipping.ts
+function createDefaultShippingRules(storeCity = "Austin, TX") {
+  return {
+    enabled: true,
+    restrictedCountries: [],
+    defaultZoneId: "us-domestic",
+    reservationTtlMinutes: 15,
+    zones: [
+      {
+        id: "us-domestic",
+        name: "United States Standard",
+        countries: ["US"],
+        flatRateUsd: 19,
+        freeShippingThresholdUsd: 1500,
+        estimatedDeliveryWindow: "3\u20135 business days",
+        isActive: true
+      },
+      {
+        id: "uk-europe",
+        name: "United Kingdom & Europe",
+        countries: ["GB", "UK", "IE", "DE", "FR", "NL", "ES", "IT", "SE", "NO", "DK", "CH"],
+        flatRateUsd: 35,
+        freeShippingThresholdUsd: 2e3,
+        estimatedDeliveryWindow: "5\u20138 business days",
+        isActive: true
+      },
+      {
+        id: "east-africa",
+        name: "East Africa Express",
+        countries: ["KE", "TZ", "UG", "RW"],
+        flatRateUsd: 22,
+        freeShippingThresholdUsd: 1400,
+        estimatedDeliveryWindow: "2\u20135 business days",
+        isActive: true
+      },
+      {
+        id: "international-standard",
+        name: "International Standard",
+        countries: ["*"],
+        flatRateUsd: 49,
+        freeShippingThresholdUsd: 2500,
+        estimatedDeliveryWindow: "7\u201312 business days",
+        isActive: true
+      },
+      {
+        id: "local-pickup",
+        name: `Local Pickup (${storeCity})`,
+        countries: ["*"],
+        flatRateUsd: 0,
+        estimatedDeliveryWindow: "Ready within 24 hours after bench test",
+        isLocalPickup: true,
+        pickupLocation: `${storeCity} Fulfillment Desk`,
+        isActive: true
+      }
+    ],
+    productRules: []
+  };
+}
+function roundMoney(amount, currencyCode) {
+  if (currencyCode === "KES") return Math.round(amount);
+  return Math.round(amount * 100) / 100;
+}
+function normalizeCountryCode(input) {
+  const cleaned = (input || "US").trim().toUpperCase();
+  if (cleaned === "UNITED STATES" || cleaned === "USA") return "US";
+  if (cleaned === "UNITED KINGDOM" || cleaned === "UK") return "GB";
+  if (cleaned === "KENYA") return "KE";
+  if (cleaned === "CANADA") return "CA";
+  return cleaned.slice(0, 12) || "US";
+}
+function quoteShippingForCart(rawRules, currency, input, storeCity = "Austin, TX") {
+  const rules = rawRules && Array.isArray(rawRules.zones) && rawRules.zones.length > 0 ? rawRules : createDefaultShippingRules(storeCity);
+  const countryCode = normalizeCountryCode(input.countryCode);
+  const region = (input.region || "").trim() || void 0;
+  const rate = currency.exchangeRateFromUsd > 0 ? currency.exchangeRateFromUsd : 1;
+  if (!rules.enabled) {
+    const freeMethod = {
+      zoneId: "standard",
+      zoneName: "Standard Shipping",
+      methodId: "standard",
+      label: "Standard Shipping (Free)",
+      costDisplay: 0,
+      costUsd: 0,
+      isFree: true,
+      isLocalPickup: false,
+      estimatedDeliveryWindow: "3\u20135 business days"
+    };
+    return { allowed: true, countryCode, region, methods: [freeMethod], selectedMethod: freeMethod };
+  }
+  const restricted = new Set((rules.restrictedCountries || []).map((c) => normalizeCountryCode(c)));
+  if (restricted.has(countryCode)) {
+    return {
+      allowed: false,
+      restrictionReason: `Shipping is currently unavailable for ${countryCode}. Choose an eligible destination or contact support.`,
+      countryCode,
+      region,
+      methods: []
+    };
+  }
+  const productRuleMap = new Map((rules.productRules || []).map((r) => [r.sku.toUpperCase(), r]));
+  let pickupOnlyRequired = false;
+  let extraFeeUsd = 0;
+  let blocksFreeShipping = false;
+  for (const item of input.items) {
+    const rule = productRuleMap.get(item.sku.toUpperCase());
+    if (!rule) continue;
+    if (rule.pickupOnly) pickupOnlyRequired = true;
+    if (rule.freeShippingEligible === false) blocksFreeShipping = true;
+    if (typeof rule.extraFeeUsd === "number" && rule.extraFeeUsd > 0) {
+      extraFeeUsd += rule.extraFeeUsd * Math.max(1, item.qty);
+    }
+  }
+  const subtotalUsd = input.subtotalAfterDiscountsDisplay / rate;
+  const activeZones = rules.zones.filter((z) => z.isActive);
+  const matchesZone = (zoneCountries) => {
+    const normalized = zoneCountries.map((c) => normalizeCountryCode(c));
+    return normalized.includes(countryCode) || normalized.includes("*");
+  };
+  const regionMatches = (zoneRegions) => {
+    if (!zoneRegions || zoneRegions.length === 0) return true;
+    if (!region) return true;
+    const target = region.toLowerCase();
+    return zoneRegions.some((r) => r.trim().toLowerCase() === target);
+  };
+  const deliverySpecific = activeZones.filter(
+    (z) => !z.isLocalPickup && z.countries.some((c) => normalizeCountryCode(c) === countryCode) && regionMatches(z.regions)
+  );
+  const deliveryWildcard = deliverySpecific.length === 0 ? activeZones.filter(
+    (z) => !z.isLocalPickup && matchesZone(z.countries) && regionMatches(z.regions)
+  ) : [];
+  const pickupZones = activeZones.filter(
+    (z) => z.isLocalPickup && matchesZone(z.countries) && regionMatches(z.regions)
+  );
+  const candidateZones = pickupOnlyRequired ? pickupZones : [...deliverySpecific, ...deliveryWildcard, ...pickupZones];
+  if (candidateZones.length === 0) {
+    return {
+      allowed: false,
+      restrictionReason: pickupOnlyRequired ? "One or more items in your bag are restricted to local pickup only." : `No active shipping zone serves ${countryCode}${region ? ` (${region})` : ""}.`,
+      countryCode,
+      region,
+      methods: []
+    };
+  }
+  const methods = candidateZones.map((zone) => {
+    if (zone.isLocalPickup) {
+      return {
+        zoneId: zone.id,
+        zoneName: zone.name,
+        methodId: zone.id,
+        label: zone.name,
+        costDisplay: 0,
+        costUsd: 0,
+        isFree: true,
+        isLocalPickup: true,
+        estimatedDeliveryWindow: zone.estimatedDeliveryWindow,
+        pickupLocation: zone.pickupLocation || `${storeCity} Fulfillment Desk`
+      };
+    }
+    const thresholdUsd = typeof zone.freeShippingThresholdUsd === "number" && zone.freeShippingThresholdUsd > 0 ? zone.freeShippingThresholdUsd : void 0;
+    const qualifiesFree = !blocksFreeShipping && thresholdUsd !== void 0 && subtotalUsd >= thresholdUsd;
+    const baseUsd = qualifiesFree ? 0 : Math.max(0, zone.flatRateUsd);
+    const totalUsd = Math.round((baseUsd + extraFeeUsd) * 100) / 100;
+    const costDisplay = roundMoney(totalUsd * rate, currency.code);
+    const thresholdDisplay = thresholdUsd ? roundMoney(thresholdUsd * rate, currency.code) : void 0;
+    const remainingDisplay = thresholdDisplay && !qualifiesFree && !blocksFreeShipping ? roundMoney(Math.max(0, thresholdDisplay - input.subtotalAfterDiscountsDisplay), currency.code) : void 0;
+    return {
+      zoneId: zone.id,
+      zoneName: zone.name,
+      methodId: zone.id,
+      label: costDisplay === 0 ? `${zone.name} (Free)` : zone.name,
+      costDisplay,
+      costUsd: totalUsd,
+      isFree: costDisplay === 0,
+      isLocalPickup: false,
+      freeShippingThresholdDisplay: thresholdDisplay,
+      amountToFreeShippingDisplay: remainingDisplay,
+      estimatedDeliveryWindow: zone.estimatedDeliveryWindow
+    };
+  });
+  const requestedId = (input.shippingMethodId || "").trim();
+  const selectedMethod = methods.find((m) => m.methodId === requestedId) || methods.find((m) => m.zoneId === rules.defaultZoneId) || methods[0];
+  return {
+    allowed: true,
+    countryCode,
+    region,
+    methods,
+    selectedMethod
+  };
+}
+function validateShippingRulesInput(input) {
+  const zones = Array.isArray(input.zones) ? input.zones.filter((z) => z && typeof z.id === "string" && typeof z.name === "string").map((z) => ({
+    id: z.id.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-"),
+    name: z.name.trim().slice(0, 80),
+    countries: Array.isArray(z.countries) && z.countries.length > 0 ? z.countries.map((c) => normalizeCountryCode(String(c))) : ["*"],
+    regions: Array.isArray(z.regions) ? z.regions.map((r) => String(r).trim()).filter(Boolean) : void 0,
+    flatRateUsd: Math.max(0, Number(z.flatRateUsd) || 0),
+    freeShippingThresholdUsd: typeof z.freeShippingThresholdUsd === "number" && z.freeShippingThresholdUsd > 0 ? z.freeShippingThresholdUsd : void 0,
+    estimatedDeliveryWindow: String(z.estimatedDeliveryWindow || "3\u20135 business days").trim().slice(0, 100),
+    isLocalPickup: Boolean(z.isLocalPickup),
+    pickupLocation: z.pickupLocation ? String(z.pickupLocation).trim().slice(0, 120) : void 0,
+    isActive: z.isActive !== false
+  })) : [];
+  const productRules = Array.isArray(input.productRules) ? input.productRules.filter((r) => r && typeof r.sku === "string" && r.sku.trim().length > 0).map((r) => ({
+    sku: r.sku.trim().toUpperCase(),
+    extraFeeUsd: typeof r.extraFeeUsd === "number" && r.extraFeeUsd >= 0 ? r.extraFeeUsd : void 0,
+    freeShippingEligible: typeof r.freeShippingEligible === "boolean" ? r.freeShippingEligible : void 0,
+    pickupOnly: Boolean(r.pickupOnly),
+    note: r.note ? String(r.note).trim().slice(0, 160) : void 0
+  })) : [];
+  return {
+    enabled: input.enabled !== false,
+    restrictedCountries: Array.isArray(input.restrictedCountries) ? Array.from(new Set(input.restrictedCountries.map((c) => normalizeCountryCode(String(c))).filter(Boolean))) : [],
+    defaultZoneId: (input.defaultZoneId || zones[0]?.id || "us-domestic").trim(),
+    reservationTtlMinutes: Math.max(
+      5,
+      Math.min(120, Math.round(Number(input.reservationTtlMinutes) || 15))
+    ),
+    zones: zones.length > 0 ? zones : createDefaultShippingRules().zones,
+    productRules
+  };
+}
 
 // server/store.ts
 var CURRENT_CATALOG_SEED_VERSION = 2;
@@ -5771,6 +6971,9 @@ function normalizeLoadedDatabase(parsed, options = {}) {
   if (!Array.isArray(parsed.storefrontFaqs)) {
     parsed.storefrontFaqs = DEFAULT_STOREFRONT_FAQS.map((faq) => ({ ...faq }));
   }
+  if (!parsed.shippingRules || !Array.isArray(parsed.shippingRules.zones) || parsed.shippingRules.zones.length === 0) {
+    parsed.shippingRules = createDefaultShippingRules(parsed.storeProfile?.city || "Austin, TX");
+  }
   return parsed;
 }
 var activeRepository = null;
@@ -5922,6 +7125,24 @@ function deleteSession(tokenHash) {
 function revokeSessionsForSubject(sub, role) {
   return getRepository().revokeSessionsForSubject(sub, role);
 }
+function ensureInventoryItems(items) {
+  return getRepository().ensureInventoryItems(items);
+}
+function listInventoryItems() {
+  return getRepository().listInventoryItems();
+}
+function listStockReservationsForOrder(orderNumber) {
+  return getRepository().listStockReservationsForOrder(orderNumber);
+}
+function listInventoryAdjustments(query) {
+  return getRepository().listInventoryAdjustments(query);
+}
+function releaseExpiredStockReservations(nowIso) {
+  return getRepository().releaseExpiredStockReservations(nowIso);
+}
+function setProductStockFromAdmin(params) {
+  return getRepository().setProductStockFromAdmin(params);
+}
 function getCategorySummaries(db) {
   const map = /* @__PURE__ */ new Map();
   for (const p of db.products) {
@@ -5962,7 +7183,7 @@ function getCurrencyConfig(db, code) {
 }
 
 // server/pricing.ts
-function roundMoney(value, currencyCode) {
+function roundMoney2(value, currencyCode) {
   if (currencyCode === "KES") {
     return Math.round(value);
   }
@@ -5978,9 +7199,9 @@ function getProductPriceInCurrency(product, currency, useSalePrice = true) {
     const ratio = product.salePriceUsd / product.priceUsd;
     effective = base * ratio;
   }
-  base = roundMoney(base, currency.code);
-  effective = roundMoney(effective, currency.code);
-  const saleSavings = roundMoney(Math.max(0, base - effective), currency.code);
+  base = roundMoney2(base, currency.code);
+  effective = roundMoney2(effective, currency.code);
+  const saleSavings = roundMoney2(Math.max(0, base - effective), currency.code);
   return { base, effective, saleSavings };
 }
 function validateStrictCategorySwap(db, buildSlug, slotId, targetSku) {
@@ -6018,11 +7239,11 @@ function calculateCartQuote(db, input) {
     const qty = Math.max(1, Math.min(20, Math.floor(line.qty || 1)));
     if (!product) continue;
     const { base, effective, saleSavings } = getProductPriceInCurrency(product, currency, true);
-    const lineBase = roundMoney(base * qty, currency.code);
-    const lineSaleSavings = roundMoney(saleSavings * qty, currency.code);
-    const lineNet = roundMoney(effective * qty, currency.code);
-    totalSubtotal = roundMoney(totalSubtotal + lineBase, currency.code);
-    totalStorefrontSavings = roundMoney(totalStorefrontSavings + lineSaleSavings, currency.code);
+    const lineBase = roundMoney2(base * qty, currency.code);
+    const lineSaleSavings = roundMoney2(saleSavings * qty, currency.code);
+    const lineNet = roundMoney2(effective * qty, currency.code);
+    totalSubtotal = roundMoney2(totalSubtotal + lineBase, currency.code);
+    totalStorefrontSavings = roundMoney2(totalStorefrontSavings + lineSaleSavings, currency.code);
     standaloneLines.push({
       sku: product.sku,
       name: product.name,
@@ -6050,12 +7271,12 @@ function calculateCartQuote(db, input) {
       const qty = Math.max(1, Math.min(maxQty, Math.floor(slotItem.qty || 1)));
       coveredSlotIds.add(slot.id);
       const { base, effective, saleSavings } = getProductPriceInCurrency(product, currency, true);
-      const lineBase = roundMoney(base * qty, currency.code);
-      const lineSaleSavings = roundMoney(saleSavings * qty, currency.code);
-      const lineNet = roundMoney(effective * qty, currency.code);
-      buildBaseTotal = roundMoney(buildBaseTotal + lineBase, currency.code);
-      buildSaleSavings = roundMoney(buildSaleSavings + lineSaleSavings, currency.code);
-      buildAfterSaleTotal = roundMoney(buildAfterSaleTotal + lineNet, currency.code);
+      const lineBase = roundMoney2(base * qty, currency.code);
+      const lineSaleSavings = roundMoney2(saleSavings * qty, currency.code);
+      const lineNet = roundMoney2(effective * qty, currency.code);
+      buildBaseTotal = roundMoney2(buildBaseTotal + lineBase, currency.code);
+      buildSaleSavings = roundMoney2(buildSaleSavings + lineSaleSavings, currency.code);
+      buildAfterSaleTotal = roundMoney2(buildAfterSaleTotal + lineNet, currency.code);
       lines.push({
         slotId: slot.id,
         roleLabel: slot.roleLabel,
@@ -6076,12 +7297,12 @@ function calculateCartQuote(db, input) {
       if (!isBuildCompatible) continue;
       const qty = Math.max(1, Math.min(10, Math.floor(extra.qty || 1)));
       const { base, effective, saleSavings } = getProductPriceInCurrency(product, currency, true);
-      const lineBase = roundMoney(base * qty, currency.code);
-      const lineSaleSavings = roundMoney(saleSavings * qty, currency.code);
-      const lineNet = roundMoney(effective * qty, currency.code);
-      buildBaseTotal = roundMoney(buildBaseTotal + lineBase, currency.code);
-      buildSaleSavings = roundMoney(buildSaleSavings + lineSaleSavings, currency.code);
-      buildAfterSaleTotal = roundMoney(buildAfterSaleTotal + lineNet, currency.code);
+      const lineBase = roundMoney2(base * qty, currency.code);
+      const lineSaleSavings = roundMoney2(saleSavings * qty, currency.code);
+      const lineNet = roundMoney2(effective * qty, currency.code);
+      buildBaseTotal = roundMoney2(buildBaseTotal + lineBase, currency.code);
+      buildSaleSavings = roundMoney2(buildSaleSavings + lineSaleSavings, currency.code);
+      buildAfterSaleTotal = roundMoney2(buildAfterSaleTotal + lineNet, currency.code);
       lines.push({
         roleLabel: `Added ${product.subcategory}`,
         sku: product.sku,
@@ -6110,7 +7331,7 @@ function calculateCartQuote(db, input) {
     let effectiveBuildSaleSavings = buildSaleSavings;
     let buildTierDiscount = 0;
     if (precedence === "best_discount_wins") {
-      const tierOnBase = roundMoney(buildBaseTotal * (appliedTierPercent / 100), currency.code);
+      const tierOnBase = roundMoney2(buildBaseTotal * (appliedTierPercent / 100), currency.code);
       if (tierOnBase >= buildSaleSavings) {
         effectiveBuildSaleSavings = 0;
         buildTierDiscount = tierOnBase;
@@ -6123,18 +7344,18 @@ function calculateCartQuote(db, input) {
         }
       }
     } else {
-      buildTierDiscount = roundMoney(
+      buildTierDiscount = roundMoney2(
         buildAfterSaleTotal * (appliedTierPercent / 100),
         currency.code
       );
     }
-    const buildNetTotal = roundMoney(
+    const buildNetTotal = roundMoney2(
       Math.max(0, buildBaseTotal - effectiveBuildSaleSavings - buildTierDiscount),
       currency.code
     );
-    totalSubtotal = roundMoney(totalSubtotal + buildBaseTotal, currency.code);
-    totalStorefrontSavings = roundMoney(totalStorefrontSavings + effectiveBuildSaleSavings, currency.code);
-    totalBuildTierDiscount = roundMoney(totalBuildTierDiscount + buildTierDiscount, currency.code);
+    totalSubtotal = roundMoney2(totalSubtotal + buildBaseTotal, currency.code);
+    totalStorefrontSavings = roundMoney2(totalStorefrontSavings + effectiveBuildSaleSavings, currency.code);
+    totalBuildTierDiscount = roundMoney2(totalBuildTierDiscount + buildTierDiscount, currency.code);
     buildResults.push({
       buildSlug: build.slug,
       buildName: build.name,
@@ -6154,7 +7375,7 @@ function calculateCartQuote(db, input) {
       lines
     });
   }
-  const netBeforePromo = roundMoney(
+  const netBeforePromo = roundMoney2(
     Math.max(0, totalSubtotal - totalStorefrontSavings - totalBuildTierDiscount),
     currency.code
   );
@@ -6169,12 +7390,12 @@ function calculateCartQuote(db, input) {
     } else if (promo.expiresAt && new Date(promo.expiresAt).getTime() < Date.now()) {
       promoError = `Promo code "${promo.code}" has expired.`;
     } else {
-      const minSpendDisplay = roundMoney(
+      const minSpendDisplay = roundMoney2(
         promo.minSpendUsd * currency.exchangeRateFromUsd,
         currency.code
       );
       if (netBeforePromo >= minSpendDisplay) {
-        promoDiscountDisplay = roundMoney(
+        promoDiscountDisplay = roundMoney2(
           netBeforePromo * (promo.discountPercent / 100),
           currency.code
         );
@@ -6184,11 +7405,32 @@ function calculateCartQuote(db, input) {
       }
     }
   }
-  const grandTotalDisplay = roundMoney(
+  const hardwareTotalDisplay = roundMoney2(
     Math.max(0, netBeforePromo - promoDiscountDisplay),
     currency.code
   );
-  const totalSavingsDisplay = roundMoney(
+  const aggregatedShippingItems = [
+    ...standaloneLines.map((l) => ({ sku: l.sku, qty: l.qty })),
+    ...buildResults.flatMap((b) => b.lines.map((l) => ({ sku: l.sku, qty: l.qty })))
+  ];
+  const hasExplicitShippingInput = Boolean(
+    input.shippingCountry?.trim() || input.shippingMethodId?.trim()
+  );
+  const shippingQuote = aggregatedShippingItems.length > 0 ? quoteShippingForCart(
+    db.shippingRules,
+    currency,
+    {
+      countryCode: input.shippingCountry || "US",
+      region: input.shippingRegion,
+      shippingMethodId: input.shippingMethodId,
+      subtotalAfterDiscountsDisplay: hardwareTotalDisplay,
+      items: aggregatedShippingItems
+    },
+    db.storeProfile.city
+  ) : void 0;
+  const shippingCostDisplay = hasExplicitShippingInput && shippingQuote?.allowed && shippingQuote.selectedMethod ? shippingQuote.selectedMethod.costDisplay : 0;
+  const grandTotalDisplay = roundMoney2(hardwareTotalDisplay + shippingCostDisplay, currency.code);
+  const totalSavingsDisplay = roundMoney2(
     totalStorefrontSavings + totalBuildTierDiscount + promoDiscountDisplay,
     currency.code
   );
@@ -6203,13 +7445,309 @@ function calculateCartQuote(db, input) {
     appliedPromoCode,
     promoError,
     discountPrecedence: precedence,
+    hardwareTotalDisplay,
+    shippingCostDisplay,
+    shippingQuote,
     grandTotalDisplay,
     totalSavingsDisplay
   };
 }
 
+// server/emailTemplates.ts
+var EMAIL_TEMPLATE_KEYS = [
+  "welcome",
+  "email_verification",
+  "password_reset",
+  "order_confirmation",
+  "payment_receipt",
+  "payment_failure",
+  "order_dispatched",
+  "order_delivered",
+  "order_cancelled",
+  "refund_confirmation",
+  "low_stock_alert"
+];
+function escapeEmailHtml(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function safeHref(raw) {
+  if (!raw) return void 0;
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
+    return escapeEmailHtml(trimmed);
+  }
+  return void 0;
+}
+function wrapBrandedLayout(branding, opts) {
+  const storeName = escapeEmailHtml(branding.storeProfile.storeName || "Space Builds");
+  const supportEmail = escapeEmailHtml(branding.storeProfile.supportEmail || "support@spacebuilds.shop");
+  const address = escapeEmailHtml(branding.storeProfile.physicalAddress || branding.storeProfile.city || "");
+  const accent = /^#[0-9a-fA-F]{6}$/.test(branding.primaryHex || "") ? branding.primaryHex : "#0369A1";
+  const href = safeHref(opts.ctaUrl);
+  const paragraphsHtml = opts.bodyParagraphs.map((p) => `<p style="margin:0 0 12px;font-size:14px;line-height:1.55;color:#1e293b;">${escapeEmailHtml(p)}</p>`).join("");
+  const rowsHtml = opts.detailRows && opts.detailRows.length > 0 ? `<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:16px 0;border:1px solid #e2e8f0;border-collapse:collapse;">
+          ${opts.detailRows.map(
+    (r) => `<tr>
+                <td style="padding:8px 12px;font-size:12px;color:#475569;border-bottom:1px solid #e2e8f0;background:#f8fafc;width:40%;">${escapeEmailHtml(r.label)}</td>
+                <td style="padding:8px 12px;font-size:13px;font-weight:600;color:#0f172a;border-bottom:1px solid #e2e8f0;">${escapeEmailHtml(r.value)}</td>
+              </tr>`
+  ).join("")}
+        </table>` : "";
+  const calloutHtml = opts.calloutText ? `<div style="margin:16px 0;padding:12px 14px;border-left:4px solid ${accent};background:#f1f5f9;font-family:monospace;font-size:15px;font-weight:700;color:#0f172a;letter-spacing:0.04em;">${escapeEmailHtml(opts.calloutText)}</div>` : "";
+  const ctaHtml = href && opts.ctaLabel ? `<div style="margin:20px 0 8px;">
+          <a href="${href}" style="display:inline-block;padding:11px 20px;background:${accent};color:#ffffff;font-size:13px;font-weight:700;text-decoration:none;border-radius:4px;">${escapeEmailHtml(opts.ctaLabel)}</a>
+        </div>` : "";
+  return `<!doctype html>
+<html lang="en">
+  <body style="margin:0;padding:24px;background:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width:580px;margin:0 auto;background:#ffffff;border:1px solid #cbd5e1;">
+      <tr>
+        <td style="padding:18px 24px;background:${accent};color:#ffffff;">
+          <div style="font-size:17px;font-weight:800;letter-spacing:-0.01em;">${storeName}</div>
+          ${opts.eyebrow ? `<div style="font-size:11px;opacity:0.9;margin-top:2px;text-transform:uppercase;letter-spacing:0.08em;">${escapeEmailHtml(opts.eyebrow)}</div>` : ""}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:24px;">
+          <h1 style="margin:0 0 14px;font-size:20px;line-height:1.25;color:#0f172a;">${escapeEmailHtml(opts.heading)}</h1>
+          ${paragraphsHtml}
+          ${calloutHtml}
+          ${rowsHtml}
+          ${ctaHtml}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:14px 24px;border-top:1px solid #e2e8f0;background:#f8fafc;font-size:11px;color:#64748b;">
+          Questions? Contact <a href="mailto:${supportEmail}" style="color:${accent};">${supportEmail}</a>${address ? ` \xB7 ${address}` : ""}
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+}
+function buildTextBody(opts) {
+  const lines = [`${opts.storeName} \u2014 ${opts.heading}`, "", ...opts.bodyParagraphs];
+  if (opts.calloutText) {
+    lines.push("", opts.calloutText);
+  }
+  if (opts.detailRows && opts.detailRows.length > 0) {
+    lines.push("", ...opts.detailRows.map((r) => `- ${r.label}: ${r.value}`));
+  }
+  if (opts.ctaUrl) {
+    lines.push("", `${opts.ctaLabel || "Open link"}: ${opts.ctaUrl}`);
+  }
+  lines.push("", `Support: ${opts.supportEmail}`);
+  return lines.join("\n");
+}
+function renderTransactionalEmail(template, branding, data) {
+  const storeName = branding.storeProfile.storeName || "Space Builds";
+  const supportEmail = branding.storeProfile.supportEmail || "support@spacebuilds.shop";
+  let subject = "";
+  let eyebrow = "";
+  let heading = "";
+  let bodyParagraphs = [];
+  let detailRows;
+  let calloutText;
+  let ctaLabel;
+  let ctaUrl;
+  switch (template) {
+    case "welcome": {
+      const d = data;
+      subject = `Welcome to ${storeName}`;
+      eyebrow = "Account Created";
+      heading = `Welcome aboard, ${d.fullName}!`;
+      bodyParagraphs = [
+        `Your ${storeName} account is ready. You can save custom workstation builds, track orders, and manage referral credits anytime.`
+      ];
+      ctaLabel = d.accountUrl ? "Open My Account" : void 0;
+      ctaUrl = d.accountUrl;
+      break;
+    }
+    case "email_verification": {
+      const d = data;
+      subject = `Verify your ${storeName} email address`;
+      eyebrow = "Email Verification";
+      heading = "Confirm your email address";
+      bodyParagraphs = [
+        `Hi ${d.fullName}, please confirm your email address using the single-use verification code below.`
+      ];
+      calloutText = d.verificationCode;
+      ctaLabel = d.verifyUrl ? "Verify Email" : void 0;
+      ctaUrl = d.verifyUrl;
+      break;
+    }
+    case "password_reset": {
+      const d = data;
+      const mins = d.expiresMinutes ?? 15;
+      subject = `${storeName} Password Recovery Code`;
+      eyebrow = "Security";
+      heading = "Reset your password";
+      bodyParagraphs = [
+        `Use this single-use recovery code within ${mins} minutes to reset your ${storeName} password.`,
+        "If you did not request this reset, you can safely ignore this message."
+      ];
+      calloutText = d.resetCode;
+      break;
+    }
+    case "order_confirmation": {
+      const d = data;
+      const isDemo = d.order.paymentStatus === "manual_demo";
+      subject = `${storeName} Order ${d.order.orderNumber} ${isDemo ? "(Demo Recorded)" : "Received"}`;
+      eyebrow = "Order Confirmation";
+      heading = `Thank you for your order, ${d.order.customerName}`;
+      bodyParagraphs = [
+        isDemo ? "Your order was recorded in Manual / Demo mode with no online charge processed." : "We have reserved your items and received your order. Track live fulfillment status using your private link below."
+      ];
+      detailRows = [
+        { label: "Order Number", value: d.order.orderNumber },
+        { label: "Order Total", value: `${d.order.currencyCode} ${d.order.grandTotalDisplay.toLocaleString()}` },
+        { label: "Shipping Method", value: d.order.shippingMethodName || "Standard Shipping" },
+        ...d.order.estimatedDeliveryWindow ? [{ label: "Estimated Delivery", value: d.order.estimatedDeliveryWindow }] : []
+      ];
+      ctaLabel = "Track Order Securely";
+      ctaUrl = d.trackingUrl;
+      break;
+    }
+    case "payment_receipt": {
+      const d = data;
+      subject = `Payment Receipt \u2014 ${d.order.orderNumber} (${storeName})`;
+      eyebrow = "Payment Settled";
+      heading = `Payment received for ${d.order.orderNumber}`;
+      bodyParagraphs = [
+        "Your payment has been verified and settled. Inventory has been allocated and our fulfillment team is preparing your order."
+      ];
+      detailRows = [
+        { label: "Order Number", value: d.order.orderNumber },
+        { label: "Amount Paid", value: `${d.order.currencyCode} ${d.order.grandTotalDisplay.toLocaleString()}` },
+        { label: "Payment Status", value: "Paid (Verified)" },
+        ...d.paymentRef ? [{ label: "Payment Reference", value: d.paymentRef }] : []
+      ];
+      ctaLabel = d.trackingUrl ? "View Order & Receipt" : void 0;
+      ctaUrl = d.trackingUrl;
+      break;
+    }
+    case "payment_failure": {
+      const d = data;
+      subject = `Action Required: Payment failed for ${d.order.orderNumber}`;
+      eyebrow = "Payment Issue";
+      heading = `We could not complete payment for ${d.order.orderNumber}`;
+      bodyParagraphs = [
+        d.reason || "Your payment attempt was declined or expired before settlement.",
+        "Any temporary stock hold may expire shortly. You can retry payment securely using the link below."
+      ];
+      detailRows = [
+        { label: "Order Number", value: d.order.orderNumber },
+        { label: "Amount Due", value: `${d.order.currencyCode} ${d.order.grandTotalDisplay.toLocaleString()}` }
+      ];
+      ctaLabel = d.retryUrl ? "Retry Payment" : void 0;
+      ctaUrl = d.retryUrl;
+      break;
+    }
+    case "order_dispatched": {
+      const d = data;
+      subject = `Your ${storeName} Order ${d.order.orderNumber} Has Shipped`;
+      eyebrow = "Order Dispatched";
+      heading = `Your order is on its way!`;
+      bodyParagraphs = [
+        `Order ${d.order.orderNumber} has left our fulfillment hub and is heading to ${d.order.shippingAddress}.`
+      ];
+      detailRows = [
+        { label: "Order Number", value: d.order.orderNumber },
+        { label: "Carrier", value: d.carrierName || d.order.carrierName || "Assigned Courier" },
+        { label: "Tracking Number", value: d.trackingNumber || d.order.trackingNumber || "Pending carrier scan" },
+        ...d.order.estimatedDeliveryWindow ? [{ label: "Estimated Delivery", value: d.order.estimatedDeliveryWindow }] : []
+      ];
+      ctaLabel = d.trackingUrl ? "Track Shipment" : void 0;
+      ctaUrl = d.trackingUrl;
+      break;
+    }
+    case "order_delivered": {
+      const d = data;
+      subject = `Delivered: ${storeName} Order ${d.order.orderNumber}`;
+      eyebrow = "Order Delivered";
+      heading = `Your order has been delivered`;
+      bodyParagraphs = [
+        `Order ${d.order.orderNumber} is marked as delivered. If you need setup support or warranty assistance, reply or contact our team.`
+      ];
+      detailRows = [
+        { label: "Order Number", value: d.order.orderNumber },
+        { label: "Status", value: "Delivered" }
+      ];
+      ctaLabel = d.trackingUrl ? "View Order Summary" : void 0;
+      ctaUrl = d.trackingUrl;
+      break;
+    }
+    case "order_cancelled": {
+      const d = data;
+      subject = `Order ${d.order.orderNumber} Cancelled (${storeName})`;
+      eyebrow = "Order Cancelled";
+      heading = `Order ${d.order.orderNumber} has been cancelled`;
+      bodyParagraphs = [
+        d.reason || "This order was cancelled and any active stock reservations have been released."
+      ];
+      detailRows = [
+        { label: "Order Number", value: d.order.orderNumber },
+        { label: "Status", value: "Cancelled" }
+      ];
+      break;
+    }
+    case "refund_confirmation": {
+      const d = data;
+      subject = `${d.isFullRefund ? "Full" : "Partial"} Refund Issued \u2014 ${d.order.orderNumber}`;
+      eyebrow = "Refund Confirmation";
+      heading = `Your refund has been processed`;
+      bodyParagraphs = [
+        `A ${d.isFullRefund ? "full" : "partial"} refund has been issued back to your original payment method. Most banks post funds within 5\u201310 business days.`
+      ];
+      detailRows = [
+        { label: "Order Number", value: d.order.orderNumber },
+        { label: "Refund Amount", value: `${d.order.currencyCode} ${d.refundAmountDisplay.toLocaleString()}` },
+        ...d.refundId ? [{ label: "Refund Reference", value: d.refundId }] : []
+      ];
+      break;
+    }
+    case "low_stock_alert": {
+      const d = data;
+      subject = `[${storeName}] Low-Stock Alert (${d.items.length} SKU${d.items.length === 1 ? "" : "s"})`;
+      eyebrow = "Inventory Warning";
+      heading = "Low-stock threshold reached";
+      bodyParagraphs = [
+        "The following products are at or below their configured low-stock threshold after recent order activity."
+      ];
+      detailRows = d.items.map((item) => ({
+        label: item.name ? `${item.name} (${item.sku})` : item.sku,
+        value: `${item.availableQty} available (${item.onHandQty} on hand, threshold ${item.lowStockThreshold})`
+      }));
+      break;
+    }
+  }
+  return {
+    template,
+    subject,
+    text: buildTextBody({
+      storeName,
+      heading,
+      bodyParagraphs,
+      detailRows,
+      calloutText,
+      ctaLabel,
+      ctaUrl,
+      supportEmail
+    }),
+    html: wrapBrandedLayout(branding, {
+      eyebrow,
+      heading,
+      bodyParagraphs,
+      detailRows,
+      calloutText,
+      ctaLabel,
+      ctaUrl
+    })
+  };
+}
+
 // server/totp.ts
-import crypto3 from "node:crypto";
+import crypto5 from "node:crypto";
 var BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 function base32Encode(buffer) {
   let bits = 0;
@@ -6246,7 +7784,7 @@ function base32Decode(input) {
   return Buffer.from(bytes);
 }
 function generateTotpSecret(byteLength = 20) {
-  return base32Encode(crypto3.randomBytes(byteLength));
+  return base32Encode(crypto5.randomBytes(byteLength));
 }
 function buildOtpAuthUri(options) {
   const issuer = encodeURIComponent(options.issuer);
@@ -6259,7 +7797,7 @@ function generateTotpCode(secret, timeMs = Date.now(), stepSeconds = 30) {
   const counterBuf = Buffer.alloc(8);
   counterBuf.writeUInt32BE(Math.floor(counter / 4294967296), 0);
   counterBuf.writeUInt32BE(counter >>> 0, 4);
-  const hmac = crypto3.createHmac("sha1", key).update(counterBuf).digest();
+  const hmac = crypto5.createHmac("sha1", key).update(counterBuf).digest();
   const offset = hmac[hmac.length - 1] & 15;
   const code = (hmac[offset] & 127) << 24 | (hmac[offset + 1] & 255) << 16 | (hmac[offset + 2] & 255) << 8 | hmac[offset + 3] & 255;
   return String(code % 1e6).padStart(6, "0");
@@ -6275,7 +7813,7 @@ function verifyTotpCode(secret, candidate, options = {}) {
   for (let delta = -windowSteps; delta <= windowSteps; delta += 1) {
     const expected = generateTotpCode(secret, nowMs + delta * stepSeconds * 1e3, stepSeconds);
     const expectedBuf = Buffer.from(expected, "utf8");
-    if (expectedBuf.length === candidateBuf.length && crypto3.timingSafeEqual(expectedBuf, candidateBuf)) {
+    if (expectedBuf.length === candidateBuf.length && crypto5.timingSafeEqual(expectedBuf, candidateBuf)) {
       matched = true;
     }
   }
@@ -6283,13 +7821,13 @@ function verifyTotpCode(secret, candidate, options = {}) {
 }
 function hashRecoveryCode(rawCode) {
   const normalized = rawCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
-  return crypto3.createHash("sha256").update(normalized, "utf8").digest("hex");
+  return crypto5.createHash("sha256").update(normalized, "utf8").digest("hex");
 }
 function generateRecoveryCodes(count = 8) {
   const plainCodes = [];
   const codeHashes = [];
   for (let i = 0; i < count; i += 1) {
-    const raw = crypto3.randomBytes(5).toString("hex").toUpperCase();
+    const raw = crypto5.randomBytes(5).toString("hex").toUpperCase();
     const formatted = `${raw.slice(0, 5)}-${raw.slice(5, 10)}`;
     plainCodes.push(formatted);
     codeHashes.push(hashRecoveryCode(formatted));
@@ -6305,7 +7843,7 @@ function verifyAndConsumeRecoveryCode(candidate, storedHashes) {
   let matchedIndex = -1;
   for (let i = 0; i < storedHashes.length; i += 1) {
     const storedBuf = Buffer.from(storedHashes[i], "hex");
-    if (storedBuf.length === candidateHash.length && crypto3.timingSafeEqual(storedBuf, candidateHash)) {
+    if (storedBuf.length === candidateHash.length && crypto5.timingSafeEqual(storedBuf, candidateHash)) {
       matchedIndex = i;
     }
   }
@@ -6315,16 +7853,16 @@ function verifyAndConsumeRecoveryCode(candidate, storedHashes) {
   const remainingHashes = storedHashes.filter((_, idx) => idx !== matchedIndex);
   return { valid: true, remainingHashes };
 }
-var EPHEMERAL_FALLBACK_KEY = crypto3.randomBytes(32);
+var EPHEMERAL_FALLBACK_KEY = crypto5.randomBytes(32);
 function deriveEncryptionKey(keyMaterial) {
   const trimmed = (keyMaterial || "").trim();
   if (!trimmed) return EPHEMERAL_FALLBACK_KEY;
-  return crypto3.createHash("sha256").update(`sb-totp:${trimmed}`, "utf8").digest();
+  return crypto5.createHash("sha256").update(`sb-totp:${trimmed}`, "utf8").digest();
 }
 function encryptTotpSecret(secret, keyMaterial) {
   const key = deriveEncryptionKey(keyMaterial);
-  const iv = crypto3.randomBytes(12);
-  const cipher = crypto3.createCipheriv("aes-256-gcm", key, iv);
+  const iv = crypto5.randomBytes(12);
+  const cipher = crypto5.createCipheriv("aes-256-gcm", key, iv);
   const encrypted = Buffer.concat([cipher.update(secret, "utf8"), cipher.final()]);
   const tag = cipher.getAuthTag();
   return `${iv.toString("base64url")}.${tag.toString("base64url")}.${encrypted.toString("base64url")}`;
@@ -6338,7 +7876,7 @@ function decryptTotpSecret(payload, keyMaterial) {
     const iv = Buffer.from(ivB64, "base64url");
     const tag = Buffer.from(tagB64, "base64url");
     const data = Buffer.from(dataB64, "base64url");
-    const decipher = crypto3.createDecipheriv("aes-256-gcm", key, iv);
+    const decipher = crypto5.createDecipheriv("aes-256-gcm", key, iv);
     decipher.setAuthTag(tag);
     return Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
   } catch {
@@ -7666,7 +9204,7 @@ async function verifyOrderAccess(req, order, options = {}) {
 async function logAdminAudit(req, action, targetType, targetId, details = {}) {
   try {
     await appendAdminAuditLog({
-      id: `aud-${crypto4.randomBytes(6).toString("hex")}`,
+      id: `aud-${crypto6.randomBytes(6).toString("hex")}`,
       actorSub: req.auth?.sub || "admin-owner",
       actorRole: req.auth?.role || "admin",
       actorEmail: req.auth?.email || "admin@spacebuilds",
@@ -7687,7 +9225,7 @@ function timingSafeStringMatch(a, b) {
   const bufA = Buffer.from(a, "utf8");
   const bufB = Buffer.from(b, "utf8");
   if (bufA.length !== bufB.length) return false;
-  return crypto4.timingSafeEqual(bufA, bufB);
+  return crypto6.timingSafeEqual(bufA, bufB);
 }
 function resolveRequestBaseUrl(req, configuredAppUrl) {
   if (configuredAppUrl) return configuredAppUrl;
@@ -7700,6 +9238,54 @@ function createApiApp(options = {}) {
   const emailAdapter = options.emailAdapter || createEmailAdapter(env);
   const paymentAdapter = options.paymentAdapter || createPaymentAdapter(env);
   const app = express();
+  const sendBrandedEmail = async (to, template, data) => {
+    const db = getDb();
+    const rendered = renderTransactionalEmail(
+      template,
+      { storeProfile: db.storeProfile, primaryHex: db.brandColors?.primaryHex },
+      data
+    );
+    await emailAdapter.send({
+      to,
+      subject: rendered.subject,
+      text: rendered.text,
+      html: rendered.html
+    });
+  };
+  const getInventoryOverlay = async () => {
+    const db = getDb();
+    await ensureInventoryItems(
+      db.products.map((p) => ({
+        sku: p.sku,
+        onHandQty: Math.max(0, Math.floor(p.stockQty ?? 0)),
+        lowStockThreshold: p.lowStockThreshold ?? 5
+      }))
+    );
+    const items = await listInventoryItems();
+    return new Map(items.map((i) => [i.sku.toUpperCase(), i]));
+  };
+  const enrichProductsWithStock = async (products) => {
+    const map = await getInventoryOverlay();
+    return products.map((p) => {
+      const inv = map.get(p.sku.toUpperCase());
+      if (!inv) return p;
+      const availableQty = Math.max(0, inv.onHandQty - inv.reservedQty);
+      return {
+        ...p,
+        stockQty: inv.onHandQty,
+        reservedQty: inv.reservedQty,
+        availableQty,
+        lowStockThreshold: inv.lowStockThreshold
+      };
+    });
+  };
+  const csvCell = (raw) => {
+    let str = String(raw ?? "");
+    if (/^[=+\-@\t\r]/.test(str)) {
+      str = `'${str}`;
+    }
+    return `"${str.replace(/"/g, '""')}"`;
+  };
   app.set("trust proxy", 1);
   app.use(applySecurityAndCorsMiddleware(env));
   app.use((req, _res, next) => {
@@ -7893,7 +9479,7 @@ function createApiApp(options = {}) {
       monthlyOrdersByBuild
     });
   });
-  app.get("/api/catalog/products", (req, res) => {
+  app.get("/api/catalog/products", async (req, res) => {
     const db = getDb();
     const category = String(req.query.category || "").trim().toLowerCase();
     const subcategory = String(req.query.subcategory || "").trim().toLowerCase();
@@ -7977,8 +9563,9 @@ function createApiApp(options = {}) {
     const totalPages = Math.max(1, Math.ceil(totalCount / effectiveLimit));
     const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.min(totalPages, Math.floor(rawPage)) : 1;
     const pagedItems = limit > 0 ? items.slice((page - 1) * limit, page * limit) : items;
+    const enrichedItems = await enrichProductsWithStock(pagedItems);
     res.json({
-      products: pagedItems,
+      products: enrichedItems,
       totalCount,
       page,
       totalPages,
@@ -7989,21 +9576,22 @@ function createApiApp(options = {}) {
       specFacets
     });
   });
-  app.get("/api/catalog/products/:slugOrSku", (req, res) => {
+  app.get("/api/catalog/products/:slugOrSku", async (req, res) => {
     const db = getDb();
     const key = req.params.slugOrSku;
-    const product = db.products.find(
+    const rawProduct = db.products.find(
       (p) => p.isActive && (p.slug === key || p.sku.toLowerCase() === key.toLowerCase())
     );
-    if (!product) {
+    if (!rawProduct) {
       res.status(404).json({ error: "Product not found." });
       return;
     }
     const bySku = new Map(db.products.filter((p) => p.isActive).map((p) => [p.sku, p]));
-    let relatedProducts = product.relatedAddOnSkus.map((sku) => bySku.get(sku)).filter((p) => Boolean(p && p.sku !== product.sku));
-    if (relatedProducts.length === 0) {
-      relatedProducts = db.products.filter((p) => p.isActive && p.sku !== product.sku && p.categorySlug !== product.categorySlug).slice(0, 4);
+    let rawRelatedProducts = rawProduct.relatedAddOnSkus.map((sku) => bySku.get(sku)).filter((p) => Boolean(p && p.sku !== rawProduct.sku));
+    if (rawRelatedProducts.length === 0) {
+      rawRelatedProducts = db.products.filter((p) => p.isActive && p.sku !== rawProduct.sku && p.categorySlug !== rawProduct.categorySlug).slice(0, 4);
     }
+    const [product, ...relatedProducts] = await enrichProductsWithStock([rawProduct, ...rawRelatedProducts]);
     res.json({ product, relatedProducts });
   });
   app.get("/api/builds/:slug", async (req, res) => {
@@ -8013,16 +9601,19 @@ function createApiApp(options = {}) {
       res.status(404).json({ error: "Custom build not found." });
       return;
     }
-    const bySku = new Map(db.products.filter((p) => p.isActive).map((p) => [p.sku, p]));
+    const enrichedActive = await enrichProductsWithStock(db.products.filter((p) => p.isActive));
+    const bySku = new Map(enrichedActive.map((p) => [p.sku, p]));
     const swapPools = {};
     const slotDefaults = {};
     for (const slot of build.slots) {
-      swapPools[slot.id] = getAllowedSwapProductsForSlot(db, build, slot.id);
+      swapPools[slot.id] = getAllowedSwapProductsForSlot(db, build, slot.id).map(
+        (p) => bySku.get(p.sku) || p
+      );
       slotDefaults[slot.id] = bySku.get(slot.defaultSku) || swapPools[slot.id][0];
     }
     const allowedGroupSet = new Set(build.slots.flatMap((s) => s.allowedSwapGroups));
-    const extraCandidates = db.products.filter(
-      (p) => p.isActive && (allowedGroupSet.has(p.swapGroup) || p.builds.includes(build.name))
+    const extraCandidates = enrichedActive.filter(
+      (p) => allowedGroupSet.has(p.swapGroup) || p.builds.includes(build.name)
     );
     const sinceIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1e3).toISOString();
     const recentOrders = await listOrdersSince(sinceIso);
@@ -8049,6 +9640,36 @@ function createApiApp(options = {}) {
     }
     res.json({ valid: true, product: result.product });
   });
+  app.get("/api/shipping/methods", (_req, res) => {
+    const db = getDb();
+    const rules = db.shippingRules || createDefaultShippingRules(db.storeProfile.city);
+    res.json({
+      enabled: rules.enabled,
+      restrictedCountries: rules.restrictedCountries,
+      defaultZoneId: rules.defaultZoneId,
+      reservationTtlMinutes: rules.reservationTtlMinutes,
+      zones: rules.zones.filter((z) => z.isActive),
+      productRules: rules.productRules
+    });
+  });
+  app.post("/api/shipping/quote", (req, res) => {
+    const db = getDb();
+    const body = req.body || {};
+    const currency = db.currencies.find((c) => c.code === (body.currency || db.storeProfile.baseCurrency)) || db.currencies[0];
+    const quote = quoteShippingForCart(
+      db.shippingRules,
+      currency,
+      {
+        countryCode: body.countryCode || "US",
+        region: body.region,
+        shippingMethodId: body.shippingMethodId,
+        subtotalAfterDiscountsDisplay: Math.max(0, Number(body.subtotalDisplay) || 0),
+        items: Array.isArray(body.items) ? body.items : []
+      },
+      db.storeProfile.city
+    );
+    res.json(quote);
+  });
   app.post("/api/cart/quote", (req, res) => {
     const db = getDb();
     const body = req.body;
@@ -8063,10 +9684,10 @@ function createApiApp(options = {}) {
       res.status(400).json({ error: "buildSlug and customName are required." });
       return;
     }
-    const shareToken = crypto4.randomBytes(16).toString("hex");
+    const shareToken = crypto6.randomBytes(16).toString("hex");
     const isPublic = Boolean(body.isPublic);
     const saved = {
-      id: `saved-${crypto4.randomBytes(4).toString("hex")}`,
+      id: `saved-${crypto6.randomBytes(4).toString("hex")}`,
       customerId: payload ? payload.sub : void 0,
       buildSlug: body.buildSlug,
       customName: body.customName.trim().slice(0, 80),
@@ -8132,10 +9753,22 @@ function createApiApp(options = {}) {
     let computedQuote = null;
     try {
       const db = getDb();
-      const quote2 = calculateCartQuote(db, body.quoteInput);
+      const mergedQuoteInput = {
+        ...body.quoteInput,
+        shippingCountry: body.shippingCountry || body.quoteInput?.shippingCountry,
+        shippingRegion: body.shippingRegion || body.quoteInput?.shippingRegion,
+        shippingMethodId: body.shippingMethodId || body.quoteInput?.shippingMethodId
+      };
+      const quote2 = calculateCartQuote(db, mergedQuoteInput);
       const totalLinesCount = quote2.standaloneLines.length + quote2.buildResults.reduce((sum, b) => sum + b.lines.length, 0);
       if (totalLinesCount === 0) {
         throw new Error("EMPTY_CART");
+      }
+      if (quote2.shippingQuote && !quote2.shippingQuote.allowed) {
+        res.status(400).json({
+          error: quote2.shippingQuote.restrictionReason || "Shipping is unavailable for this destination."
+        });
+        return;
       }
       const expectedMinor = paymentAdapter.validateCheckoutAmount(
         quote2.grandTotalDisplay,
@@ -8158,13 +9791,35 @@ function createApiApp(options = {}) {
           }))
         )
       ];
+      await ensureInventoryItems(
+        db.products.map((p) => ({
+          sku: p.sku,
+          onHandQty: Math.max(0, Math.floor(p.stockQty ?? 0)),
+          lowStockThreshold: p.lowStockThreshold ?? 5
+        }))
+      );
       const cleanReferralCode = (body.referralCodeUsed || "").trim().toUpperCase();
       const isDemoMode = paymentAdapter.mode === "demo_manual";
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const reservationTtlMinutes = Math.max(
+        5,
+        Math.min(120, db.shippingRules?.reservationTtlMinutes ?? 15)
+      );
+      const reservationExpiresAt = new Date(
+        Date.now() + reservationTtlMinutes * 60 * 1e3
+      ).toISOString();
       const guestTrackingToken = generateOrderTrackingToken();
       const guestTrackingTokenHash = hashOrderTrackingToken(guestTrackingToken);
+      const selectedShipping = quote2.shippingQuote?.selectedMethod;
       const order2 = await withTransaction(async (tx) => {
         const orderNumber = await tx.nextOrderNumber();
+        const reservation = await tx.reserveStockForOrder({
+          orderNumber,
+          items: itemsSummary.map((i) => ({ sku: i.sku, qty: i.qty, name: i.name })),
+          expiresAt: reservationExpiresAt,
+          nowIso,
+          actor: auth?.email || body.customerEmail.trim()
+        });
         let attributedReferrerId;
         if (cleanReferralCode && db.referralRules.isEnabled) {
           const referrer = await tx.findCustomerByReferralCode(cleanReferralCode);
@@ -8178,6 +9833,15 @@ function createApiApp(options = {}) {
           customerEmail: body.customerEmail.trim(),
           customerName: body.customerName.trim(),
           shippingAddress: body.shippingAddress.trim(),
+          shippingCountry: quote2.shippingQuote?.countryCode,
+          shippingRegion: quote2.shippingQuote?.region,
+          shippingZoneId: selectedShipping?.zoneId,
+          shippingZoneName: selectedShipping?.zoneName,
+          shippingMethodId: selectedShipping?.methodId,
+          shippingMethodName: selectedShipping?.label,
+          shippingCostDisplay: quote2.shippingCostDisplay ?? 0,
+          estimatedDeliveryWindow: selectedShipping?.estimatedDeliveryWindow,
+          isLocalPickup: selectedShipping?.isLocalPickup,
           currencyCode: quote2.currency.code,
           subtotalDisplay: quote2.subtotalDisplay,
           storefrontSaleSavingsDisplay: quote2.storefrontSaleSavingsDisplay,
@@ -8185,9 +9849,14 @@ function createApiApp(options = {}) {
           promoDiscountDisplay: quote2.promoDiscountDisplay,
           grandTotalDisplay: quote2.grandTotalDisplay,
           status: "Pending Payment",
+          fulfillmentStatus: "Pending Payment",
           paymentStatus: isDemoMode ? "manual_demo" : "pending_payment",
           paymentProvider: paymentAdapter.providerId,
           amountMinorExpected: expectedMinor,
+          stockState: reservation.reservationIds.length > 0 ? "reserved" : "none",
+          stockReservationIds: reservation.reservationIds,
+          stockReservationExpiresAt: reservation.expiresAt,
+          internalNotes: [],
           referralCodeUsed: attributedReferrerId ? cleanReferralCode : void 0,
           buildSlugs: Array.from(new Set(quote2.buildResults.map((b) => b.buildSlug))),
           itemsSummary,
@@ -8195,7 +9864,7 @@ function createApiApp(options = {}) {
             {
               statusLabel: isDemoMode ? "Order Recorded (Manual / Demo)" : "Awaiting Payment",
               location: `${db.storeProfile.city} Hub`,
-              note: isDemoMode ? "Order recorded in Manual / Demo mode. No online payment was processed." : "Checkout session initiated \u2014 awaiting verified payment webhook confirmation.",
+              note: isDemoMode ? `Order recorded in Manual / Demo mode (no online charge). Stock held for ${reservationTtlMinutes} minutes.` : `Checkout session initiated. Stock reserved for ${reservationTtlMinutes} minutes pending payment settlement.`,
               timestamp: nowIso
             }
           ],
@@ -8220,7 +9889,7 @@ function createApiApp(options = {}) {
               commissionUsd = Math.round(orderUsd * (db.referralRules.baseRatePercent / 100) * 100) / 100;
             }
             await tx.insertReferralLedgerEntry({
-              id: `ref-${crypto4.randomBytes(4).toString("hex")}`,
+              id: `ref-${crypto6.randomBytes(4).toString("hex")}`,
               referrerCustomerId: attributedReferrerId,
               orderNumber,
               orderTotalUsd: orderUsd,
@@ -8238,6 +9907,14 @@ function createApiApp(options = {}) {
     } catch (err) {
       if (err.message === "EMPTY_CART") {
         res.status(400).json({ error: "Your cart is empty." });
+        return;
+      }
+      if (err instanceof InsufficientStockError) {
+        res.status(409).json({
+          error: err.message,
+          code: "INSUFFICIENT_STOCK",
+          items: err.items
+        });
         return;
       }
       if (err instanceof StripeValidationError) {
@@ -8270,28 +9947,43 @@ function createApiApp(options = {}) {
         createdOrder = createdTarget;
         await updateOrder(createdTarget);
       }
-      emailAdapter.send({
-        to: order.customerEmail,
-        subject: `${getDb().storeProfile.storeName || "Space Builds"} Order ${order.orderNumber}`,
-        text: `Thank you for your order (${order.orderNumber}). Track your order securely using this private link:
-
-${trackingUrl}
-
-Keep this link private.`
+      sendBrandedEmail(order.customerEmail, "order_confirmation", {
+        order: createdOrder || order,
+        trackingUrl
       }).catch(() => {
       });
       res.status(201).json({ order: createdOrder, quote, payment, trackingToken, trackingUrl });
     } catch (err) {
-      const failedTarget = await findOrderByNumber(order.orderNumber);
+      const failedTarget = await withTransaction(async (tx) => {
+        const target = await tx.findOrderByNumber(order.orderNumber);
+        if (target) {
+          target.paymentStatus = "failed";
+          target.fulfillmentStatus = "Payment Failed";
+          target.stockState = "released";
+          target.trackingEvents.push({
+            statusLabel: "Payment Initialization Failed",
+            location: `${getDb().storeProfile.city} Hub`,
+            note: err.message,
+            timestamp: (/* @__PURE__ */ new Date()).toISOString()
+          });
+          await tx.releaseStockReservationsForOrder({
+            orderNumber: target.orderNumber,
+            reason: "order_cancelled",
+            nowIso: (/* @__PURE__ */ new Date()).toISOString(),
+            actor: "system",
+            note: "Payment session failed to initialize; stock reservation released."
+          });
+          await tx.updateOrder(target);
+        }
+        return target;
+      });
       if (failedTarget) {
-        failedTarget.paymentStatus = "failed";
-        failedTarget.trackingEvents.push({
-          statusLabel: "Payment Initialization Failed",
-          location: `${getDb().storeProfile.city} Hub`,
-          note: err.message,
-          timestamp: (/* @__PURE__ */ new Date()).toISOString()
+        sendBrandedEmail(failedTarget.customerEmail, "payment_failure", {
+          order: failedTarget,
+          reason: err.message,
+          retryUrl: trackingUrl
+        }).catch(() => {
         });
-        await updateOrder(failedTarget);
       }
       res.status(502).json({
         error: err.message || "Unable to initialize payment session.",
@@ -8387,16 +10079,33 @@ Keep this link private.`
           throw new Error("CANNOT_CANCEL");
         }
         order.status = "Cancelled";
+        order.fulfillmentStatus = "Cancelled";
         order.paymentStatus = "cancelled";
+        const nowCancel = (/* @__PURE__ */ new Date()).toISOString();
+        if (order.stockState === "reserved") {
+          await tx.releaseStockReservationsForOrder({
+            orderNumber: order.orderNumber,
+            reason: "order_cancelled",
+            nowIso: nowCancel,
+            actor: req.auth?.email || existingOrder.customerEmail,
+            note: "Customer cancelled order before payment settlement."
+          });
+          order.stockState = "released";
+        }
         order.trackingEvents.push({
           statusLabel: "Order Cancelled",
           location: `${db.storeProfile.city} Hub`,
-          note: "Order cancelled prior to payment settlement.",
-          timestamp: (/* @__PURE__ */ new Date()).toISOString()
+          note: "Order cancelled prior to payment settlement. Stock reservation released.",
+          timestamp: nowCancel
         });
         await tx.updateOrder(order);
         await tx.voidPendingReferralsForOrder(order.orderNumber);
         return order;
+      });
+      sendBrandedEmail(updatedOrder.customerEmail, "order_cancelled", {
+        order: updatedOrder,
+        reason: "Your order was cancelled prior to payment settlement and any stock hold has been released."
+      }).catch(() => {
       });
       res.json({ order: updatedOrder });
     } catch (err) {
@@ -8508,6 +10217,7 @@ Keep this link private.`
           if (!alreadyPaid) {
             order.paymentStatus = "paid";
             order.status = order.status === "Pending Payment" ? "Confirmed" : order.status;
+            order.fulfillmentStatus = !order.fulfillmentStatus || order.fulfillmentStatus === "Pending Payment" || order.fulfillmentStatus === "Payment Failed" ? "Payment Confirmed" : order.fulfillmentStatus;
             order.paymentSettledAt = eventTs;
             order.paymentMismatchNote = void 0;
             if (typeof event.amountTotalMinor === "number") {
@@ -8518,11 +10228,37 @@ Keep this link private.`
             }
             if (event.paymentIntentId) order.paymentIntentId = event.paymentIntentId;
             if (event.paymentReference) order.paymentReference = event.paymentReference;
+            let lowStockAlerts = [];
+            if (order.stockState !== "deducted") {
+              const consumed = await tx.consumeStockForOrder({
+                orderNumber: order.orderNumber,
+                items: order.itemsSummary.map((i) => ({ sku: i.sku, qty: i.qty, name: i.name })),
+                nowIso: eventTs,
+                actor: "stripe_webhook"
+              });
+              if (consumed.deducted) {
+                order.stockState = "deducted";
+                lowStockAlerts = consumed.lowStockSkus;
+                if (consumed.oversellSkus.length > 0) {
+                  pushUniqueEvent(
+                    "Inventory Review Required",
+                    `Payment settled after hold expiry for SKU(s): ${consumed.oversellSkus.join(", ")}.`
+                  );
+                }
+              }
+            }
             pushUniqueEvent(
               "Payment Confirmed",
               "Payment settled and verified (amount, currency, and order ID matched) via Stripe webhook."
             );
             await tx.updateOrder(order);
+            await tx.completeWebhookEvent(event.eventId, "processed", { orderNumber: order.orderNumber });
+            return {
+              status: "processed",
+              mismatch: false,
+              orderNumber: order.orderNumber,
+              emailAction: { type: "payment_receipt", order: { ...order }, lowStockAlerts }
+            };
           }
         } else if (event.type === "payment_processing") {
           if (order.paymentStatus !== "paid" && order.paymentStatus !== "partially_refunded" && order.paymentStatus !== "refunded") {
@@ -8538,12 +10274,30 @@ Keep this link private.`
         } else if (event.type === "payment_failed" || event.type === "payment_expired") {
           if (order.paymentStatus !== "paid" && order.paymentStatus !== "partially_refunded" && order.paymentStatus !== "refunded") {
             order.paymentStatus = event.type === "payment_expired" ? "cancelled" : "failed";
+            order.fulfillmentStatus = event.type === "payment_expired" ? "Cancelled" : "Payment Failed";
+            if (order.stockState === "reserved") {
+              await tx.releaseStockReservationsForOrder({
+                orderNumber: order.orderNumber,
+                reason: event.type === "payment_expired" ? "reservation_expired" : "order_cancelled",
+                nowIso: eventTs,
+                actor: "stripe_webhook",
+                note: event.reason || "Payment failed or checkout expired; stock released."
+              });
+              order.stockState = "released";
+            }
             pushUniqueEvent(
               event.type === "payment_expired" ? "Checkout Session Expired" : "Payment Failed",
               event.reason || "Payment did not complete."
             );
             await tx.voidPendingReferralsForOrder(order.orderNumber);
             await tx.updateOrder(order);
+            await tx.completeWebhookEvent(event.eventId, "processed", { orderNumber: order.orderNumber });
+            return {
+              status: "processed",
+              mismatch: false,
+              orderNumber: order.orderNumber,
+              emailAction: { type: "payment_failure", order: { ...order }, reason: event.reason }
+            };
           }
         } else if (event.type === "charge_refunded") {
           const expectedMinor = order.paidAmountMinor ?? order.amountMinorExpected ?? Math.round(order.grandTotalDisplay * 100);
@@ -8556,6 +10310,7 @@ Keep this link private.`
           const isFull = expectedMinor > 0 && order.refundedAmountMinor >= expectedMinor;
           if (order.paymentStatus !== "disputed") {
             order.paymentStatus = isFull ? "refunded" : "partially_refunded";
+            order.fulfillmentStatus = isFull ? "Refunded" : "Partially Refunded";
           }
           if (isFull) {
             await tx.voidPendingReferralsForOrder(order.orderNumber);
@@ -8567,6 +10322,7 @@ Keep this link private.`
           await tx.updateOrder(order);
         } else if (event.type === "dispute_opened") {
           order.paymentStatus = "disputed";
+          order.fulfillmentStatus = "Disputed";
           order.disputeId = event.disputeId || order.disputeId;
           order.disputeStatus = event.disputeStatus || "open";
           order.disputeReason = event.disputeReason || order.disputeReason;
@@ -8583,6 +10339,7 @@ Keep this link private.`
             const expectedMinor = order.paidAmountMinor ?? order.amountMinorExpected ?? Math.round(order.grandTotalDisplay * 100);
             const refundedMinor = order.refundedAmountMinor ?? 0;
             order.paymentStatus = refundedMinor >= expectedMinor && expectedMinor > 0 ? "refunded" : refundedMinor > 0 ? "partially_refunded" : "paid";
+            order.fulfillmentStatus = order.paymentStatus === "refunded" ? "Refunded" : order.paymentStatus === "partially_refunded" ? "Partially Refunded" : "Payment Confirmed";
           }
           pushUniqueEvent(
             `Payment Dispute Closed (${order.disputeStatus})`,
@@ -8601,6 +10358,32 @@ Keep this link private.`
           orderNumber: outcome.orderNumber
         });
         return;
+      }
+      if ("emailAction" in outcome && outcome.emailAction) {
+        const ea = outcome.emailAction;
+        if (ea.type === "payment_receipt") {
+          sendBrandedEmail(ea.order.customerEmail, "payment_receipt", {
+            order: ea.order,
+            paymentRef: ea.order.paymentReference || ea.order.paymentIntentId
+          }).catch(() => {
+          });
+          if (ea.lowStockAlerts && ea.lowStockAlerts.length > 0 && db.storeProfile.supportEmail) {
+            const bySku = new Map(db.products.map((p) => [p.sku.toUpperCase(), p.name]));
+            sendBrandedEmail(db.storeProfile.supportEmail, "low_stock_alert", {
+              items: ea.lowStockAlerts.map((item) => ({
+                ...item,
+                name: bySku.get(item.sku.toUpperCase())
+              }))
+            }).catch(() => {
+            });
+          }
+        } else if (ea.type === "payment_failure") {
+          sendBrandedEmail(ea.order.customerEmail, "payment_failure", {
+            order: ea.order,
+            reason: ea.reason
+          }).catch(() => {
+          });
+        }
       }
       res.json({
         received: true,
@@ -8659,16 +10442,28 @@ Keep this link private.`
       }
       const referrer = referralCode ? await findCustomerByReferralCode(referralCode.trim()) : null;
       const newCustomer = {
-        id: `cust-${crypto4.randomBytes(5).toString("hex")}`,
+        id: `cust-${crypto6.randomBytes(5).toString("hex")}`,
         email: cleanEmail,
         passwordHash: hashPassword(password),
         fullName: fullName.trim(),
-        referralCode: `${fullName.trim().split(" ")[0].toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) || "SPACE"}-${crypto4.randomBytes(2).toString("hex").toUpperCase()}`,
+        referralCode: `${fullName.trim().split(" ")[0].toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) || "SPACE"}-${crypto6.randomBytes(2).toString("hex").toUpperCase()}`,
         referredByCustomerId: referrer?.id,
         createdAt: (/* @__PURE__ */ new Date()).toISOString()
       };
       await insertCustomer(newCustomer);
       const created = newCustomer;
+      const baseUrl = resolveRequestBaseUrl(req, env.appUrl);
+      const verificationCode = crypto6.randomBytes(4).toString("hex").toUpperCase();
+      sendBrandedEmail(created.email, "welcome", {
+        fullName: created.fullName,
+        accountUrl: `${baseUrl}/account`
+      }).catch(() => {
+      });
+      sendBrandedEmail(created.email, "email_verification", {
+        fullName: created.fullName,
+        verificationCode
+      }).catch(() => {
+      });
       const token = await issueSession(req, res, { sub: created.id, role: "customer", email: created.email }, env.isProduction);
       res.status(201).json({
         token,
@@ -8722,16 +10517,13 @@ Keep this link private.`
     const genericMessage = "If an account matches that email address, password recovery instructions have been dispatched.";
     let rawTokenToSend = null;
     let recipientEmail = cleanEmail;
-    let storeName = "Space Builds";
-    const db = getDb();
-    storeName = db.storeProfile.storeName || "Space Builds";
     const customer = await findCustomerByEmail(cleanEmail);
     if (customer) {
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
       const rawToken = generatePasswordResetToken();
       const expiresAt = new Date(Date.now() + 15 * 60 * 1e3).toISOString();
       await issuePasswordResetToken({
-        id: `rst-${crypto4.randomBytes(4).toString("hex")}`,
+        id: `rst-${crypto6.randomBytes(4).toString("hex")}`,
         customerId: customer.id,
         email: cleanEmail,
         tokenHash: hashPasswordResetToken(rawToken),
@@ -8743,14 +10535,9 @@ Keep this link private.`
     }
     if (rawTokenToSend) {
       try {
-        await emailAdapter.send({
-          to: recipientEmail,
-          subject: `${storeName} Password Recovery Code`,
-          text: `Use this single-use recovery code within 15 minutes to reset your ${storeName} password:
-
-${rawTokenToSend}
-
-If you did not request this reset, you can safely ignore this message.`
+        await sendBrandedEmail(recipientEmail, "password_reset", {
+          resetCode: rawTokenToSend,
+          expiresMinutes: 15
         });
       } catch (err) {
         console.error("Failed to dispatch password recovery email:", err);
@@ -9010,7 +10797,7 @@ If you did not request this reset, you can safely ignore this message.`
     }
     const anonymizedAt = (/* @__PURE__ */ new Date()).toISOString();
     const anonymizedEmail = `deleted-${customer.id}@anonymized.local`;
-    const randomUnrecoverable = hashPassword(crypto4.randomBytes(32).toString("hex"));
+    const randomUnrecoverable = hashPassword(crypto6.randomBytes(32).toString("hex"));
     const outcome = await withTransaction(async (tx) => {
       const preservedOrderCount = await tx.anonymizeOrdersForCustomer(
         customer.id,
@@ -9023,7 +10810,7 @@ If you did not request this reset, you can safely ignore this message.`
         email: anonymizedEmail,
         fullName: "Deleted Customer",
         passwordHash: randomUnrecoverable,
-        referralCode: `DEL-${crypto4.randomBytes(4).toString("hex").toUpperCase()}`,
+        referralCode: `DEL-${crypto6.randomBytes(4).toString("hex").toUpperCase()}`,
         referredByCustomerId: void 0,
         isDeleted: true,
         anonymizedAt
@@ -9331,9 +11118,10 @@ If you did not request this reset, you can safely ignore this message.`
       return;
     }
     const db = getDb();
-    const [ordersPage, referralsPage] = await Promise.all([
+    const [ordersPage, referralsPage, enrichedProducts] = await Promise.all([
       listOrders({ page: 1, pageSize: 50 }),
-      listReferralLedger({ page: 1, pageSize: 50 })
+      listReferralLedger({ page: 1, pageSize: 50 }),
+      enrichProductsWithStock(db.products)
     ]);
     res.json({
       isDemo: true,
@@ -9360,7 +11148,7 @@ If you did not request this reset, you can safely ignore this message.`
       referralLedgerTotal: referralsPage.total,
       adminGuide: db.adminGuide,
       storefrontFaqs: (db.storefrontFaqs || []).slice().sort((a, b) => a.displayOrder - b.displayOrder),
-      products: db.products,
+      products: enrichedProducts,
       builds: db.builds,
       orders: ordersPage.items.map((o, idx) => ({
         ...o,
@@ -9370,16 +11158,18 @@ If you did not request this reset, you can safely ignore this message.`
         shippingAddress: `${db.storeProfile.city || "Austin"}, ${db.storeProfile.country || "USA"} (Sample Address)`
       })),
       ordersTotal: ordersPage.total,
-      promotions: db.promotions
+      promotions: db.promotions,
+      shippingRules: db.shippingRules || createDefaultShippingRules(db.storeProfile.city)
     });
   });
   app.get("/api/admin/overview", requireAdmin, async (req, res) => {
     const db = getDb();
     const page = Number(req.query.page || 1);
     const pageSize = Number(req.query.pageSize || 100);
-    const [ordersPage, referralsPage] = await Promise.all([
+    const [ordersPage, referralsPage, enrichedProducts] = await Promise.all([
       listOrders({ page, pageSize }),
-      listReferralLedger({ page, pageSize })
+      listReferralLedger({ page, pageSize }),
+      enrichProductsWithStock(db.products)
     ]);
     res.json({
       storeProfile: db.storeProfile,
@@ -9394,11 +11184,12 @@ If you did not request this reset, you can safely ignore this message.`
       referralLedgerTotal: referralsPage.total,
       adminGuide: db.adminGuide,
       storefrontFaqs: (db.storefrontFaqs || []).slice().sort((a, b) => a.displayOrder - b.displayOrder),
-      products: db.products,
+      products: enrichedProducts,
       builds: db.builds,
       orders: ordersPage.items,
       ordersTotal: ordersPage.total,
-      promotions: db.promotions
+      promotions: db.promotions,
+      shippingRules: db.shippingRules || createDefaultShippingRules(db.storeProfile.city)
     });
   });
   app.get("/api/admin/orders", requireAdmin, async (req, res) => {
@@ -9406,9 +11197,209 @@ If you did not request this reset, you can safely ignore this message.`
       page: req.query.page ? Number(req.query.page) : void 0,
       pageSize: req.query.pageSize ? Number(req.query.pageSize) : void 0,
       status: typeof req.query.status === "string" ? req.query.status : void 0,
+      fulfillmentStatus: typeof req.query.fulfillmentStatus === "string" ? req.query.fulfillmentStatus : void 0,
+      paymentStatus: typeof req.query.paymentStatus === "string" ? req.query.paymentStatus : void 0,
       search: typeof req.query.search === "string" ? req.query.search : void 0
     });
     res.json(result);
+  });
+  app.get("/api/admin/orders/export.csv", requireAdmin, async (req, res) => {
+    const result = await listOrders({
+      page: 1,
+      pageSize: 500,
+      fulfillmentStatus: typeof req.query.fulfillmentStatus === "string" ? req.query.fulfillmentStatus : void 0,
+      paymentStatus: typeof req.query.paymentStatus === "string" ? req.query.paymentStatus : void 0,
+      search: typeof req.query.search === "string" ? req.query.search : void 0
+    });
+    const header = [
+      "Order Number",
+      "Created At",
+      "Customer Name",
+      "Customer Email",
+      "Fulfillment Status",
+      "Payment Status",
+      "Payment Provider",
+      "Currency",
+      "Subtotal",
+      "Shipping Cost",
+      "Grand Total",
+      "Refunded Amount",
+      "Shipping Method",
+      "Carrier",
+      "Tracking Number",
+      "Shipping Address"
+    ];
+    const rows = result.items.map((o) => [
+      o.orderNumber,
+      o.createdAt,
+      o.customerName,
+      o.customerEmail,
+      getEffectiveFulfillmentStatus(o),
+      o.paymentStatus || "",
+      o.paymentProvider || "",
+      o.currencyCode,
+      o.subtotalDisplay,
+      o.shippingCostDisplay ?? 0,
+      o.grandTotalDisplay,
+      o.refundedAmountDisplay ?? 0,
+      o.shippingMethodName || "",
+      o.carrierName || "",
+      o.trackingNumber || "",
+      o.shippingAddress
+    ]);
+    const csv = [header, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
+    res.status(200).set({
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": 'attachment; filename="space-builds-orders.csv"'
+    }).end(csv);
+  });
+  app.get("/api/admin/orders/:orderNumber/details", requireAdmin, async (req, res) => {
+    const order = await findOrderByNumber(String(req.params.orderNumber || ""));
+    if (!order) {
+      res.status(404).json({ error: "Order not found." });
+      return;
+    }
+    const reservations = await listStockReservationsForOrder(order.orderNumber);
+    res.json({ order, reservations });
+  });
+  app.get("/api/admin/shipping-rules", requireAdmin, (_req, res) => {
+    const db = getDb();
+    res.json({
+      shippingRules: db.shippingRules || createDefaultShippingRules(db.storeProfile.city)
+    });
+  });
+  app.put("/api/admin/shipping-rules", requireAdminWith2fa, async (req, res) => {
+    const db = getDb();
+    const before = db.shippingRules;
+    let nextRules;
+    try {
+      nextRules = validateShippingRulesInput(req.body || {});
+    } catch (err) {
+      res.status(400).json({ error: err.message || "Invalid shipping rules." });
+      return;
+    }
+    db.shippingRules = nextRules;
+    saveDb(db);
+    await logAdminAudit(req, "shipping_rules.updated", "shipping_rules", "primary", {
+      before,
+      after: nextRules
+    });
+    res.json({ shippingRules: nextRules });
+  });
+  app.get("/api/admin/inventory", requireAdmin, async (_req, res) => {
+    const db = getDb();
+    const items = await enrichProductsWithStock(db.products);
+    const lowStock = items.filter(
+      (p) => (p.availableQty ?? p.stockQty) <= (p.lowStockThreshold ?? 5)
+    );
+    res.json({ items, lowStockCount: lowStock.length, lowStock });
+  });
+  app.get("/api/admin/inventory/low-stock", requireAdmin, async (_req, res) => {
+    const db = getDb();
+    const items = await enrichProductsWithStock(db.products);
+    const lowStock = items.filter(
+      (p) => (p.availableQty ?? p.stockQty) <= (p.lowStockThreshold ?? 5)
+    );
+    res.json({ items: lowStock, count: lowStock.length });
+  });
+  app.get("/api/admin/inventory/adjustments", requireAdmin, async (req, res) => {
+    const result = await listInventoryAdjustments({
+      page: req.query.page ? Number(req.query.page) : void 0,
+      pageSize: req.query.pageSize ? Number(req.query.pageSize) : void 0,
+      sku: typeof req.query.sku === "string" ? req.query.sku : void 0,
+      reason: typeof req.query.reason === "string" ? req.query.reason : void 0,
+      orderNumber: typeof req.query.orderNumber === "string" ? req.query.orderNumber : void 0
+    });
+    res.json(result);
+  });
+  app.post("/api/admin/inventory/release-expired", requireAdminWith2fa, async (req, res) => {
+    const releasedCount = await releaseExpiredStockReservations();
+    await logAdminAudit(req, "inventory.expired_released", "inventory", "all", {
+      metadata: { releasedCount }
+    });
+    res.json({ releasedCount });
+  });
+  app.post("/api/admin/inventory/:sku/adjust", requireAdminWith2fa, async (req, res) => {
+    const db = getDb();
+    const sku = String(req.params.sku || "").trim().toUpperCase();
+    const prod = db.products.find((p) => p.sku.toUpperCase() === sku);
+    if (!prod) {
+      res.status(404).json({ error: "Product SKU not found." });
+      return;
+    }
+    const body = req.body || {};
+    const nextQty = Number(body.onHandQty);
+    if (!Number.isFinite(nextQty) || nextQty < 0) {
+      res.status(400).json({ error: "Valid non-negative onHandQty is required." });
+      return;
+    }
+    const updated = await setProductStockFromAdmin({
+      sku,
+      onHandQty: Math.floor(nextQty),
+      lowStockThreshold: typeof body.lowStockThreshold === "number" ? Math.max(0, Math.floor(body.lowStockThreshold)) : void 0,
+      actor: req.auth?.email || "admin",
+      note: body.note?.trim() || void 0
+    });
+    prod.stockQty = updated.onHandQty;
+    prod.lowStockThreshold = updated.lowStockThreshold;
+    saveDb(db);
+    await logAdminAudit(req, "inventory.adjusted", "product", sku, {
+      after: updated,
+      metadata: body.note?.trim() ? { note: body.note.trim() } : void 0
+    });
+    res.json({ inventory: updated });
+  });
+  app.get("/api/admin/email-templates", requireAdmin, (_req, res) => {
+    const db = getDb();
+    const sampleOrder = {
+      orderNumber: "SB-2026-1042",
+      customerEmail: "customer@example.com",
+      customerName: "Alex Buyer",
+      shippingAddress: "410 Congress Ave, Austin, TX",
+      currencyCode: "USD",
+      subtotalDisplay: 1999,
+      storefrontSaleSavingsDisplay: 0,
+      buildTierDiscountDisplay: 100,
+      promoDiscountDisplay: 0,
+      grandTotalDisplay: 1899,
+      status: "Confirmed",
+      fulfillmentStatus: "Shipped",
+      paymentStatus: "paid",
+      carrierName: "UPS Express",
+      trackingNumber: "1Z999AA10123456784",
+      estimatedDeliveryWindow: "3\u20135 business days",
+      itemsSummary: [{ sku: "SB-MON-001", name: "Sample Monitor", qty: 1, unitDisplay: 1899 }],
+      trackingEvents: [],
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    const branding = { storeProfile: db.storeProfile, primaryHex: db.brandColors?.primaryHex };
+    const previews = EMAIL_TEMPLATE_KEYS.map((key) => {
+      switch (key) {
+        case "welcome":
+          return renderTransactionalEmail(key, branding, { fullName: "Alex Buyer", accountUrl: "https://spacebuilds.shop/account" });
+        case "email_verification":
+          return renderTransactionalEmail(key, branding, { fullName: "Alex Buyer", verificationCode: "VERIFY-84A2" });
+        case "password_reset":
+          return renderTransactionalEmail(key, branding, { resetCode: "RESET-91K4", expiresMinutes: 15 });
+        case "order_confirmation":
+          return renderTransactionalEmail(key, branding, { order: sampleOrder, trackingUrl: "https://spacebuilds.shop/track?order=SB-2026-1042" });
+        case "payment_receipt":
+          return renderTransactionalEmail(key, branding, { order: sampleOrder, paymentRef: "pi_sample_123" });
+        case "payment_failure":
+          return renderTransactionalEmail(key, branding, { order: sampleOrder, reason: "Card declined by issuer" });
+        case "order_dispatched":
+          return renderTransactionalEmail(key, branding, { order: sampleOrder, carrierName: "UPS Express", trackingNumber: "1Z999AA10123456784" });
+        case "order_delivered":
+          return renderTransactionalEmail(key, branding, { order: sampleOrder });
+        case "order_cancelled":
+          return renderTransactionalEmail(key, branding, { order: sampleOrder, reason: "Cancelled by request" });
+        case "refund_confirmation":
+          return renderTransactionalEmail(key, branding, { order: sampleOrder, refundAmountDisplay: 1899, refundId: "re_sample_1", isFullRefund: true });
+        case "low_stock_alert":
+          return renderTransactionalEmail(key, branding, { items: [{ sku: "SB-MON-001", name: "Sample Monitor", onHandQty: 2, availableQty: 1, lowStockThreshold: 5 }] });
+      }
+    });
+    res.json({ provider: emailAdapter.providerId, mode: env.appMode, templates: previews });
   });
   app.get("/api/admin/customers", requireAdmin, async (req, res) => {
     const result = await listCustomers({
@@ -9589,7 +11580,7 @@ If you did not request this reset, you can safely ignore this message.`
     const cleanPath = sanitizeFaqRelatedPath(body.relatedLinkPath);
     const cleanLabel = cleanPath ? (body.relatedLinkLabel || "").trim() || void 0 : void 0;
     const item = {
-      id: `faq-${crypto4.randomBytes(4).toString("hex")}`,
+      id: `faq-${crypto6.randomBytes(4).toString("hex")}`,
       topic,
       topicLabel: (body.topicLabel || "").trim() || getTopicLabelForFaqTopic(topic),
       question: question.slice(0, 240),
@@ -9725,12 +11716,22 @@ If you did not request this reset, you can safely ignore this message.`
       isActive: prod.isActive
     };
     const body = req.body;
+    const prevStock = prod.stockQty;
     Object.assign(prod, {
       ...body,
       sku: prod.sku,
       id: prod.id
     });
     saveDb(db);
+    if (typeof body.stockQty === "number" && Number.isFinite(body.stockQty) && Math.floor(body.stockQty) !== prevStock || typeof body.lowStockThreshold === "number") {
+      await setProductStockFromAdmin({
+        sku: prod.sku,
+        onHandQty: Math.max(0, Math.floor(prod.stockQty)),
+        lowStockThreshold: typeof body.lowStockThreshold === "number" ? Math.max(0, Math.floor(body.lowStockThreshold)) : void 0,
+        actor: req.auth?.email || "admin",
+        note: `Updated via catalog editor (${prevStock} -> ${prod.stockQty}).`
+      });
+    }
     await logAdminAudit(req, "product.updated", "product", prod.sku, {
       before,
       after: {
@@ -9791,6 +11792,13 @@ If you did not request this reset, you can safely ignore this message.`
     };
     db.products.unshift(product);
     saveDb(db);
+    await setProductStockFromAdmin({
+      sku: product.sku,
+      onHandQty: Math.max(0, Math.floor(product.stockQty)),
+      lowStockThreshold: typeof body.lowStockThreshold === "number" ? Math.max(0, Math.floor(body.lowStockThreshold)) : 5,
+      actor: req.auth?.email || "admin",
+      note: "Initial stock set on SKU creation."
+    });
     await logAdminAudit(req, "product.created", "product", product.sku, {
       after: {
         sku: product.sku,
@@ -9936,23 +11944,94 @@ If you did not request this reset, you can safely ignore this message.`
       res.status(404).json({ error: "Order not found." });
       return;
     }
-    const before = { status: order.status, paymentStatus: order.paymentStatus };
-    const { status, paymentStatus, statusLabel, location, note } = req.body;
-    if (status) {
+    const before = {
+      status: order.status,
+      fulfillmentStatus: getEffectiveFulfillmentStatus(order),
+      paymentStatus: order.paymentStatus,
+      carrierName: order.carrierName,
+      trackingNumber: order.trackingNumber
+    };
+    const {
+      status,
+      fulfillmentStatus,
+      paymentStatus,
+      carrierName,
+      trackingNumber,
+      notifyCustomer,
+      statusLabel,
+      location,
+      note
+    } = req.body;
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const nextFulfillment = fulfillmentStatus || (status ? getEffectiveFulfillmentStatus({ status, fulfillmentStatus: void 0 }) : void 0);
+    if (nextFulfillment) {
+      order.fulfillmentStatus = nextFulfillment;
+      order.status = toLegacyStatusFromFulfillment(nextFulfillment);
+      if (nextFulfillment === "Shipped" && !order.dispatchedAt) {
+        order.dispatchedAt = nowIso;
+      }
+      if (nextFulfillment === "Delivered" && !order.deliveredAt) {
+        order.deliveredAt = nowIso;
+      }
+    } else if (status) {
       order.status = status;
     }
     if (paymentStatus) {
       order.paymentStatus = paymentStatus;
     }
-    if (statusLabel?.trim()) {
+    if (typeof carrierName === "string") {
+      order.carrierName = carrierName.trim() || void 0;
+    }
+    if (typeof trackingNumber === "string") {
+      order.trackingNumber = trackingNumber.trim() || void 0;
+    }
+    const movedToCancelled = nextFulfillment === "Cancelled" && before.fulfillmentStatus !== "Cancelled";
+    if (movedToCancelled) {
+      await withTransaction(async (tx) => {
+        const target = await tx.findOrderByNumber(order.orderNumber);
+        if (!target) return;
+        if (target.stockState === "reserved") {
+          await tx.releaseStockReservationsForOrder({
+            orderNumber: target.orderNumber,
+            reason: "order_cancelled",
+            nowIso,
+            actor: req.auth?.email || "admin",
+            note: note?.trim() || "Cancelled by administrator."
+          });
+          order.stockState = "released";
+        }
+        await tx.voidPendingReferralsForOrder(target.orderNumber);
+      });
+    }
+    if (statusLabel?.trim() || nextFulfillment && nextFulfillment !== before.fulfillmentStatus || note?.trim()) {
       order.trackingEvents.push({
-        statusLabel: statusLabel.trim(),
+        statusLabel: statusLabel?.trim() || `Order ${order.fulfillmentStatus || order.status}`,
         location: location?.trim() || `${db.storeProfile.city} Hub`,
-        note: note?.trim() || `Status updated to ${status || order.status}`,
-        timestamp: (/* @__PURE__ */ new Date()).toISOString()
+        note: note?.trim() || (order.trackingNumber ? `Carrier: ${order.carrierName || "Assigned Courier"} \xB7 Tracking: ${order.trackingNumber}` : `Fulfillment status updated to ${order.fulfillmentStatus || order.status}`),
+        timestamp: nowIso
       });
     }
     await updateOrder(order);
+    const shouldNotify = notifyCustomer !== false;
+    if (shouldNotify && nextFulfillment && nextFulfillment !== before.fulfillmentStatus) {
+      if (nextFulfillment === "Shipped") {
+        sendBrandedEmail(order.customerEmail, "order_dispatched", {
+          order,
+          carrierName: order.carrierName,
+          trackingNumber: order.trackingNumber
+        }).catch(() => {
+        });
+      } else if (nextFulfillment === "Delivered") {
+        sendBrandedEmail(order.customerEmail, "order_delivered", { order }).catch(() => {
+        });
+      } else if (nextFulfillment === "Cancelled") {
+        sendBrandedEmail(order.customerEmail, "order_cancelled", {
+          order,
+          reason: note?.trim() || void 0
+        }).catch(() => {
+        });
+      }
+    }
     const isRefund = paymentStatus === "refunded" && before.paymentStatus !== "refunded";
     await logAdminAudit(
       req,
@@ -9961,11 +12040,41 @@ If you did not request this reset, you can safely ignore this message.`
       order.orderNumber,
       {
         before,
-        after: { status: order.status, paymentStatus: order.paymentStatus },
+        after: {
+          status: order.status,
+          fulfillmentStatus: order.fulfillmentStatus,
+          paymentStatus: order.paymentStatus,
+          carrierName: order.carrierName,
+          trackingNumber: order.trackingNumber
+        },
         metadata: note?.trim() ? { note: note.trim() } : void 0
       }
     );
     res.json({ order });
+  });
+  app.post("/api/admin/orders/:orderNumber/notes", requireAdminWith2fa, async (req, res) => {
+    const order = await findOrderByNumber(String(req.params.orderNumber || ""));
+    if (!order) {
+      res.status(404).json({ error: "Order not found." });
+      return;
+    }
+    const text = String(req.body?.text || "").trim();
+    if (!text) {
+      res.status(400).json({ error: "Internal note text is required." });
+      return;
+    }
+    const entry = {
+      id: `note-${crypto6.randomBytes(4).toString("hex")}`,
+      author: req.auth?.email || "admin",
+      text: text.slice(0, 1e3),
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    order.internalNotes = Array.isArray(order.internalNotes) ? [...order.internalNotes, entry] : [entry];
+    await updateOrder(order);
+    await logAdminAudit(req, "order.note_added", "order", order.orderNumber, {
+      metadata: { noteId: entry.id }
+    });
+    res.status(201).json({ note: entry, order });
   });
   app.post("/api/admin/orders/:orderNumber/refund", requireAdminWith2fa, async (req, res) => {
     if (!paymentAdapter.supportsRefunds) {
@@ -10010,10 +12119,12 @@ If you did not request this reset, you can safely ignore this message.`
     const db = getDb();
     const before = {
       paymentStatus: order.paymentStatus,
+      fulfillmentStatus: getEffectiveFulfillmentStatus(order),
       refundedAmountMinor: order.refundedAmountMinor ?? 0,
       refundedAmountDisplay: order.refundedAmountDisplay ?? 0
     };
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const shouldRestock = typeof body.restock === "boolean" ? body.restock : refundResult.isFullRefund;
     const updatedOrder = await withTransaction(async (tx) => {
       const target = await tx.findOrderByNumber(order.orderNumber);
       if (!target) throw new Error("NOT_FOUND");
@@ -10036,6 +12147,7 @@ If you did not request this reset, you can safely ignore this message.`
         );
       }
       target.paymentStatus = refundResult.isFullRefund ? "refunded" : "partially_refunded";
+      target.fulfillmentStatus = refundResult.isFullRefund ? "Refunded" : "Partially Refunded";
       target.trackingEvents.push({
         statusLabel: refundResult.isFullRefund ? "Full Refund Issued" : "Partial Refund Issued",
         location: `${db.storeProfile.city} Hub`,
@@ -10045,8 +12157,26 @@ If you did not request this reset, you can safely ignore this message.`
       if (refundResult.isFullRefund) {
         await tx.voidPendingReferralsForOrder(target.orderNumber);
       }
+      if (shouldRestock && target.stockState === "deducted") {
+        await tx.restoreStockForOrder({
+          orderNumber: target.orderNumber,
+          items: target.itemsSummary.map((i) => ({ sku: i.sku, qty: i.qty, name: i.name })),
+          reason: "refund_restored",
+          nowIso,
+          actor: req.auth?.email || "admin",
+          note: `Inventory restored upon refund ${refundResult.refundId}.`
+        });
+        target.stockState = "restored";
+      }
       await tx.updateOrder(target);
       return target;
+    });
+    sendBrandedEmail(updatedOrder.customerEmail, "refund_confirmation", {
+      order: updatedOrder,
+      refundAmountDisplay: refundResult.amountDisplay,
+      refundId: refundResult.refundId,
+      isFullRefund: refundResult.isFullRefund
+    }).catch(() => {
     });
     await logAdminAudit(
       req,
@@ -10057,13 +12187,16 @@ If you did not request this reset, you can safely ignore this message.`
         before,
         after: {
           paymentStatus: updatedOrder.paymentStatus,
+          fulfillmentStatus: updatedOrder.fulfillmentStatus,
           refundedAmountMinor: updatedOrder.refundedAmountMinor,
-          refundedAmountDisplay: updatedOrder.refundedAmountDisplay
+          refundedAmountDisplay: updatedOrder.refundedAmountDisplay,
+          stockState: updatedOrder.stockState
         },
         metadata: {
           refundId: refundResult.refundId,
           amountMinor: refundResult.amountMinor,
           reason: cleanReason,
+          restocked: shouldRestock,
           idempotencyKey
         }
       }

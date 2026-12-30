@@ -69,6 +69,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [buyerName, setBuyerName] = React.useState(customerName);
   const [buyerEmail, setBuyerEmail] = React.useState(customerEmail);
   const [shippingAddress, setShippingAddress] = React.useState('');
+  const [shippingCountry, setShippingCountry] = React.useState('US');
+  const [shippingMethodId, setShippingMethodId] = React.useState('');
   const [referralCodeUsed, setReferralCodeUsed] = React.useState(capturedReferralCode);
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState('');
@@ -141,12 +143,21 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         standaloneItems,
         buildGroups,
         promoCode: appliedPromoInput || undefined,
+        shippingCountry,
+        shippingMethodId: shippingMethodId || undefined,
       },
     })
       .then((res) => {
         if (!active) return;
         setQuote(res);
         setQuoteStatus('success');
+        if (
+          res.shippingQuote?.selectedMethod &&
+          res.shippingQuote.selectedMethod.methodId !== shippingMethodId &&
+          !res.shippingQuote.methods.some((m) => m.methodId === shippingMethodId)
+        ) {
+          setShippingMethodId(res.shippingQuote.selectedMethod.methodId);
+        }
         if (res.appliedPromoCode && !res.promoError) {
           setLiveAnnouncement(
             `Promo code ${res.appliedPromoCode} applied. Bag total is now ${formatMoney(res.grandTotalDisplay, currency)}.`
@@ -163,7 +174,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     return () => {
       active = false;
     };
-  }, [isOpen, currency, standaloneItems, buildGroups, appliedPromoInput, quoteRetryTick]);
+  }, [isOpen, currency, standaloneItems, buildGroups, appliedPromoInput, shippingCountry, shippingMethodId, quoteRetryTick]);
 
   if (!isOpen) return null;
 
@@ -190,12 +201,16 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           customerName: buyerName,
           customerEmail: buyerEmail,
           shippingAddress,
+          shippingCountry,
+          shippingMethodId: shippingMethodId || quote?.shippingQuote?.selectedMethod?.methodId || undefined,
           referralCodeUsed: referralCodeUsed.trim() || undefined,
           quoteInput: {
             currency: currency.code,
             standaloneItems,
             buildGroups,
             promoCode: appliedPromoInput || undefined,
+            shippingCountry,
+            shippingMethodId: shippingMethodId || quote?.shippingQuote?.selectedMethod?.methodId || undefined,
           },
         },
       });
@@ -611,11 +626,66 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       required
                       value={shippingAddress}
                       onChange={(e) => setShippingAddress(e.target.value)}
-                      placeholder="Suite / Street, City, Country"
+                      placeholder="Suite / Street, City, Postal Code"
                       className="mt-1 h-10 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-sm"
                       style={{ borderRadius: 'var(--radius-button)' }}
                     />
                   </div>
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="co-country" className="block text-xs font-semibold">Destination Country</label>
+                      <select
+                        id="co-country"
+                        value={shippingCountry}
+                        onChange={(e) => {
+                          setShippingCountry(e.target.value);
+                          setShippingMethodId('');
+                        }}
+                        className="mt-1 h-10 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-sm"
+                        style={{ borderRadius: 'var(--radius-button)' }}
+                      >
+                        <option value="US">United States (US)</option>
+                        <option value="CA">Canada (CA)</option>
+                        <option value="GB">United Kingdom (GB)</option>
+                        <option value="KE">Kenya (KE)</option>
+                        <option value="DE">Germany (DE)</option>
+                        <option value="FR">France (FR)</option>
+                        <option value="AU">Australia (AU)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="co-method" className="block text-xs font-semibold">Delivery Method</label>
+                      <select
+                        id="co-method"
+                        value={shippingMethodId || quote?.shippingQuote?.selectedMethod?.methodId || ''}
+                        onChange={(e) => setShippingMethodId(e.target.value)}
+                        className="mt-1 h-10 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-sm"
+                        style={{ borderRadius: 'var(--radius-button)' }}
+                      >
+                        {(quote?.shippingQuote?.methods || []).map((m) => (
+                          <option key={m.methodId} value={m.methodId}>
+                            {m.label} ({m.costDisplay === 0 ? 'Free' : formatMoney(m.costDisplay, currency)})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  {quote?.shippingQuote && !quote.shippingQuote.allowed && (
+                    <p className="text-xs font-semibold text-[var(--status-danger-ink)]" role="alert">
+                      {quote.shippingQuote.restrictionReason || 'Shipping is not available to this destination.'}
+                    </p>
+                  )}
+                  {quote?.shippingQuote?.selectedMethod && quote.shippingQuote.allowed && (
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      {quote.shippingQuote.selectedMethod.zoneName} · Est. {quote.shippingQuote.selectedMethod.estimatedDeliveryWindow}
+                      {quote.shippingQuote.selectedMethod.pickupLocation
+                        ? ` · ${quote.shippingQuote.selectedMethod.pickupLocation}`
+                        : ''}
+                    </p>
+                  )}
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    Inventory is reserved atomically at checkout for a limited window while payment completes.
+                  </p>
                   <div>
                     <label htmlFor="co-referral" className="block text-xs font-semibold">Referral Code (Optional)</label>
                     <input
@@ -636,7 +706,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   {error && <p className="text-xs font-semibold text-[var(--status-danger-ink)]">{error}</p>}
                   <button
                     type="submit"
-                    disabled={submitting || quoteStatus === 'error' || quoteStatus === 'loading'}
+                    disabled={
+                      submitting ||
+                      quoteStatus === 'error' ||
+                      quoteStatus === 'loading' ||
+                      Boolean(quote?.shippingQuote && !quote.shippingQuote.allowed)
+                    }
                     className="inline-flex h-11 w-full items-center justify-center gap-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60"
                     style={{
                       backgroundColor: 'var(--brand-primary)',
@@ -694,6 +769,23 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   </dd>
                 </div>
               )}
+              <div className="flex flex-wrap justify-between gap-2">
+                <dt className="text-[var(--text-secondary)]">
+                  Shipping ({quote.shippingQuote?.selectedMethod?.label || 'Standard'})
+                </dt>
+                <dd className="font-mono-num font-medium">
+                  {(quote.shippingCostDisplay ?? 0) === 0
+                    ? 'Free'
+                    : formatMoney(quote.shippingCostDisplay ?? 0, currency)}
+                </dd>
+              </div>
+              {quote.shippingQuote?.selectedMethod?.freeShippingThresholdDisplay &&
+                (quote.shippingCostDisplay ?? 0) > 0 &&
+                !quote.shippingQuote.selectedMethod.isLocalPickup && (
+                  <p className="text-[11px] text-[var(--status-success-ink)]">
+                    Free shipping threshold: {formatMoney(quote.shippingQuote.selectedMethod.freeShippingThresholdDisplay, currency)}
+                  </p>
+                )}
               <div className="flex flex-wrap justify-between gap-2 border-t border-[var(--border-hairline)] pt-2 text-base font-bold">
                 <dt>Total</dt>
                 <dd className="font-mono-num">{formatMoney(quote.grandTotalDisplay, currency)}</dd>

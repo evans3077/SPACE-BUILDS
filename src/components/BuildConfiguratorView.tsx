@@ -574,6 +574,19 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
 
   const handleAddBuildToBagClick = () => {
     if (!build) return;
+    const outOfStockSlots = slotStates
+      .filter((s) => s.included)
+      .map((s) => {
+        const p = productBySku.get(s.sku);
+        const avail = p ? (p.availableQty ?? p.stockQty) : 0;
+        return p && avail < s.qty ? `${p.name} (${avail} left)` : null;
+      })
+      .filter((x): x is string => Boolean(x));
+    if (outOfStockSlots.length > 0) {
+      setSwapError(`Insufficient stock for: ${outOfStockSlots.join(', ')}. Swap or uncheck the unavailable component.`);
+      return;
+    }
+    setSwapError('');
     onAddBuildToBag({
       buildSlug: build.slug,
       customName: customName.trim() || build.name,
@@ -1220,6 +1233,36 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                               <p className="mt-1 text-xs text-[var(--text-secondary)]">
                                 {product.keySpecs.slice(0, 3).join(' · ')}
                               </p>
+                              {(() => {
+                                const avail = product.availableQty ?? product.stockQty;
+                                const lowThreshold = product.lowStockThreshold ?? 5;
+                                if (avail <= 0) {
+                                  return (
+                                    <p className="mt-1 text-xs font-semibold text-[var(--status-danger-ink)]">
+                                      Out of Stock — swap component or uncheck slot before checkout
+                                    </p>
+                                  );
+                                }
+                                if (avail < qty) {
+                                  return (
+                                    <p className="mt-1 text-xs font-semibold text-[var(--status-danger-ink)]">
+                                      Only {avail} available (need {qty})
+                                    </p>
+                                  );
+                                }
+                                if (avail <= lowThreshold) {
+                                  return (
+                                    <p className="mt-1 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                                      Low Stock · {avail} available
+                                    </p>
+                                  );
+                                }
+                                return (
+                                  <p className="mt-1 text-[11px] font-medium text-[var(--status-success-ink)]">
+                                    In Stock · {avail} available
+                                  </p>
+                                );
+                              })()}
                               {prices?.onSale && (
                                 <p className="mt-1 text-xs font-semibold text-[var(--status-sale-ink)]">
                                   Storefront Sale Active · {product.saleBadgeText}
@@ -1624,6 +1667,16 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
               </dl>
             )}
 
+            {swapError && !swapDrawerSlot && (
+              <p
+                role="alert"
+                className="mt-4 border border-red-500/40 bg-red-500/10 p-2.5 text-xs font-semibold text-[var(--status-danger-ink)]"
+                style={{ borderRadius: 'var(--radius-button)' }}
+              >
+                {swapError}
+              </p>
+            )}
+
             <button
               type="button"
               onClick={handleAddBuildToBagClick}
@@ -1811,6 +1864,29 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                       <p className="mt-1 text-xs text-[var(--text-secondary)]">
                         {candidate.keySpecs.slice(0, 3).join(' · ')}
                       </p>
+                      {(() => {
+                        const avail = candidate.availableQty ?? candidate.stockQty;
+                        const lowThreshold = candidate.lowStockThreshold ?? 5;
+                        if (avail <= 0) {
+                          return (
+                            <p className="mt-1 text-[11px] font-semibold text-[var(--status-danger-ink)]">
+                              Out of Stock
+                            </p>
+                          );
+                        }
+                        if (avail <= lowThreshold) {
+                          return (
+                            <p className="mt-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                              Low Stock ({avail} left)
+                            </p>
+                          );
+                        }
+                        return (
+                          <p className="mt-1 text-[11px] font-medium text-[var(--status-success-ink)]">
+                            In Stock ({avail})
+                          </p>
+                        );
+                      })()}
                     </div>
 
                     <div className="shrink-0 text-right">
@@ -1834,27 +1910,33 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                               : 'Same price'}
                         </p>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => handleConfirmSwap(swapDrawerSlot, candidate)}
-                        className="mt-2 inline-flex h-8 items-center px-3 text-xs font-semibold"
-                        style={
-                          isSelected
-                            ? {
-                                backgroundColor: 'var(--bg-surface)',
-                                color: 'var(--brand-primary-ink)',
-                                border: '1px solid var(--brand-primary)',
-                                borderRadius: 'var(--radius-button)',
-                              }
-                            : {
-                                backgroundColor: 'var(--brand-primary)',
-                                color: 'var(--on-primary)',
-                                borderRadius: 'var(--radius-button)',
-                              }
-                        }
-                      >
-                        {isSelected ? 'Selected' : 'Use This Item'}
-                      </button>
+                      {(() => {
+                        const outOfStock = (candidate.availableQty ?? candidate.stockQty) <= 0;
+                        return (
+                          <button
+                            type="button"
+                            disabled={outOfStock && !isSelected}
+                            onClick={() => handleConfirmSwap(swapDrawerSlot, candidate)}
+                            className="mt-2 inline-flex h-8 items-center px-3 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-45"
+                            style={
+                              isSelected
+                                ? {
+                                    backgroundColor: 'var(--bg-surface)',
+                                    color: 'var(--brand-primary-ink)',
+                                    border: '1px solid var(--brand-primary)',
+                                    borderRadius: 'var(--radius-button)',
+                                  }
+                                : {
+                                    backgroundColor: 'var(--brand-primary)',
+                                    color: 'var(--on-primary)',
+                                    borderRadius: 'var(--radius-button)',
+                                  }
+                            }
+                          >
+                            {isSelected ? 'Selected' : outOfStock ? 'Out of Stock' : 'Use This Item'}
+                          </button>
+                        );
+                      })()}
                     </div>
                   </div>
                 );

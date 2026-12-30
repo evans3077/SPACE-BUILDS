@@ -7,6 +7,7 @@ import type {
   Product,
 } from '../src/types';
 import { getCurrencyConfig, type SpaceBuildsDatabase } from './store';
+import { quoteShippingForCart } from './shipping';
 
 function roundMoney(value: number, currencyCode: string): number {
   if (currencyCode === 'KES') {
@@ -291,10 +292,39 @@ export function calculateCartQuote(
     }
   }
 
-  const grandTotalDisplay = roundMoney(
+  const hardwareTotalDisplay = roundMoney(
     Math.max(0, netBeforePromo - promoDiscountDisplay),
     currency.code
   );
+  const aggregatedShippingItems = [
+    ...standaloneLines.map((l) => ({ sku: l.sku, qty: l.qty })),
+    ...buildResults.flatMap((b) => b.lines.map((l) => ({ sku: l.sku, qty: l.qty }))),
+  ];
+  const hasExplicitShippingInput = Boolean(
+    input.shippingCountry?.trim() || input.shippingMethodId?.trim()
+  );
+  const shippingQuote =
+    aggregatedShippingItems.length > 0
+      ? quoteShippingForCart(
+          db.shippingRules,
+          currency,
+          {
+            countryCode: input.shippingCountry || 'US',
+            region: input.shippingRegion,
+            shippingMethodId: input.shippingMethodId,
+            subtotalAfterDiscountsDisplay: hardwareTotalDisplay,
+            items: aggregatedShippingItems,
+          },
+          db.storeProfile.city
+        )
+      : undefined;
+
+  const shippingCostDisplay =
+    hasExplicitShippingInput && shippingQuote?.allowed && shippingQuote.selectedMethod
+      ? shippingQuote.selectedMethod.costDisplay
+      : 0;
+
+  const grandTotalDisplay = roundMoney(hardwareTotalDisplay + shippingCostDisplay, currency.code);
   const totalSavingsDisplay = roundMoney(
     totalStorefrontSavings + totalBuildTierDiscount + promoDiscountDisplay,
     currency.code
@@ -311,6 +341,9 @@ export function calculateCartQuote(
     appliedPromoCode,
     promoError,
     discountPrecedence: precedence,
+    hardwareTotalDisplay,
+    shippingCostDisplay,
+    shippingQuote,
     grandTotalDisplay,
     totalSavingsDisplay,
   };
