@@ -41,10 +41,12 @@ export interface AdminOverviewPayload {
 }
 
 export type AdminTab =
+  | 'setup'
   | 'colors'
   | 'store'
   | 'builds'
   | 'catalog'
+  | 'media'
   | 'orders'
   | 'marketing'
   | 'faqs'

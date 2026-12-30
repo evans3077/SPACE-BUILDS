@@ -76,6 +76,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   const [copiedSpecs, setCopiedSpecs] = React.useState(false);
   const [specCopyFallback, setSpecCopyFallback] = React.useState('');
   const [selectedBuildSlug, setSelectedBuildSlug] = React.useState('');
+  const [selectedImageIdx, setSelectedImageIdx] = React.useState(0);
   const [selectedSavedIdByBuild, setSelectedSavedIdByBuild] = React.useState<Record<string, string>>({});
   const [savedUpdateStatus, setSavedUpdateStatus] = React.useState<
     Record<string, { message: string; isError?: boolean; updatedBuild?: SavedBuild }>
@@ -123,6 +124,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
       .then((res) => {
         if (!active) return;
         setProduct(res.product);
+        setSelectedImageIdx(0);
         setRelatedProducts(res.relatedProducts);
         const initialBreakdown = buildTechnicalSpecBreakdown(res.product);
         const firstGroupId = initialBreakdown.groups[0]?.id;
@@ -398,15 +400,49 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             top: 'calc(var(--header-height, 64px) + var(--subnav-height, 44px) + 1rem)',
           }}
         >
-          <HardwareVisual
-            swapGroup={product.swapGroup}
-            category={product.category}
-            subcategory={product.subcategory}
-            name={product.name}
-            imageUrl={product.imageUrl}
-            priority
-            className="aspect-[4/3] w-full"
-          />
+          {(() => {
+            const gallery = product.images && product.images.length > 0
+              ? [...product.images].sort((a, b) => a.sortOrder - b.sortOrder)
+              : [];
+            const activeImg = gallery[selectedImageIdx] || gallery.find((g) => g.isPrimary) || gallery[0];
+            return (
+              <>
+                <HardwareVisual
+                  swapGroup={product.swapGroup}
+                  category={product.category}
+                  subcategory={product.subcategory}
+                  name={activeImg?.alt || product.name}
+                  imageUrl={activeImg?.url || product.imageUrl}
+                  priority
+                  className="aspect-[4/3] w-full"
+                />
+                {gallery.length > 1 && (
+                  <div className="mt-3 grid grid-cols-5 gap-2" role="list" aria-label="Product gallery">
+                    {gallery.map((img, idx) => (
+                      <button
+                        key={`${img.url}-${idx}`}
+                        type="button"
+                        onClick={() => setSelectedImageIdx(idx)}
+                        className={`aspect-square overflow-hidden border bg-[var(--bg-surface)] p-1 transition ${
+                          idx === selectedImageIdx
+                            ? 'border-[var(--brand-primary)] ring-1 ring-[var(--brand-primary)]'
+                            : 'border-[var(--border-hairline)] hover:border-[var(--brand-primary)]'
+                        }`}
+                        style={{ borderRadius: 'var(--radius-button)' }}
+                        aria-label={img.alt || `View image ${idx + 1}`}
+                      >
+                        <img
+                          src={img.thumbUrl || img.url}
+                          alt={img.alt || product.name}
+                          className="h-full w-full object-contain"
+                        />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            );
+          })()}
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
             <span>
               SKU <span className="font-mono-num font-medium text-[var(--text-primary)]">{product.sku}</span>

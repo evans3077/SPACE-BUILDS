@@ -63,8 +63,8 @@ test('Agentic endpoints (/llms.txt, /.well-known/ard.json) and SSR head tags con
     assert.ok(ardJson.capabilities.includes('webmcp'));
     assert.ok(ardJson.endpoints.catalog_search);
     assert.ok(ardJson.endpoints.order_tracking);
-    assert.ok(ardJson.actions.some((a) => a.name === 'search_hardware_catalog'));
-    assert.ok(ardJson.actions.some((a) => a.name === 'inspect_custom_build'));
+    assert.ok(ardJson.actions.some((a) => a.name === 'search_catalog'));
+    assert.ok(ardJson.actions.some((a) => a.name === 'inspect_bundle'));
     assert.ok(ardJson.actions.some((a) => a.name === 'track_customer_order'));
     assert.ok(ardJson.featured_builds.length >= 1);
     assert.ok(ardJson.categories.length >= 1);

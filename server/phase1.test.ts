@@ -242,8 +242,10 @@ test('production /api/health returns 503 safely when DB is unreachable and maint
   }
 
   const maintenanceHtml = renderMaintenanceHtml({ mode: 'production' });
-  assert.match(maintenanceHtml, /Space Builds/i);
+  assert.match(maintenanceHtml, /Online Store/i);
   assert.match(maintenanceHtml, /temporarily unavailable/i);
+  const brandedHtml = renderMaintenanceHtml({ mode: 'production', storeName: 'Aperture Field Supply' });
+  assert.match(brandedHtml, /Aperture Field Supply/i);
   assert.ok(!maintenanceHtml.includes('DATABASE_URL'));
   assert.ok(!maintenanceHtml.includes('STRIPE_SECRET_KEY'));
   assert.ok(!maintenanceHtml.includes('ALLOW_EPHEMERAL_DEMO_DB'));

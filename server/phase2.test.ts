@@ -359,7 +359,7 @@ function makeOrder(orderNumber: string, overrides: Partial<Order> = {}): Order {
 test('versioned migrations initialize a fresh empty DB idempotently and roll back on failure', async () => {
   const fake = createFakePool();
 
-  // First run applies 001, 002, 003, 004, and 005
+  // First run applies 001 through 006
   const firstRun = await runMigrations(fake.pool);
   assert.deepEqual(firstRun.applied, [
     '001_init.sql',
@@ -367,10 +367,11 @@ test('versioned migrations initialize a fresh empty DB idempotently and roll bac
     '003_phase3_security.sql',
     '004_phase4_stripe_payments.sql',
     '005_phase5_inventory_shipping_orders.sql',
+    '006_phase6_whitelabel_media.sql',
   ]);
   assert.deepEqual(firstRun.skipped, []);
 
-  // Second run skips all five cleanly
+  // Second run skips all six cleanly
   const secondRun = await runMigrations(fake.pool);
   assert.deepEqual(secondRun.applied, []);
   assert.deepEqual(secondRun.skipped, [
@@ -379,10 +380,11 @@ test('versioned migrations initialize a fresh empty DB idempotently and roll bac
     '003_phase3_security.sql',
     '004_phase4_stripe_payments.sql',
     '005_phase5_inventory_shipping_orders.sql',
+    '006_phase6_whitelabel_media.sql',
   ]);
 
   const status = await getMigrationStatus(fake.pool);
-  assert.equal(status.applied.length, 5);
+  assert.equal(status.applied.length, 6);
   assert.equal(status.pending.length, 0);
 
   // Failing migration rolls back and never records partial version
@@ -390,11 +392,11 @@ test('versioned migrations initialize a fresh empty DB idempotently and roll bac
   await assert.rejects(() =>
     runMigrations(fake.pool, {
       migrations: [
-        { version: '006', name: '006_broken.sql', sql: 'SELECT BROKEN_SQL_MARKER;', checksum: 'abc' },
+        { version: '007', name: '007_broken.sql', sql: 'SELECT BROKEN_SQL_MARKER;', checksum: 'abc' },
       ],
     })
   );
-  assert.equal(fake.state.migrations.has('006'), false);
+  assert.equal(fake.state.migrations.has('007'), false);
 });
 
 test('fresh empty PostgresStoreAdapter init stores config only (no full in-memory entity snapshots) and guards stale overwrites', async () => {
@@ -406,7 +408,7 @@ test('fresh empty PostgresStoreAdapter init stores config only (no full in-memor
   });
 
   await adapterA.init();
-  assert.equal(fake.state.migrations.size, 5);
+  assert.equal(fake.state.migrations.size, 6);
 
   // Add an order directly in Postgres
   await adapterA.insertOrder(makeOrder('SB-2026-2001'));

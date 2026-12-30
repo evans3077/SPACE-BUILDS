@@ -2,6 +2,7 @@ import React from 'react';
 import { AlertTriangle, History, Plus, RefreshCw } from 'lucide-react';
 import type { AdminGuideArticle, InventoryAdjustmentRecord, Product } from '../../types';
 import { AdminHelpTip } from './AdminHelpTip';
+import { AdminCsvImportPanel } from './AdminCsvImportPanel';
 import {
   CATEGORY_OPTIONS,
   SWAP_GROUP_OPTIONS,
@@ -35,6 +36,10 @@ interface AdminCatalogTabProps {
   onToggleProductSale: (prod: Product) => void;
   onReleaseExpiredReservations?: () => Promise<void> | void;
   onLoadInventoryAdjustments?: () => Promise<void> | void;
+  onReloadOverview?: () => Promise<void>;
+  onRefreshStorefront?: () => Promise<void>;
+  onNotify?: (msg: string) => void;
+  onError?: (msg: string) => void;
   findGuideArticle: (keyword: string) => AdminGuideArticle | undefined;
   onOpenFullGuide: () => void;
 }
@@ -65,6 +70,10 @@ export const AdminCatalogTab: React.FC<AdminCatalogTabProps> = ({
   onToggleProductSale,
   onReleaseExpiredReservations,
   onLoadInventoryAdjustments,
+  onReloadOverview,
+  onRefreshStorefront,
+  onNotify,
+  onError,
   findGuideArticle,
   onOpenFullGuide,
 }) => {
@@ -82,6 +91,15 @@ export const AdminCatalogTab: React.FC<AdminCatalogTabProps> = ({
 
   return (
     <div className="mt-6 space-y-6">
+      {onReloadOverview && onRefreshStorefront && onNotify && onError && (
+        <AdminCsvImportPanel
+          isDemoMode={isDemoMode}
+          onReloadOverview={onReloadOverview}
+          onRefreshStorefront={onRefreshStorefront}
+          onNotify={onNotify}
+          onError={onError}
+        />
+      )}
       {lowStockItems.length > 0 && (
         <div
           className="flex flex-wrap items-start justify-between gap-3 border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-[var(--text-primary)]"

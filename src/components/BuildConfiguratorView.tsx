@@ -42,6 +42,7 @@ import type {
 } from '../types';
 import { apiRequest } from '../lib/api';
 import { applyProductToBuildDraft } from '../lib/buildBridge';
+import { evaluateConfiguratorRules } from '../lib/configuratorRules';
 import { formatMoney, getDisplayProductPrices } from '../lib/currency';
 import { HERO_BUILD_IMAGES } from '../lib/heroMedia';
 import {
@@ -584,6 +585,11 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
       .filter((x): x is string => Boolean(x));
     if (outOfStockSlots.length > 0) {
       setSwapError(`Insufficient stock for: ${outOfStockSlots.join(', ')}. Swap or uncheck the unavailable component.`);
+      return;
+    }
+    const ruleCheck = evaluateConfiguratorRules(build, slotStates, productBySku);
+    if (!ruleCheck.valid) {
+      setSwapError(ruleCheck.violations.map((v) => v.message).join(' '));
       return;
     }
     setSwapError('');

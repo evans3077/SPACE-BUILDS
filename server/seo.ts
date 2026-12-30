@@ -83,10 +83,16 @@ function buildRouteHeadModel(req: Request, db: SpaceBuildsDatabase) {
   const storeName = db.storeProfile.storeName || storeConfig.identity.storeName;
   const activeTheme = getActiveTheme(db);
 
+  const terms = db.storeProfile.terminology || storeConfig.terminology;
   let title = `${storeName} — ${db.storeProfile.tagline || storeConfig.identity.tagline}`;
-  let description = (db.storeProfile.aboutText || storeConfig.seo.defaultDescription).slice(0, 158);
+  let description = (
+    db.storeProfile.aboutText ||
+    db.storeProfile.seoDefaultDescription ||
+    storeConfig.seo.defaultDescription
+  ).slice(0, 158);
   let canonical = `${baseUrl}${reqPath === '/' ? '' : reqPath}`;
-  let ogImage = resolveAbsoluteAssetUrl(baseUrl, storeConfig.seo.defaultOgImagePath);
+  const effectiveLogo = db.storeProfile.logoUrl || storeConfig.identity.logoUrl;
+  let ogImage = resolveAbsoluteAssetUrl(baseUrl, db.storeProfile.logoUrl || storeConfig.seo.defaultOgImagePath);
   const confirmedSocialUrls = (db.socialAccounts || [])
     .filter((s) => s.isConfirmed && s.handleOrUrl.startsWith('http'))
     .map((s) => s.handleOrUrl);
@@ -98,7 +104,7 @@ function buildRouteHeadModel(req: Request, db: SpaceBuildsDatabase) {
       '@type': 'Organization',
       name: storeName,
       url: baseUrl,
-      logo: resolveAbsoluteAssetUrl(baseUrl, storeConfig.identity.logoUrl),
+      logo: resolveAbsoluteAssetUrl(baseUrl, effectiveLogo),
       ...(sameAs.length > 0 ? { sameAs } : {}),
       email: db.storeProfile.supportEmail || storeConfig.identity.supportEmail,
       telephone: db.storeProfile.supportPhone || storeConfig.identity.supportPhone,
@@ -238,11 +244,11 @@ function buildRouteHeadModel(req: Request, db: SpaceBuildsDatabase) {
       canonical = `${baseUrl}/policies/${doc.slug}`;
     }
   } else if (reqPath === '/shop') {
-    title = `${storeConfig.terminology.catalogTitle} | ${storeName}`;
-    description = `Browse ${storeConfig.terminology.itemPlural.toLowerCase()}, curated kits, and accessories at ${storeName}.`;
+    title = `${terms.catalogTitle} | ${storeName}`;
+    description = `Browse ${terms.itemPlural.toLowerCase()}, curated ${terms.bundlePlural.toLowerCase()}, and accessories at ${storeName}.`;
   } else if (reqPath === '/community') {
-    title = `${storeConfig.terminology.communityTitle} | ${storeName}`;
-    description = `Browse verified ${storeConfig.terminology.bundlePlural.toLowerCase()} on ${storeName} and clone any setup straight into the configurator.`;
+    title = `${terms.communityTitle} | ${storeName}`;
+    description = `Browse verified ${terms.bundlePlural.toLowerCase()} on ${storeName} and clone any configuration.`;
   }
 
   const activeStorefrontFaqs = sortActiveStorefrontFaqs(db.storefrontFaqs || []);
@@ -267,6 +273,9 @@ function buildRouteHeadModel(req: Request, db: SpaceBuildsDatabase) {
     `<meta name="twitter:card" content="summary_large_image" />`,
     `<meta name="twitter:image" content="${escapeHtml(ogImage)}" />`,
     `<meta name="theme-active" content="${escapeHtml(activeTheme.themeKey)}" />`,
+    ...(db.storeProfile.faviconUrl
+      ? [`<link rel="icon" href="${escapeHtml(db.storeProfile.faviconUrl)}" />`]
+      : []),
   ];
 
   if (db.analytics.googleSearchConsoleMeta.trim()) {
@@ -371,7 +380,14 @@ export function buildLlmsTxt(req: Request, db: SpaceBuildsDatabase): string {
   const baseUrl = getBaseUrl(req);
   const storeName = db.storeProfile.storeName || storeConfig.identity.storeName;
   const tagline = db.storeProfile.tagline || storeConfig.identity.tagline;
-  const about = (db.storeProfile.aboutText || storeConfig.seo.defaultDescription).replace(/\s+/g, ' ').trim();
+  const about = (
+    db.storeProfile.aboutText ||
+    db.storeProfile.seoDefaultDescription ||
+    storeConfig.seo.defaultDescription
+  )
+    .replace(/\s+/g, ' ')
+    .trim();
+  const terms = db.storeProfile.terminology || storeConfig.terminology;
   const categories = getCategorySummaries(db);
   const activeBuilds = db.builds
     .filter((b) => b.isActive)
@@ -381,25 +397,25 @@ export function buildLlmsTxt(req: Request, db: SpaceBuildsDatabase): string {
   const lines: string[] = [
     `# ${storeName}`,
     '',
-    `> ${tagline}. ${about} Multi-currency pricing supported (${currencies.join(', ') || 'USD, GBP, KES'}) with category-locked custom workstation builds and live inventory.`,
+    `> ${tagline}. ${about} Multi-currency pricing supported (${currencies.join(', ') || 'USD, GBP, KES'}) with modular ${terms.bundlePlural.toLowerCase()} and live inventory.`,
     '',
     '## Storefront Navigation',
-    `- [Storefront Home](${baseUrl}/): Featured custom builds carousel, compatibility highlights, and curated hardware catalog.`,
-    `- [${storeConfig.terminology.catalogTitle}](${baseUrl}/shop): Filterable catalog by category, brand, specs, stock availability, deals, and price range.`,
-    `- [${storeConfig.terminology.communityTitle}](${baseUrl}/community): Browse community-published custom setups and clone any stack into the configurator.`,
-    `- [Track Order](${baseUrl}/track): Live order verification, bench-test status, and courier delivery milestones.`,
-    `- [Member Portal](${baseUrl}/account): Customer sign-in, saved hardware builds, promo codes, and referral tracking.`,
+    `- [Storefront Home](${baseUrl}/): Featured ${terms.bundlePlural.toLowerCase()}, compatibility highlights, and curated ${terms.itemPlural.toLowerCase()}.`,
+    `- [${terms.catalogTitle}](${baseUrl}/shop): Filterable catalog by category, brand, specs, stock availability, deals, and price range.`,
+    `- [${terms.communityTitle}](${baseUrl}/community): Browse community-published ${terms.bundlePlural.toLowerCase()} and clone any configuration.`,
+    `- [Track Order](${baseUrl}/track): Live order verification, fulfillment status, and courier delivery milestones.`,
+    `- [Member Portal](${baseUrl}/account): Customer sign-in, saved ${terms.bundlePlural.toLowerCase()}, promo codes, and referral tracking.`,
     '',
-    `## ${storeConfig.terminology.bundlePlural}`,
+    `## ${terms.bundlePlural}`,
     ...activeBuilds.map(
       (b) =>
         `- [${b.name}](${baseUrl}/builds/${b.slug}): ${b.personaTag}. ${b.geoSummary || b.heroHeadline}`
     ),
     '',
-    '## Hardware Categories',
+    `## ${terms.itemPlural} Categories`,
     ...categories.map(
       (c) =>
-        `- [${c.name}](${baseUrl}/categories/${c.slug}): ${c.productCount} products (${c.subcategories.slice(0, 5).join(', ')})`
+        `- [${c.name}](${baseUrl}/categories/${c.slug}): ${c.productCount} ${terms.itemPlural.toLowerCase()} (${c.subcategories.slice(0, 5).join(', ')})`
     ),
     '',
     '## Policies & Trust',
@@ -409,9 +425,9 @@ export function buildLlmsTxt(req: Request, db: SpaceBuildsDatabase): string {
     '',
     '## Machine-Readable Discovery & APIs',
     `- [Agentic Resource Discovery (ARD)](${baseUrl}/.well-known/ard.json): JSON manifest of storefront endpoints, schemas, and WebMCP actions.`,
-    `- [XML Sitemap](${baseUrl}/sitemap.xml): Canonical URL index across builds, categories, products, and policies.`,
-    `- [Catalog Search API](${baseUrl}/api/catalog/products): JSON hardware search with category, brand, spec, deals, stock, sort, and price filters.`,
-    `- [Storefront Home API](${baseUrl}/api/storefront/home): Active custom builds, default slot SKUs, and category summaries.`,
+    `- [XML Sitemap](${baseUrl}/sitemap.xml): Canonical URL index across ${terms.bundlePlural.toLowerCase()}, categories, products, and policies.`,
+    `- [Catalog Search API](${baseUrl}/api/catalog/products): JSON catalog search with category, brand, spec, deals, stock, sort, and price filters.`,
+    `- [Storefront Home API](${baseUrl}/api/storefront/home): Active ${terms.bundlePlural.toLowerCase()}, default ${terms.slotSingular.toLowerCase()} selections, and category summaries.`,
     '',
   ];
 
@@ -428,6 +444,9 @@ export function buildArdManifest(req: Request, db: SpaceBuildsDatabase): Record<
     .sort((a, b) => a.displayOrder - b.displayOrder);
   const activeCurrencies = db.currencies.filter((c) => c.isActive).map((c) => c.code);
 
+  const firstBuildSlug = activeBuilds[0]?.slug || '';
+  const terms = db.storeProfile.terminology || storeConfig.terminology;
+
   return {
     schema_version: '1.0',
     name: storeName,
@@ -438,7 +457,7 @@ export function buildArdManifest(req: Request, db: SpaceBuildsDatabase): Record<
     robots: `${baseUrl}/robots.txt`,
     capabilities: [
       'catalog-search',
-      'custom-build-configuration',
+      'modular-bundle-configuration',
       'order-tracking',
       'multi-currency-pricing',
       'webmcp',
@@ -494,27 +513,27 @@ export function buildArdManifest(req: Request, db: SpaceBuildsDatabase): Record<
         method: 'GET',
         url: `${baseUrl}/api/orders/track/{orderNumber}`,
         content_type: 'application/json',
-        query_parameters: ['email'],
+        query_parameters: ['token'],
       },
     },
     actions: [
       {
-        name: 'search_hardware_catalog',
-        description: 'Search and filter workstations, laptops, GPUs, monitors, and peripherals.',
+        name: 'search_catalog',
+        description: `Search and filter ${storeName} ${terms.itemPlural.toLowerCase()}, categories, brands, and pricing.`,
         method: 'GET',
         endpoint: `${baseUrl}/api/catalog/products`,
         page_url: `${baseUrl}/shop`,
       },
       {
-        name: 'inspect_custom_build',
-        description: 'Inspect slot hardware, compatibility swap pools, and tiered bundle discounts for a custom build.',
+        name: 'inspect_bundle',
+        description: `Inspect ${terms.slotSingular.toLowerCase()} options, compatibility rules, and tiered bundle discounts for a ${terms.bundleSingular.toLowerCase()}.`,
         method: 'GET',
         endpoint: `${baseUrl}/api/builds/{slug}`,
-        page_url: `${baseUrl}/builds/ai-workforce`,
+        page_url: firstBuildSlug ? `${baseUrl}/builds/${firstBuildSlug}` : `${baseUrl}/shop`,
       },
       {
         name: 'track_customer_order',
-        description: 'Look up order fulfillment status, bench verification notes, and delivery milestones by order number.',
+        description: 'Look up order fulfillment status and delivery milestones using a secure tracking token.',
         method: 'GET',
         endpoint: `${baseUrl}/api/orders/track/{orderNumber}`,
         page_url: `${baseUrl}/track`,

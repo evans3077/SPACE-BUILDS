@@ -11,12 +11,16 @@ import type {
   LegalDocument,
   Order,
   Product,
+  ProductImageItem,
   ReferralRuleConfig,
   SavedBuild,
+  SetupChecklistItem,
+  SetupStatusPayload,
   ShippingRuleConfig,
   SocialAccount,
   StorefrontFaqItem,
   StorefrontFaqTopic,
+  StoreVerticalPresetId,
   ThemeKey,
 } from '../src/types';
 import {
@@ -45,7 +49,29 @@ import {
   verifyPaymentMatchesOrder,
   type PaymentAdapter,
 } from './payments';
-import { calculateCartQuote, getAllowedSwapProductsForSlot, validateStrictCategorySwap } from './pricing';
+import {
+  calculateCartQuote,
+  getAllowedSwapProductsForSlot,
+  validateBuildConfiguration,
+  validateStrictCategorySwap,
+} from './pricing';
+import {
+  exportCatalogCsv,
+  getSampleCsv,
+  validateCsvImport,
+  type CsvImportKind,
+} from './csvCatalog';
+import {
+  MediaValidationError,
+  processUploadedImage,
+  sanitizeSafeMediaUrl,
+} from './media';
+import {
+  buildNeutralLegalDocuments,
+  sanitizeOrderPrefix,
+  VERTICAL_PRESET_LIST,
+  VERTICAL_PRESETS,
+} from './verticalPresets';
 import { createDefaultShippingRules, quoteShippingForCart, validateShippingRulesInput } from './shipping';
 import {
   EMAIL_TEMPLATE_KEYS,
@@ -101,6 +127,7 @@ import {
   completeWebhookEvent,
   ConcurrencyConflictError,
   createSession,
+  deleteMediaAsset,
   deleteSavedBuild,
   deleteSession,
   ensureInventoryItems,
@@ -118,6 +145,7 @@ import {
   getCustomerOrderInsights,
   getCustomerReferralEarningsUsd,
   getDb,
+  getMediaAssetById,
   getOrderTrackingTokenHash,
   getRepository,
   insertCustomer,
@@ -129,6 +157,7 @@ import {
   listCustomers,
   listInventoryAdjustments,
   listInventoryItems,
+  listMediaAssets,
   listOrders,
   listOrdersSince,
   listReferralLedger,
@@ -139,12 +168,15 @@ import {
   releaseExpiredStockReservations,
   revokeSessionsForSubject,
   saveDb,
+  saveMediaAsset,
   setProductStockFromAdmin,
+  updateMediaAssetMeta,
   updateOrder,
   updateReferralLedgerEntry,
   updateSavedBuild,
   withTransaction,
 } from './store';
+import { createInitialSeedDatabase } from './store';
 import { isOriginAllowed } from './httpSecurity';
 
 interface AuthenticatedRequest extends Request {
@@ -504,6 +536,8 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     }
     next();
   });
+  app.use('/api/admin/media/upload', express.json({ limit: '8mb' }));
+  app.use('/api/admin/catalog/csv', express.json({ limit: '4mb' }));
   app.use(
     express.json({
       limit: '1mb',
@@ -721,6 +755,11 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
         displayName: paymentAdapter.displayName,
         supportsRetry: paymentAdapter.supportsRetry,
       },
+      verticalId: db.storeProfile.verticalId || 'computer-hardware',
+      terminology: db.storeProfile.terminology || storeConfig.terminology,
+      compatibilityGroups: db.storeProfile.compatibilityGroups || storeConfig.compatibilityGroups,
+      categories: db.storeProfile.categories || storeConfig.categories,
+      orderNumberPrefix: sanitizeOrderPrefix(db.storeProfile.orderNumberPrefix, 'SB'),
     });
   });
 
@@ -972,6 +1011,22 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       return;
     }
     res.json({ valid: true, product: result.product });
+  });
+
+  app.post('/api/builds/:slug/validate-config', (req, res) => {
+    const db = getDb();
+    const { items } = (req.body || {}) as {
+      items?: Array<{ slotId: string; sku: string; qty: number; included: boolean }>;
+    };
+    if (!Array.isArray(items)) {
+      res.status(400).json({ error: 'items array is required.' });
+      return;
+    }
+    const evaluation = validateBuildConfiguration(db, req.params.slug, items);
+    res.status(evaluation.valid ? 200 : 422).json({
+      valid: evaluation.valid,
+      violations: evaluation.violations,
+    });
   });
 
   app.get('/api/shipping/methods', (_req, res) => {
@@ -2595,7 +2650,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       };
     });
 
-    const issuer = db.storeProfile.storeName || 'Space Builds';
+    const issuer = db.storeProfile.storeName || 'Online Store';
     res.json({
       secret,
       otpauthUri: buildOtpAuthUri({
@@ -2947,24 +3002,36 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
 
   app.get('/api/admin/email-templates', requireAdmin, (_req, res) => {
     const db = getDb();
+    const prefix = sanitizeOrderPrefix(db.storeProfile.orderNumberPrefix, 'SB');
+    const year = new Date().getFullYear();
+    const sampleOrderNumber = db.storeProfile.sampleOrderNumber || `${prefix}-${year}-1001`;
+    const sampleProduct = db.products.find((p) => p.isActive) || {
+      sku: 'ITEM-001',
+      name: 'Sample Catalog Item',
+      priceUsd: 299,
+    };
+    const emailDomain = (db.storeProfile.supportEmail || 'support@store.example').split('@')[1] || 'store.example';
+    const sampleBaseUrl = `https://${emailDomain}`;
     const sampleOrder: Order = {
-      orderNumber: 'SB-2026-1042',
+      orderNumber: sampleOrderNumber,
       customerEmail: 'customer@example.com',
       customerName: 'Alex Buyer',
-      shippingAddress: '410 Congress Ave, Austin, TX',
-      currencyCode: 'USD',
-      subtotalDisplay: 1999,
+      shippingAddress: db.storeProfile.physicalAddress || db.storeProfile.city || '123 Main St',
+      currencyCode: db.storeProfile.baseCurrency || 'USD',
+      subtotalDisplay: sampleProduct.priceUsd,
       storefrontSaleSavingsDisplay: 0,
-      buildTierDiscountDisplay: 100,
+      buildTierDiscountDisplay: 0,
       promoDiscountDisplay: 0,
-      grandTotalDisplay: 1899,
+      grandTotalDisplay: sampleProduct.priceUsd,
       status: 'Confirmed',
       fulfillmentStatus: 'Shipped',
       paymentStatus: 'paid',
-      carrierName: 'UPS Express',
-      trackingNumber: '1Z999AA10123456784',
+      carrierName: 'Express Courier',
+      trackingNumber: 'TRK-1012345678',
       estimatedDeliveryWindow: '3–5 business days',
-      itemsSummary: [{ sku: 'SB-MON-001', name: 'Sample Monitor', qty: 1, unitDisplay: 1899 }],
+      itemsSummary: [
+        { sku: sampleProduct.sku, name: sampleProduct.name, qty: 1, unitDisplay: sampleProduct.priceUsd },
+      ],
       trackingEvents: [],
       createdAt: new Date().toISOString(),
     };
@@ -2972,27 +3039,27 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     const previews = EMAIL_TEMPLATE_KEYS.map((key) => {
       switch (key) {
         case 'welcome':
-          return renderTransactionalEmail(key, branding, { fullName: 'Alex Buyer', accountUrl: 'https://spacebuilds.shop/account' });
+          return renderTransactionalEmail(key, branding, { fullName: 'Alex Buyer', accountUrl: `${sampleBaseUrl}/account` });
         case 'email_verification':
           return renderTransactionalEmail(key, branding, { fullName: 'Alex Buyer', verificationCode: 'VERIFY-84A2' });
         case 'password_reset':
           return renderTransactionalEmail(key, branding, { resetCode: 'RESET-91K4', expiresMinutes: 15 });
         case 'order_confirmation':
-          return renderTransactionalEmail(key, branding, { order: sampleOrder, trackingUrl: 'https://spacebuilds.shop/track?order=SB-2026-1042' });
+          return renderTransactionalEmail(key, branding, { order: sampleOrder, trackingUrl: `${sampleBaseUrl}/track?order=${encodeURIComponent(sampleOrderNumber)}` });
         case 'payment_receipt':
           return renderTransactionalEmail(key, branding, { order: sampleOrder, paymentRef: 'pi_sample_123' });
         case 'payment_failure':
           return renderTransactionalEmail(key, branding, { order: sampleOrder, reason: 'Card declined by issuer' });
         case 'order_dispatched':
-          return renderTransactionalEmail(key, branding, { order: sampleOrder, carrierName: 'UPS Express', trackingNumber: '1Z999AA10123456784' });
+          return renderTransactionalEmail(key, branding, { order: sampleOrder, carrierName: 'Express Courier', trackingNumber: 'TRK-1012345678' });
         case 'order_delivered':
           return renderTransactionalEmail(key, branding, { order: sampleOrder });
         case 'order_cancelled':
           return renderTransactionalEmail(key, branding, { order: sampleOrder, reason: 'Cancelled by request' });
         case 'refund_confirmation':
-          return renderTransactionalEmail(key, branding, { order: sampleOrder, refundAmountDisplay: 1899, refundId: 're_sample_1', isFullRefund: true });
+          return renderTransactionalEmail(key, branding, { order: sampleOrder, refundAmountDisplay: sampleProduct.priceUsd, refundId: 're_sample_1', isFullRefund: true });
         case 'low_stock_alert':
-          return renderTransactionalEmail(key, branding, { items: [{ sku: 'SB-MON-001', name: 'Sample Monitor', onHandQty: 2, availableQty: 1, lowStockThreshold: 5 }] });
+          return renderTransactionalEmail(key, branding, { items: [{ sku: sampleProduct.sku, name: sampleProduct.name, onHandQty: 2, availableQty: 1, lowStockThreshold: 5 }] });
       }
     });
     res.json({ provider: emailAdapter.providerId, mode: env.appMode, templates: previews });
@@ -3090,10 +3157,19 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     const db = getDb();
     const body = req.body as Partial<typeof db.storeProfile>;
     const before = { ...db.storeProfile };
+    const safeLogo = body.logoUrl !== undefined ? sanitizeSafeMediaUrl(body.logoUrl) : db.storeProfile.logoUrl;
+    const safeFavicon = body.faviconUrl !== undefined ? sanitizeSafeMediaUrl(body.faviconUrl) : db.storeProfile.faviconUrl;
+    const nextPrefix = body.orderNumberPrefix !== undefined
+      ? sanitizeOrderPrefix(body.orderNumberPrefix, sanitizeOrderPrefix(db.storeProfile.orderNumberPrefix, 'ORD'))
+      : db.storeProfile.orderNumberPrefix;
+
     db.storeProfile = {
       ...db.storeProfile,
       ...body,
-      storeName: (body.storeName ?? db.storeProfile.storeName).trim() || 'Space Builds',
+      storeName: (body.storeName ?? db.storeProfile.storeName).trim() || 'Online Store',
+      ...(safeLogo !== undefined ? { logoUrl: safeLogo } : body.logoUrl === '' ? { logoUrl: undefined } : {}),
+      ...(safeFavicon !== undefined ? { faviconUrl: safeFavicon } : body.faviconUrl === '' ? { faviconUrl: undefined } : {}),
+      ...(nextPrefix ? { orderNumberPrefix: nextPrefix } : {}),
     };
     saveDb(db);
     await logAdminAudit(req, 'store_profile.updated', 'store_profile', 'primary', {
@@ -3420,8 +3496,8 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       imageUrl: body.imageUrl?.trim() || undefined,
       isActive: body.isActive ?? true,
       seo: body.seo || {
-        title: `${body.name.trim()} | Space Builds`,
-        description: `${body.name.trim()} available at Space Builds.`,
+        title: `${body.name.trim()} | ${db.storeProfile.storeName || 'Online Store'}`,
+        description: `${body.name.trim()} available at ${db.storeProfile.storeName || 'Online Store'}.`,
         keywords: body.name.trim(),
         canonicalPath: `/products/${slug}`,
       },
@@ -3505,13 +3581,13 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       id: `build-${rawSlug}`,
       slug: rawSlug,
       name: body.name.trim(),
-      personaTag: body.personaTag?.trim() || 'Custom Workstation Bundle',
+      personaTag: body.personaTag?.trim() || 'Custom Bundle',
       placementTier: body.placementTier === 'secondary' ? 'secondary' : 'primary_hero',
       displayOrder: typeof body.displayOrder === 'number' ? body.displayOrder : db.builds.length + 1,
       heroHeadline: body.heroHeadline.trim(),
       heroSubcopy: body.heroSubcopy?.trim() || 'Curated modular setup with category-locked swaps and tiered savings.',
       highlightSpecs: Array.isArray(body.highlightSpecs) ? body.highlightSpecs : ['Modular Build', 'Tier Savings'],
-      heroImageKey: body.heroImageKey || 'ai-workforce',
+      heroImageKey: body.heroImageKey || 'custom-bundle',
       isActive: body.isActive ?? true,
       slots: Array.isArray(body.slots) && body.slots.length > 0
         ? body.slots
@@ -4170,6 +4246,501 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       metadata: { orderNumber: entry.orderNumber, commissionUsd: entry.commissionUsd },
     });
     res.json({ entry });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Phase 6: White-Label Setup Wizard, Media Library & CSV Import/Export
+  // ---------------------------------------------------------------------------
+
+  // Public WebP media serving (storage-adapter backed, nosniff + immutable cache)
+  app.get('/api/media/:id', async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    if (!/^med-[a-zA-Z0-9-]+$/.test(id)) {
+      res.status(400).json({ error: 'Invalid media id.' });
+      return;
+    }
+    const asset = await getMediaAssetById(id);
+    if (!asset) {
+      res.status(404).json({ error: 'Media asset not found.' });
+      return;
+    }
+    const useThumb = req.query.variant === 'thumb' && asset.thumbBase64;
+    const buffer = Buffer.from(useThumb ? asset.thumbBase64! : asset.dataBase64, 'base64');
+    res.setHeader('Content-Type', asset.mimeType || 'image/webp');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.send(buffer);
+  });
+
+  app.get('/api/admin/media', requireAdmin, async (_req, res) => {
+    const items = await listMediaAssets();
+    res.json({ items });
+  });
+
+  app.post('/api/admin/media/upload', requireAdminWith2fa, async (req: AuthenticatedRequest, res) => {
+    const body = (req.body || {}) as {
+      dataBase64?: string;
+      filename?: string;
+      altText?: string;
+    };
+    try {
+      const processed = await processUploadedImage({
+        base64Data: body.dataBase64 || '',
+        originalName: body.filename || 'product-image',
+        altText: body.altText,
+      });
+      const saved = await saveMediaAsset(processed);
+      await logAdminAudit(req, 'media.uploaded', 'media_asset', saved.id, {
+        after: { id: saved.id, originalName: saved.originalName, sizeBytes: saved.sizeBytes, width: saved.width, height: saved.height },
+      });
+      res.status(201).json({ asset: saved });
+    } catch (err) {
+      if (err instanceof MediaValidationError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      throw err;
+    }
+  });
+
+  app.put('/api/admin/media/:id', requireAdminWith2fa, async (req: AuthenticatedRequest, res) => {
+    const id = String(req.params.id || '');
+    const altText = typeof req.body?.altText === 'string' ? req.body.altText : '';
+    const updated = await updateMediaAssetMeta(id, { altText });
+    if (!updated) {
+      res.status(404).json({ error: 'Media asset not found.' });
+      return;
+    }
+    await logAdminAudit(req, 'media.updated', 'media_asset', updated.id, {
+      after: { altText: updated.altText },
+    });
+    res.json({ asset: updated });
+  });
+
+  app.delete('/api/admin/media/:id', requireAdminWith2fa, async (req: AuthenticatedRequest, res) => {
+    const id = String(req.params.id || '');
+    const deleted = await deleteMediaAsset(id);
+    if (!deleted) {
+      res.status(404).json({ error: 'Media asset not found.' });
+      return;
+    }
+    // Remove deleted media references from product galleries safely
+    const db = getDb();
+    let detachedCount = 0;
+    for (const prod of db.products) {
+      if (Array.isArray(prod.images) && prod.images.some((img) => img.mediaId === id)) {
+        prod.images = prod.images.filter((img) => img.mediaId !== id);
+        if (prod.imageUrl === `/api/media/${id}`) {
+          prod.imageUrl = prod.images[0]?.url;
+        }
+        detachedCount += 1;
+      } else if (prod.imageUrl === `/api/media/${id}`) {
+        prod.imageUrl = undefined;
+        detachedCount += 1;
+      }
+    }
+    if (detachedCount > 0) saveDb(db);
+    await logAdminAudit(req, 'media.deleted', 'media_asset', id, { metadata: { detachedCount } });
+    res.json({ deleted: true, detachedProducts: detachedCount });
+  });
+
+  app.put('/api/admin/products/:sku/images', requireAdminWith2fa, async (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const skuParam = String(req.params.sku || '').toUpperCase();
+    const product = db.products.find((p) => p.sku.toUpperCase() === skuParam);
+    if (!product) {
+      res.status(404).json({ error: 'Product not found.' });
+      return;
+    }
+    const rawImages = (req.body as { images?: ProductImageItem[] })?.images;
+    if (!Array.isArray(rawImages)) {
+      res.status(400).json({ error: 'images array is required.' });
+      return;
+    }
+    const normalized: ProductImageItem[] = [];
+    for (let i = 0; i < Math.min(12, rawImages.length); i += 1) {
+      const item = rawImages[i];
+      const safeUrl = sanitizeSafeMediaUrl(item.url);
+      if (!safeUrl) {
+        res.status(400).json({ error: `Invalid image URL at index ${i}.` });
+        return;
+      }
+      normalized.push({
+        ...(item.mediaId ? { mediaId: String(item.mediaId).slice(0, 80) } : {}),
+        url: safeUrl,
+        ...(item.thumbUrl && sanitizeSafeMediaUrl(item.thumbUrl)
+          ? { thumbUrl: sanitizeSafeMediaUrl(item.thumbUrl) }
+          : {}),
+        alt: String(item.alt || product.name).trim().slice(0, 220),
+        sortOrder: i,
+        isPrimary: Boolean(item.isPrimary),
+      });
+    }
+    if (normalized.length > 0 && !normalized.some((img) => img.isPrimary)) {
+      normalized[0].isPrimary = true;
+    }
+    const primary = normalized.find((img) => img.isPrimary) || normalized[0];
+    product.images = normalized;
+    product.imageUrl = primary?.url;
+    saveDb(db);
+    await logAdminAudit(req, 'product.images_updated', 'product', product.sku, {
+      after: { count: normalized.length, primaryUrl: product.imageUrl },
+    });
+    res.json({ product });
+  });
+
+  // Catalog CSV Import & Export
+  const parseCsvKind = (raw: unknown): CsvImportKind => {
+    const val = String(raw || 'products').toLowerCase();
+    if (val === 'categories' || val === 'compatibility_groups' || val === 'bulk_updates') {
+      return val;
+    }
+    return 'products';
+  };
+
+  app.get('/api/admin/catalog/csv/sample', requireAdmin, (req, res) => {
+    const kind = parseCsvKind(req.query.kind);
+    const db = getDb();
+    const csv = getSampleCsv(kind, db.storeProfile.storeName || 'Store');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="sample-${kind}.csv"`);
+    res.send(csv);
+  });
+
+  app.get('/api/admin/catalog/csv/export', requireAdmin, (req, res) => {
+    const kind = parseCsvKind(req.query.kind);
+    const db = getDb();
+    const csv = exportCatalogCsv(db, kind);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="export-${kind}.csv"`);
+    res.send(csv);
+  });
+
+  app.post('/api/admin/catalog/csv/preview', requireAdmin, (req, res) => {
+    const db = getDb();
+    const kind = parseCsvKind(req.body?.kind);
+    const csvText = String(req.body?.csvText || '');
+    const result = validateCsvImport(db, kind, csvText);
+    res.json(result.preview);
+  });
+
+  app.post('/api/admin/catalog/csv/import', requireAdminWith2fa, async (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const kind = parseCsvKind(req.body?.kind);
+    const csvText = String(req.body?.csvText || '');
+    const validated = validateCsvImport(db, kind, csvText);
+    if (validated.preview.errorCount > 0) {
+      res.status(422).json({
+        error: `Import blocked: ${validated.preview.errorCount} validation error(s) found.`,
+        preview: validated.preview,
+      });
+      return;
+    }
+
+    const syncStock: Array<{ sku: string; onHandQty: number; lowStockThreshold?: number }> = [];
+    if (kind === 'products' && validated.productsToUpsert) {
+      const idxBySku = new Map(db.products.map((p, idx) => [p.sku.toUpperCase(), idx]));
+      for (const prod of validated.productsToUpsert) {
+        const idx = idxBySku.get(prod.sku.toUpperCase());
+        if (idx !== undefined) {
+          db.products[idx] = prod;
+        } else {
+          db.products.push(prod);
+        }
+        syncStock.push({ sku: prod.sku, onHandQty: prod.stockQty, lowStockThreshold: prod.lowStockThreshold ?? 5 });
+      }
+    } else if (kind === 'categories' && validated.categoriesToUpsert) {
+      const map = new Map((db.storeProfile.categories || []).map((c) => [c.slug, c]));
+      for (const c of validated.categoriesToUpsert) map.set(c.slug, c);
+      db.storeProfile.categories = Array.from(map.values());
+    } else if (kind === 'compatibility_groups' && validated.groupsToUpsert) {
+      const map = new Map((db.storeProfile.compatibilityGroups || []).map((g) => [g.id, g]));
+      for (const g of validated.groupsToUpsert) map.set(g.id, g);
+      db.storeProfile.compatibilityGroups = Array.from(map.values());
+    } else if (kind === 'bulk_updates' && validated.bulkUpdates) {
+      const gbpRate = db.currencies.find((c) => c.code === 'GBP')?.exchangeRateFromUsd || 0.79;
+      const kesRate = db.currencies.find((c) => c.code === 'KES')?.exchangeRateFromUsd || 129;
+      for (const patch of validated.bulkUpdates) {
+        const target = db.products.find((p) => p.sku.toUpperCase() === patch.sku.toUpperCase());
+        if (!target) continue;
+        if (typeof patch.priceUsd === 'number') {
+          target.priceUsd = patch.priceUsd;
+          target.priceGbp = Math.round(patch.priceUsd * gbpRate * 100) / 100;
+          target.priceKes = Math.round(patch.priceUsd * kesRate);
+        }
+        if (patch.salePriceUsd === null) {
+          target.salePriceUsd = undefined;
+          target.saleBadgeText = undefined;
+        } else if (typeof patch.salePriceUsd === 'number') {
+          target.salePriceUsd = patch.salePriceUsd;
+          target.saleBadgeText = `Save $${Math.round(target.priceUsd - patch.salePriceUsd)}`;
+        }
+        if (typeof patch.stockQty === 'number') {
+          target.stockQty = patch.stockQty;
+          syncStock.push({ sku: target.sku, onHandQty: patch.stockQty, lowStockThreshold: target.lowStockThreshold ?? 5 });
+        }
+        if (typeof patch.isActive === 'boolean') {
+          target.isActive = patch.isActive;
+        }
+      }
+    }
+
+    saveDb(db);
+    if (syncStock.length > 0) {
+      await ensureInventoryItems(syncStock);
+    }
+    await logAdminAudit(req, 'catalog.csv_imported', 'catalog', kind, {
+      after: { toCreate: validated.preview.toCreate, toUpdate: validated.preview.toUpdate, totalRows: validated.preview.totalRows },
+    });
+    res.json({
+      imported: true,
+      summary: validated.preview,
+      productCount: db.products.length,
+    });
+  });
+
+  // 7-Step First-Run Setup Wizard & White-Label Controls
+  app.get('/api/admin/setup/presets', requireAdmin, (_req, res) => {
+    res.json({
+      presets: VERTICAL_PRESET_LIST.map((p) => ({
+        id: p.id,
+        label: p.label,
+        description: p.description,
+        defaultStoreName: p.defaultStoreName,
+        defaultTagline: p.defaultTagline,
+        orderNumberPrefix: p.orderNumberPrefix,
+        defaultThemeKey: p.defaultThemeKey,
+        primaryHex: p.primaryHex,
+        accentHex: p.accentHex,
+        surfaceTintHex: p.surfaceTintHex,
+        sampleProductCount: p.sampleProducts.length,
+        sampleBuildCount: p.sampleBuilds.length,
+      })),
+    });
+  });
+
+  app.get('/api/admin/setup/status', requireAdmin, async (_req, res) => {
+    const db = getDb();
+    const repo = getRepository();
+    const dbHealthy = repo.checkHealth ? await repo.checkHealth() : true;
+    const ordersRes = await listOrders({ page: 1, pageSize: 1 });
+    const stripeConfigured = Boolean(process.env.STRIPE_SECRET_KEY?.trim());
+    const stripeWebhookConfigured = Boolean(process.env.STRIPE_WEBHOOK_SECRET?.trim());
+    const finalizedLegal = db.legalDocuments.filter((d) => d.isFinalized).length;
+    const allLegalFinalized = db.legalDocuments.length > 0 && finalizedLegal === db.legalDocuments.length;
+    const demoDataActive = Boolean(db.storeProfile.demoDataActive ?? (env.appMode === 'demo'));
+    const hasBranding = Boolean(
+      db.storeProfile.storeName?.trim() &&
+        db.storeProfile.supportEmail?.trim() &&
+        db.brandColors?.primaryHex
+    );
+
+    const checklist: SetupChecklistItem[] = [
+      {
+        id: 'database',
+        label: 'Database connection & migrations',
+        status: dbHealthy ? 'ready' : 'action_required',
+        detail: dbHealthy
+          ? `Connected using ${repo.adapterName} storage adapter.`
+          : 'Database health check failed. Verify DATABASE_URL.',
+      },
+      {
+        id: 'admin_security',
+        label: 'Administrator account & 2FA',
+        status: db.adminTotp?.enabled ? 'ready' : env.isProduction ? 'action_required' : 'warning',
+        detail: db.adminTotp?.enabled
+          ? 'Administrator credentials and TOTP two-factor authentication are enabled.'
+          : 'Admin account active. Enable TOTP 2FA before going live in production.',
+        actionTab: 'setup',
+      },
+      {
+        id: 'stripe',
+        label: 'Stripe payments & webhook readiness',
+        status:
+          stripeConfigured && stripeWebhookConfigured
+            ? 'ready'
+            : env.isProduction
+            ? 'action_required'
+            : 'warning',
+        detail:
+          stripeConfigured && stripeWebhookConfigured
+            ? 'Stripe API key and webhook signing secret are configured.'
+            : env.appMode === 'demo'
+            ? 'Running in simulated demo checkout mode. Add Stripe keys before accepting live payments.'
+            : 'STRIPE_SECRET_KEY and/or STRIPE_WEBHOOK_SECRET are not configured yet.',
+        actionTab: 'setup',
+      },
+      {
+        id: 'email',
+        label: 'Transactional email delivery',
+        status: emailAdapter.providerId === 'simulated' ? (env.isProduction ? 'warning' : 'ready') : 'ready',
+        detail:
+          emailAdapter.providerId === 'simulated'
+            ? 'Using simulated email delivery for preview/testing.'
+            : `Email provider active: ${emailAdapter.providerId}.`,
+        actionTab: 'orders',
+      },
+      {
+        id: 'branding',
+        label: 'Store identity & branding',
+        status: hasBranding ? 'ready' : 'action_required',
+        detail: hasBranding
+          ? `Active brand: ${db.storeProfile.storeName} (${db.storeProfile.orderNumberPrefix || 'SB'} orders).`
+          : 'Complete store name, support email, and brand colors.',
+        actionTab: 'colors',
+      },
+      {
+        id: 'legal',
+        label: 'Legal & policy pages finalized',
+        status: allLegalFinalized ? 'ready' : 'warning',
+        detail: `${finalizedLegal} of ${db.legalDocuments.length} legal pages marked finalized.`,
+        actionTab: 'legal',
+      },
+      {
+        id: 'demo_data',
+        label: 'Demo data cleanup',
+        status: demoDataActive ? (env.isProduction ? 'action_required' : 'warning') : 'ready',
+        detail: demoDataActive
+          ? 'Sample/demo catalog records are currently active. Purge before production launch.'
+          : 'Clean store data — no demo catalog flag active.',
+        actionTab: 'setup',
+      },
+    ];
+
+    const payload: SetupStatusPayload = {
+      appMode: env.appMode,
+      setupWizardCompleted: Boolean(db.storeProfile.setupWizardCompleted),
+      demoDataActive,
+      verticalId: db.storeProfile.verticalId || 'computer-hardware',
+      orderNumberPrefix: sanitizeOrderPrefix(db.storeProfile.orderNumberPrefix, 'SB'),
+      productCount: db.products.length,
+      buildCount: db.builds.length,
+      orderCount: ordersRes.total,
+      stripeConfigured,
+      stripeWebhookConfigured,
+      emailProvider: emailAdapter.providerId,
+      adminTotpEnabled: Boolean(db.adminTotp?.enabled),
+      checklist,
+    };
+    res.json(payload);
+  });
+
+  app.post('/api/admin/setup/apply-vertical', requireAdminWith2fa, async (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const rawId = String(req.body?.verticalId || '').trim() as StoreVerticalPresetId;
+    const preset = VERTICAL_PRESETS[rawId];
+    if (!preset) {
+      res.status(400).json({ error: `Unknown vertical preset "${rawId}".` });
+      return;
+    }
+    const catalogMode: 'preset' | 'empty' = req.body?.catalogMode === 'empty' ? 'empty' : 'preset';
+    const overrideName = typeof req.body?.storeName === 'string' && req.body.storeName.trim()
+      ? req.body.storeName.trim()
+      : preset.defaultStoreName;
+    const overrideEmail = typeof req.body?.supportEmail === 'string' && req.body.supportEmail.trim()
+      ? req.body.supportEmail.trim()
+      : preset.defaultSupportEmail;
+    const prefix = sanitizeOrderPrefix(req.body?.orderNumberPrefix, preset.orderNumberPrefix);
+
+    const beforeVertical = db.storeProfile.verticalId || 'computer-hardware';
+
+    db.storeProfile = {
+      ...db.storeProfile,
+      storeName: overrideName,
+      tagline: preset.defaultTagline,
+      aboutText: preset.defaultAboutText,
+      supportEmail: overrideEmail,
+      verticalId: preset.id,
+      orderNumberPrefix: prefix,
+      sampleOrderNumber: `${prefix}-${new Date().getFullYear()}-1001`,
+      seoDefaultDescription: preset.defaultAboutText,
+      terminology: { ...preset.terminology },
+      categories: preset.categories.map((c) => ({ ...c })),
+      compatibilityGroups: preset.compatibilityGroups.map((g) => ({ ...g })),
+      demoDataActive: catalogMode === 'preset' && (preset.id === 'computer-hardware' || preset.sampleProducts.length > 0),
+    };
+
+    activateTheme(db, preset.defaultThemeKey);
+    db.brandColors = buildValidatedColorScheme({
+      primaryHex: preset.primaryHex,
+      accentHex: preset.accentHex,
+      surfaceTintHex: preset.surfaceTintHex,
+    });
+
+    if (catalogMode === 'empty') {
+      db.products = [];
+      db.builds = [];
+      db.storefrontFaqs = [];
+    } else if (preset.id === 'computer-hardware') {
+      const seed = createInitialSeedDatabase();
+      db.products = seed.products;
+      db.builds = seed.builds;
+      db.storefrontFaqs = seed.storefrontFaqs;
+    } else {
+      db.products = preset.sampleProducts.map((p) => ({
+        ...p,
+        seo: { ...p.seo, title: `${p.name} | ${overrideName}` },
+      }));
+      db.builds = preset.sampleBuilds.map((b) => ({
+        ...b,
+        seo: { ...b.seo, title: `${b.name} | ${overrideName}` },
+      }));
+      db.storefrontFaqs = preset.faqs.map((f) => ({ ...f }));
+    }
+
+    db.legalDocuments = buildNeutralLegalDocuments(overrideName, db.storeProfile.returnsWindowDays || 30);
+    // Clear saved builds from prior vertical to avoid stale SKUs in community/saved gallery
+    if (beforeVertical !== preset.id) {
+      db.savedBuilds = [];
+    }
+    saveDb(db);
+
+    if (db.products.length > 0) {
+      await ensureInventoryItems(
+        db.products.map((p) => ({ sku: p.sku, onHandQty: p.stockQty, lowStockThreshold: p.lowStockThreshold ?? 5 }))
+      );
+    }
+
+    await logAdminAudit(req, 'setup.vertical_applied', 'store_profile', preset.id, {
+      before: { verticalId: beforeVertical },
+      after: { verticalId: preset.id, storeName: overrideName, orderNumberPrefix: prefix, catalogMode, products: db.products.length },
+    });
+
+    res.json({
+      applied: true,
+      verticalId: preset.id,
+      storeProfile: db.storeProfile,
+      brandColors: db.brandColors,
+      activeTheme: getActiveTheme(db),
+      productCount: db.products.length,
+      buildCount: db.builds.length,
+    });
+  });
+
+  app.post('/api/admin/setup/purge-demo', requireAdminWith2fa, async (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const removedProducts = db.products.length;
+    const removedBuilds = db.builds.length;
+    db.products = [];
+    db.builds = [];
+    db.promotions = [];
+    db.savedBuilds = [];
+    db.storeProfile.demoDataActive = false;
+    saveDb(db);
+    await logAdminAudit(req, 'setup.demo_purged', 'store_profile', 'demo', {
+      after: { removedProducts, removedBuilds },
+    });
+    res.json({ purged: true, removedProducts, removedBuilds, demoDataActive: false });
+  });
+
+  app.post('/api/admin/setup/complete', requireAdminWith2fa, async (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    db.storeProfile.setupWizardCompleted = true;
+    saveDb(db);
+    await logAdminAudit(req, 'setup.completed', 'store_profile', 'wizard', {
+      after: { setupWizardCompleted: true, verticalId: db.storeProfile.verticalId },
+    });
+    res.json({ setupWizardCompleted: true, storeProfile: db.storeProfile });
   });
 
   // Consistent JSON 404 for unknown API routes

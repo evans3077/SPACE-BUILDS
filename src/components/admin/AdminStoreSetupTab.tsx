@@ -152,6 +152,56 @@ export const AdminStoreSetupTab: React.FC<AdminStoreSetupTabProps> = ({
             style={{ borderRadius: 'var(--radius-button)' }}
           />
         </div>
+        <div>
+          <label className="block text-xs font-semibold">Order Number Prefix (2–6 chars)</label>
+          <input
+            type="text"
+            maxLength={6}
+            value={storeDraft.orderNumberPrefix || 'SB'}
+            onChange={(e) =>
+              onStoreDraftChange({
+                ...storeDraft,
+                orderNumberPrefix: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''),
+              })
+            }
+            placeholder="e.g. PH, GM, ORD"
+            className="font-mono-num mt-1 h-10 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-sm uppercase"
+            style={{ borderRadius: 'var(--radius-button)' }}
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-semibold">Logo URL</label>
+          <input
+            type="text"
+            value={storeDraft.logoUrl || ''}
+            onChange={(e) => onStoreDraftChange({ ...storeDraft, logoUrl: e.target.value })}
+            placeholder="/api/media/med-... or https://..."
+            className="mt-1 h-10 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-sm"
+            style={{ borderRadius: 'var(--radius-button)' }}
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-semibold">Favicon URL</label>
+          <input
+            type="text"
+            value={storeDraft.faviconUrl || ''}
+            onChange={(e) => onStoreDraftChange({ ...storeDraft, faviconUrl: e.target.value })}
+            placeholder="/api/media/med-... or https://..."
+            className="mt-1 h-10 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-sm"
+            style={{ borderRadius: 'var(--radius-button)' }}
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-semibold">Timezone</label>
+          <input
+            type="text"
+            value={storeDraft.timezone || 'UTC'}
+            onChange={(e) => onStoreDraftChange({ ...storeDraft, timezone: e.target.value })}
+            placeholder="e.g. America/Chicago, Europe/London"
+            className="mt-1 h-10 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-sm"
+            style={{ borderRadius: 'var(--radius-button)' }}
+          />
+        </div>
       </div>
     </div>
 

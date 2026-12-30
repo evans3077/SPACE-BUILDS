@@ -69,8 +69,8 @@ function wrapBrandedLayout(
     calloutText?: string;
   }
 ): string {
-  const storeName = escapeEmailHtml(branding.storeProfile.storeName || 'Space Builds');
-  const supportEmail = escapeEmailHtml(branding.storeProfile.supportEmail || 'support@spacebuilds.shop');
+  const storeName = escapeEmailHtml(branding.storeProfile.storeName || 'Online Store');
+  const supportEmail = escapeEmailHtml(branding.storeProfile.supportEmail || 'support@store.example');
   const address = escapeEmailHtml(branding.storeProfile.physicalAddress || branding.storeProfile.city || '');
   const accent = /^#[0-9a-fA-F]{6}$/.test(branding.primaryHex || '')
     ? branding.primaryHex!
@@ -185,8 +185,8 @@ export function renderTransactionalEmail<K extends EmailTemplateKey>(
   branding: EmailBrandingContext,
   data: EmailTemplatePayloadMap[K]
 ): RenderedEmail {
-  const storeName = branding.storeProfile.storeName || 'Space Builds';
-  const supportEmail = branding.storeProfile.supportEmail || 'support@spacebuilds.shop';
+  const storeName = branding.storeProfile.storeName || 'Online Store';
+  const supportEmail = branding.storeProfile.supportEmail || 'support@store.example';
 
   let subject = '';
   let eyebrow = '';
@@ -204,7 +204,7 @@ export function renderTransactionalEmail<K extends EmailTemplateKey>(
       eyebrow = 'Account Created';
       heading = `Welcome aboard, ${d.fullName}!`;
       bodyParagraphs = [
-        `Your ${storeName} account is ready. You can save custom workstation builds, track orders, and manage referral credits anytime.`,
+        `Your ${storeName} account is ready. You can save custom configurations, track orders, and manage referral credits anytime.`,
       ];
       ctaLabel = d.accountUrl ? 'Open My Account' : undefined;
       ctaUrl = d.accountUrl;

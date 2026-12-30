@@ -5,6 +5,8 @@ import type {
   InventoryAdjustmentReason,
   InventoryAdjustmentRecord,
   InventoryItemRecord,
+  MediaAssetBinaryRecord,
+  MediaAssetRecord,
   Order,
   ReferralLedgerEntry,
   SavedBuild,
@@ -289,13 +291,18 @@ export class LocalJsonStoreAdapter implements StoreRepository {
 
   private computeNextOrderNumber(db: SpaceBuildsDatabase): string {
     const year = new Date().getFullYear();
+    const rawPrefix = String(db.storeProfile?.orderNumberPrefix || '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 6);
+    const prefix = rawPrefix.length >= 2 ? rawPrefix : 'SB';
     const existingMax = db.orders.reduce((max, o) => {
-      const match = o.orderNumber.match(/^SB-\d{4}-(\d+)$/);
+      const match = o.orderNumber.match(/^[A-Z0-9]{2,6}-\d{4}-(\d+)$/i);
       return match ? Math.max(max, Number(match[1])) : max;
     }, 1042);
     const seq = Math.max(db.orderSequence ?? 1042, existingMax) + 1;
     db.orderSequence = seq;
-    return `SB-${year}-${seq}`;
+    return `${prefix}-${year}-${seq}`;
   }
 
   async nextOrderNumber(): Promise<string> {
@@ -1248,6 +1255,87 @@ export class LocalJsonStoreAdapter implements StoreRepository {
         nowIso: new Date().toISOString(),
       })
     );
+  }
+
+  async saveMediaAsset(record: MediaAssetBinaryRecord): Promise<MediaAssetRecord> {
+    return this.mutate((db) => {
+      if (!Array.isArray(db.mediaAssets)) db.mediaAssets = [];
+      const idx = db.mediaAssets.findIndex((m) => m.id === record.id);
+      if (idx >= 0) db.mediaAssets[idx] = { ...record };
+      else db.mediaAssets.unshift({ ...record });
+      return {
+        id: record.id,
+        url: record.url,
+        thumbUrl: record.thumbUrl,
+        originalName: record.originalName,
+        mimeType: record.mimeType,
+        width: record.width,
+        height: record.height,
+        sizeBytes: record.sizeBytes,
+        altText: record.altText,
+        createdAt: record.createdAt,
+      };
+    });
+  }
+
+  async listMediaAssets(): Promise<MediaAssetRecord[]> {
+    const db = this.getSnapshot();
+    const list = Array.isArray(db.mediaAssets) ? db.mediaAssets : [];
+    return [...list]
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+      .map((m) => ({
+        id: m.id,
+        url: m.url,
+        thumbUrl: m.thumbUrl,
+        originalName: m.originalName,
+        mimeType: m.mimeType,
+        width: m.width,
+        height: m.height,
+        sizeBytes: m.sizeBytes,
+        altText: m.altText,
+        createdAt: m.createdAt,
+      }));
+  }
+
+  async getMediaAssetById(id: string): Promise<MediaAssetBinaryRecord | null> {
+    const db = this.getSnapshot();
+    const list = Array.isArray(db.mediaAssets) ? db.mediaAssets : [];
+    return list.find((m) => m.id === id) ?? null;
+  }
+
+  async updateMediaAssetMeta(
+    id: string,
+    patch: { altText?: string }
+  ): Promise<MediaAssetRecord | null> {
+    return this.mutate((db) => {
+      if (!Array.isArray(db.mediaAssets)) return null;
+      const target = db.mediaAssets.find((m) => m.id === id);
+      if (!target) return null;
+      if (typeof patch.altText === 'string') {
+        target.altText = patch.altText.slice(0, 220);
+      }
+      return {
+        id: target.id,
+        url: target.url,
+        thumbUrl: target.thumbUrl,
+        originalName: target.originalName,
+        mimeType: target.mimeType,
+        width: target.width,
+        height: target.height,
+        sizeBytes: target.sizeBytes,
+        altText: target.altText,
+        createdAt: target.createdAt,
+      };
+    });
+  }
+
+  async deleteMediaAsset(id: string): Promise<boolean> {
+    return this.mutate((db) => {
+      if (!Array.isArray(db.mediaAssets)) return false;
+      const prevLen = db.mediaAssets.length;
+      db.mediaAssets = db.mediaAssets.filter((m) => m.id !== id);
+      return db.mediaAssets.length < prevLen;
+    });
   }
 
   async checkHealth(): Promise<boolean> {

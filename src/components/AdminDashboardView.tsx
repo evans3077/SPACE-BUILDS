@@ -6,9 +6,11 @@ import {
   Eye,
   FileText,
   HelpCircle,
+  Image as ImageIcon,
   Layers,
   Package,
   Palette,
+  Rocket,
   Share2,
   Sliders,
   Store,
@@ -42,7 +44,9 @@ import { AdminGuideTab } from './admin/AdminGuideTab';
 import { AdminLegalTab } from './admin/AdminLegalTab';
 import { AdminLoginPanel } from './admin/AdminLoginPanel';
 import { AdminMarketingTab } from './admin/AdminMarketingTab';
+import { AdminMediaLibraryTab } from './admin/AdminMediaLibraryTab';
 import { AdminOrdersTab, type ReconciliationReport } from './admin/AdminOrdersTab';
+import { AdminSetupWizardTab } from './admin/AdminSetupWizardTab';
 import { AdminStoreSetupTab } from './admin/AdminStoreSetupTab';
 import { AdminThemeColorsTab } from './admin/AdminThemeColorsTab';
 import { Breadcrumbs } from './Breadcrumbs';
@@ -977,29 +981,33 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   );
 
   const tabs: Array<{ id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-    { id: 'colors', label: 'Themes & Brand Colors', icon: Palette },
-    { id: 'store', label: 'Store, Currencies & Socials', icon: Store },
-    { id: 'builds', label: 'Builds & Tiers', icon: Layers },
-    { id: 'catalog', label: 'Catalog & Sales', icon: Sliders },
+    { id: 'setup', label: 'Setup', icon: Rocket },
+    { id: 'colors', label: 'Themes', icon: Palette },
+    { id: 'store', label: 'Store & Socials', icon: Store },
+    { id: 'builds', label: 'Builds & Rules', icon: Layers },
+    { id: 'catalog', label: 'Catalog & CSV', icon: Sliders },
+    { id: 'media', label: 'Media', icon: ImageIcon },
     { id: 'orders', label: `Orders (${data.orders.length})`, icon: Package },
-    { id: 'marketing', label: 'Promos, Referrals & Pixels', icon: Share2 },
-    { id: 'faqs', label: `Storefront FAQs (${data.storefrontFaqs?.length || 0})`, icon: HelpCircle },
-    { id: 'legal', label: 'Legal Policies', icon: FileText },
-    { id: 'guide', label: 'Built-In Admin Guide', icon: BookOpen },
+    { id: 'marketing', label: 'Promos & Refs', icon: Share2 },
+    { id: 'faqs', label: `FAQs (${data.storefrontFaqs?.length || 0})`, icon: HelpCircle },
+    { id: 'legal', label: 'Legal', icon: FileText },
+    { id: 'guide', label: 'Guide', icon: BookOpen },
   ];
 
   const activeTabLabel = tabs.find((t) => t.id === activeTab)?.label || 'Overview';
 
   const subnavItems = [
-    { id: 'colors', label: 'Themes & Brand Colors', icon: Palette, onSelect: () => setActiveTab('colors') },
-    { id: 'store', label: 'Store, Currencies & Socials', icon: Store, onSelect: () => setActiveTab('store') },
-    { id: 'builds', label: 'Builds & Tiers', icon: Layers, onSelect: () => setActiveTab('builds') },
-    { id: 'catalog', label: 'Catalog & Sales', icon: Sliders, onSelect: () => setActiveTab('catalog') },
+    { id: 'setup', label: 'Setup', icon: Rocket, onSelect: () => setActiveTab('setup') },
+    { id: 'colors', label: 'Themes', icon: Palette, onSelect: () => setActiveTab('colors') },
+    { id: 'store', label: 'Store & Socials', icon: Store, onSelect: () => setActiveTab('store') },
+    { id: 'builds', label: 'Builds & Rules', icon: Layers, onSelect: () => setActiveTab('builds') },
+    { id: 'catalog', label: 'Catalog & CSV', icon: Sliders, onSelect: () => setActiveTab('catalog') },
+    { id: 'media', label: 'Media', icon: ImageIcon, onSelect: () => setActiveTab('media') },
     { id: 'orders', label: 'Orders', badge: data.orders.length, icon: Package, onSelect: () => setActiveTab('orders') },
-    { id: 'marketing', label: 'Promos, Referrals & Pixels', icon: Share2, onSelect: () => setActiveTab('marketing') },
-    { id: 'faqs', label: 'Storefront FAQs', badge: data.storefrontFaqs?.length || 0, icon: HelpCircle, onSelect: () => setActiveTab('faqs') },
-    { id: 'legal', label: 'Legal Policies', icon: FileText, onSelect: () => setActiveTab('legal') },
-    { id: 'guide', label: 'Built-In Admin Guide', icon: BookOpen, onSelect: () => setActiveTab('guide') },
+    { id: 'marketing', label: 'Promos & Refs', icon: Share2, onSelect: () => setActiveTab('marketing') },
+    { id: 'faqs', label: 'FAQs', badge: data.storefrontFaqs?.length || 0, icon: HelpCircle, onSelect: () => setActiveTab('faqs') },
+    { id: 'legal', label: 'Legal', icon: FileText, onSelect: () => setActiveTab('legal') },
+    { id: 'guide', label: 'Guide', icon: BookOpen, onSelect: () => setActiveTab('guide') },
   ];
 
   return (
@@ -1118,6 +1126,47 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       />
 
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+      {activeTab === 'setup' && storeDraft && (
+        <AdminSetupWizardTab
+          storeDraft={storeDraft}
+          colorDraft={colorDraft}
+          themes={data.themes}
+          currencies={currenciesDraft}
+          referralDraft={referralDraft}
+          isDemoMode={isDemoMode}
+          onStoreDraftChange={setStoreDraft}
+          onColorDraftChange={setColorDraft}
+          onReferralDraftChange={setReferralDraft}
+          onActivateTheme={handleActivateTheme}
+          onSaveBrandingAndProfile={async () => {
+            try {
+              await apiRequest('/api/admin/store-profile', { method: 'PUT', body: storeDraft });
+              await apiRequest('/api/admin/colors', { method: 'PUT', body: colorDraft });
+              await loadAdminOverview();
+              await onRefreshStorefront();
+              showNotice('Saved store identity & branding.');
+            } catch (err) {
+              setErrorBanner((err as Error).message);
+            }
+          }}
+          onSaveReferralRules={async () => {
+            if (!referralDraft) return;
+            try {
+              await apiRequest('/api/admin/referrals/rules', { method: 'PUT', body: referralDraft });
+              await loadAdminOverview();
+              showNotice('Saved referral rules.');
+            } catch (err) {
+              setErrorBanner((err as Error).message);
+            }
+          }}
+          onOpenTab={(tab) => setActiveTab(tab)}
+          onReloadOverview={loadAdminOverview}
+          onRefreshStorefront={onRefreshStorefront}
+          onNotify={showNotice}
+          onError={setErrorBanner}
+        />
+      )}
+
       {activeTab === 'colors' && (
         <AdminThemeColorsTab
           themes={data.themes}
@@ -1190,8 +1239,23 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           onToggleProductSale={handleToggleProductSale}
           onReleaseExpiredReservations={handleReleaseExpiredReservations}
           onLoadInventoryAdjustments={handleLoadInventoryAdjustments}
+          onReloadOverview={loadAdminOverview}
+          onRefreshStorefront={onRefreshStorefront}
+          onNotify={showNotice}
+          onError={setErrorBanner}
           findGuideArticle={findGuideArticle}
           onOpenFullGuide={() => setActiveTab('guide')}
+        />
+      )}
+
+      {activeTab === 'media' && (
+        <AdminMediaLibraryTab
+          products={data.products}
+          isDemoMode={isDemoMode}
+          onReloadOverview={loadAdminOverview}
+          onRefreshStorefront={onRefreshStorefront}
+          onNotify={showNotice}
+          onError={setErrorBanner}
         />
       )}
 

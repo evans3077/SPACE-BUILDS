@@ -11,6 +11,8 @@ import type {
   CustomBuild,
   CustomerPromotion,
   LegalDocument,
+  MediaAssetBinaryRecord,
+  MediaAssetRecord,
   Order,
   Product,
   ReferralLedgerEntry,
@@ -962,8 +964,8 @@ export function createInitialSeedDatabase(): SpaceBuildsDatabase {
       themeKey: 'orbital-command',
       displayName: 'Orbital Command',
       visualCharacter: 'Crisp dark-slate & high-contrast light surfaces, fine technical grid lines, high-clarity CTAs',
-      heroStyle: 'Split hero with featured build spotlight + quick persona tabs & instant Launch Build CTAs',
-      bestFit: 'Default Space Builds flagship look—balanced for conversion, speed, and technical credibility',
+      heroStyle: 'Split hero with featured bundle spotlight + quick tabs & instant configurator CTAs',
+      bestFit: 'Default flagship look—balanced for conversion, speed, and technical credibility',
       isDefault: true,
       isActive: true,
     },
@@ -971,17 +973,17 @@ export function createInitialSeedDatabase(): SpaceBuildsDatabase {
       themeKey: 'studio-minimalist',
       displayName: 'Studio Minimalist',
       visualCharacter: 'Bright daylight alabaster surfaces, generous whitespace, editorial typography, hairline dividers',
-      heroStyle: 'Clean horizontal hero showcase with card-based persona selectors and calm spec summaries',
-      bestFit: 'Shoppers preferring an Apple/studio-like hardware storefront feel',
+      heroStyle: 'Clean horizontal hero showcase with card-based collection selectors and calm spec summaries',
+      bestFit: 'Shoppers preferring a calm, gallery-style editorial storefront feel',
       isDefault: false,
       isActive: false,
     },
     {
       themeKey: 'esports-rig-lab',
       displayName: 'Esports & Rig Lab',
-      visualCharacter: 'High-energy dark mode, crisp angled structure, bold performance/VRAM/FPS callouts',
-      heroStyle: 'High-impact dark hero spotlighting Gamer Setup, AI Workforce, and Content Creator builds',
-      bestFit: 'Gaming-heavy or performance-enthusiast storefronts',
+      visualCharacter: 'High-energy dark mode, crisp angled structure, bold performance callouts',
+      heroStyle: 'High-impact dark hero spotlighting flagship bundles and featured editions',
+      bestFit: 'High-contrast performance-enthusiast storefronts',
       isDefault: false,
       isActive: false,
     },
@@ -989,17 +991,17 @@ export function createInitialSeedDatabase(): SpaceBuildsDatabase {
       themeKey: 'modular-blueprint',
       displayName: 'Modular Grid / Blueprint',
       visualCharacter: 'Technical schematic aesthetic with structured modular tiles, clear slot numbering, and spec blocks',
-      heroStyle: 'Bento-style hero tiles mapping directly to each build configurator',
-      bestFit: 'Power users, developers, and multi-monitor/component shoppers',
+      heroStyle: 'Bento-style hero tiles mapping directly to each bundle configurator',
+      bestFit: 'Power users, technical buyers, and modular kit shoppers',
       isDefault: false,
       isActive: false,
     },
     {
       themeKey: 'warm-creator',
       displayName: 'Warm Creator & Workspace',
-      visualCharacter: 'Warm neutral tones, inviting desk-setup framing, soft elevation cards',
-      heroStyle: 'Lifestyle-led hero pairing desks, lighting, audio, and displays with direct build entry',
-      bestFit: 'Content creators, graphic designers, and home-office-focused stores',
+      visualCharacter: 'Warm neutral tones, inviting studio framing, soft elevation cards',
+      heroStyle: 'Lifestyle-led hero pairing curated collections with direct bundle entry',
+      bestFit: 'Design-forward studios, creators, and boutique specialty stores',
       isDefault: false,
       isActive: false,
     },
@@ -1473,7 +1475,11 @@ export function createCleanProductionDatabase(
     adminCredentialHash: null,
     adminSetupConsumed: false,
     orderSequence: 1000,
-    storeProfile: base.storeProfile,
+    storeProfile: {
+      ...base.storeProfile,
+      demoDataActive: includeSampleProducts,
+      setupWizardCompleted: false,
+    },
     themes: base.themes,
     brandColors: base.brandColors,
     currencies: base.currencies,
@@ -1482,7 +1488,7 @@ export function createCleanProductionDatabase(
     analytics: base.analytics,
     referralRules: base.referralRules,
     adminGuide: base.adminGuide,
-    storefrontFaqs: DEFAULT_STOREFRONT_FAQS.map((faq) => ({ ...faq })),
+    storefrontFaqs: includeSampleProducts ? DEFAULT_STOREFRONT_FAQS.map((faq) => ({ ...faq })) : [],
     products: includeSampleProducts ? base.products : [],
     builds: includeSampleProducts ? base.builds : [],
     promotions: [],
@@ -1492,6 +1498,7 @@ export function createCleanProductionDatabase(
     referralLedger: [],
     passwordResetTokens: [],
     processedWebhookEvents: [],
+    mediaAssets: [],
   };
 }
 
@@ -1537,6 +1544,41 @@ export function normalizeLoadedDatabase(
   }
   if (typeof parsed.orderSequence !== 'number') {
     parsed.orderSequence = isProduction ? 1000 : 1042;
+  }
+
+  // Refresh legacy PC-specific theme copy on persisted databases while preserving active/default state
+  if (Array.isArray(parsed.themes)) {
+    const neutralThemeCopy: Record<string, { visualCharacter: string; heroStyle: string; bestFit: string }> = {
+      'orbital-command': {
+        visualCharacter: 'Crisp dark-slate & high-contrast light surfaces, fine technical grid lines, high-clarity CTAs',
+        heroStyle: 'Split hero with featured bundle spotlight + quick tabs & instant configurator CTAs',
+        bestFit: 'Default flagship look—balanced for conversion, speed, and technical credibility',
+      },
+      'studio-minimalist': {
+        visualCharacter: 'Bright daylight alabaster surfaces, generous whitespace, editorial typography, hairline dividers',
+        heroStyle: 'Clean horizontal hero showcase with card-based collection selectors and calm spec summaries',
+        bestFit: 'Shoppers preferring a calm, gallery-style editorial storefront feel',
+      },
+      'esports-rig-lab': {
+        visualCharacter: 'High-energy dark mode, crisp angled structure, bold performance callouts',
+        heroStyle: 'High-impact dark hero spotlighting flagship bundles and featured editions',
+        bestFit: 'High-contrast performance-enthusiast storefronts',
+      },
+      'modular-blueprint': {
+        visualCharacter: 'Technical schematic aesthetic with structured modular tiles, clear slot numbering, and spec blocks',
+        heroStyle: 'Bento-style hero tiles mapping directly to each bundle configurator',
+        bestFit: 'Power users, technical buyers, and modular kit shoppers',
+      },
+      'warm-creator': {
+        visualCharacter: 'Warm neutral tones, inviting studio framing, soft elevation cards',
+        heroStyle: 'Lifestyle-led hero pairing curated collections with direct bundle entry',
+        bestFit: 'Design-forward studios, creators, and boutique specialty stores',
+      },
+    };
+    parsed.themes = parsed.themes.map((t) => {
+      const neutral = neutralThemeCopy[t.themeKey];
+      return neutral ? { ...t, ...neutral } : t;
+    });
   }
 
   const hasLegacyFictionalCatalog =
@@ -1941,6 +1983,29 @@ export function setProductStockFromAdmin(params: {
   note?: string;
 }) {
   return getRepository().setProductStockFromAdmin(params);
+}
+
+export function saveMediaAsset(record: MediaAssetBinaryRecord): Promise<MediaAssetRecord> {
+  return getRepository().saveMediaAsset(record);
+}
+
+export function listMediaAssets(): Promise<MediaAssetRecord[]> {
+  return getRepository().listMediaAssets();
+}
+
+export function getMediaAssetById(id: string): Promise<MediaAssetBinaryRecord | null> {
+  return getRepository().getMediaAssetById(id);
+}
+
+export function updateMediaAssetMeta(
+  id: string,
+  patch: { altText?: string }
+): Promise<MediaAssetRecord | null> {
+  return getRepository().updateMediaAssetMeta(id, patch);
+}
+
+export function deleteMediaAsset(id: string): Promise<boolean> {
+  return getRepository().deleteMediaAsset(id);
 }
 
 export function getCategorySummaries(db: SpaceBuildsDatabase): CategorySummary[] {

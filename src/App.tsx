@@ -156,6 +156,28 @@ export const App: React.FC = () => {
     ]);
     setBootstrap(boot);
     setHomeData(home);
+    if (typeof document !== 'undefined') {
+      const root = document.documentElement;
+      if (boot.storeProfile.typographyPreset) {
+        root.dataset.typography = boot.storeProfile.typographyPreset;
+      } else {
+        delete root.dataset.typography;
+      }
+      if (boot.storeProfile.colorMode && boot.storeProfile.colorMode !== 'auto') {
+        root.dataset.colorMode = boot.storeProfile.colorMode;
+      } else {
+        delete root.dataset.colorMode;
+      }
+      if (boot.storeProfile.faviconUrl) {
+        let iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+        if (!iconLink) {
+          iconLink = document.createElement('link');
+          iconLink.rel = 'icon';
+          document.head.appendChild(iconLink);
+        }
+        iconLink.href = boot.storeProfile.faviconUrl;
+      }
+    }
     setSelectedCurrency((prev) =>
       boot.currencies.some((c) => c.code === prev) ? prev : detectDefaultCurrency(boot.currencies)
     );

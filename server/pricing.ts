@@ -6,6 +6,7 @@ import type {
   CustomBuild,
   Product,
 } from '../src/types';
+import { evaluateConfiguratorRules, type ConfiguratorRuleEvaluation, type ConfiguratorSelectionItem } from '../src/lib/configuratorRules';
 import { getCurrencyConfig, type SpaceBuildsDatabase } from './store';
 import { quoteShippingForCart } from './shipping';
 
@@ -60,6 +61,31 @@ export function validateStrictCategorySwap(
   }
 
   return { valid: true, product };
+}
+
+export function validateBuildConfiguration(
+  db: SpaceBuildsDatabase,
+  buildSlug: string,
+  items: ConfiguratorSelectionItem[]
+): ConfiguratorRuleEvaluation & { build?: CustomBuild } {
+  const build = db.builds.find((b) => b.slug === buildSlug && b.isActive);
+  if (!build) {
+    return {
+      valid: false,
+      violations: [
+        {
+          ruleId: 'build:not_found',
+          code: 'REQUIRED_SLOT_MISSING',
+          severity: 'error',
+          message: 'Bundle configuration not found.',
+          slotIds: [],
+        },
+      ],
+    };
+  }
+  const productsBySku = new Map(db.products.filter((p) => p.isActive).map((p) => [p.sku, p]));
+  const evaluation = evaluateConfiguratorRules(build, items, productsBySku);
+  return { ...evaluation, build };
 }
 
 export function getAllowedSwapProductsForSlot(

@@ -32,6 +32,78 @@ export interface FaqItem {
   answer: string;
 }
 
+export type StoreVerticalPresetId =
+  | 'computer-hardware'
+  | 'photography'
+  | 'gaming'
+  | 'studio-gear'
+  | 'electronics'
+  | 'custom';
+
+export type TypographyPreset =
+  | 'space-inter'
+  | 'editorial-serif'
+  | 'geometric-sans'
+  | 'mono-tech';
+
+export type ColorModePreference = 'auto' | 'light' | 'dark';
+
+export interface ProductImageItem {
+  mediaId?: string;
+  url: string;
+  thumbUrl?: string;
+  alt: string;
+  sortOrder: number;
+  isPrimary?: boolean;
+}
+
+export interface MediaAssetRecord {
+  id: string;
+  url: string;
+  thumbUrl?: string;
+  originalName: string;
+  mimeType: string;
+  width: number;
+  height: number;
+  sizeBytes: number;
+  altText: string;
+  createdAt: string;
+}
+
+export interface MediaAssetBinaryRecord extends MediaAssetRecord {
+  dataBase64: string;
+  thumbBase64?: string;
+}
+
+export interface CompatibilityGroupRecord {
+  id: string;
+  label: string;
+  zone: TopologyZone;
+  description?: string;
+}
+
+export interface StoreCategoryRecord {
+  slug: string;
+  name: string;
+}
+
+export interface StoreTerminology {
+  bundleSingular: string;
+  bundlePlural: string;
+  bundleActionLabel: string;
+  secondaryBundleActionLabel: string;
+  itemPlural: string;
+  catalogTitle: string;
+  allItemsLabel: string;
+  searchPlaceholder: string;
+  slotSingular: string;
+  slotPlural: string;
+  bagLabel: string;
+  bagTitle: string;
+  communityTitle: string;
+  communityNavLabel: string;
+}
+
 export interface Product {
   id: string;
   sku: string;
@@ -55,7 +127,9 @@ export interface Product {
   lowStockThreshold?: number;
   relatedAddOnSkus: string[];
   keySpecs: string[];
+  compatibilityTags?: string[];
   imageUrl?: string;
+  images?: ProductImageItem[];
   isActive: boolean;
   seo: SeoMeta;
   geoSummary: string;
@@ -71,6 +145,27 @@ export interface CategorySummary {
 
 export type TopologyZone = 'compute' | 'display' | 'input' | 'studio' | 'power';
 
+export type ConfiguratorRuleType =
+  | 'require_slot_if_selected'
+  | 'exclude_slot_if_selected'
+  | 'exclude_sku_pair'
+  | 'require_tag_match'
+  | 'max_total_qty_in_group';
+
+export interface ConfiguratorRule {
+  id: string;
+  type: ConfiguratorRuleType;
+  label: string;
+  sourceSlotId?: string;
+  targetSlotId?: string;
+  skuA?: string;
+  skuB?: string;
+  tagPrefix?: string;
+  slotIds?: string[];
+  maxTotalQty?: number;
+  message?: string;
+}
+
 export interface BuildSlot {
   id: string;
   roleLabel: string;
@@ -79,8 +174,11 @@ export interface BuildSlot {
   allowedSwapGroups: string[];
   defaultSku: string;
   allowMultiUnit: boolean;
+  minQty?: number;
   maxQty: number;
   isRequired: boolean;
+  mutuallyExclusiveSlotIds?: string[];
+  mutuallyExclusiveSkus?: string[];
   displayOrder: number;
 }
 
@@ -105,6 +203,7 @@ export interface CustomBuild {
   heroImageKey: string;
   isActive: boolean;
   slots: BuildSlot[];
+  compatibilityRules?: ConfiguratorRule[];
   discountTiers: BuildDiscountTier[];
   seo: SeoMeta;
   geoSummary: string;
@@ -142,6 +241,45 @@ export interface StoreProfile {
   supportPhone: string;
   baseCurrency: CurrencyCode;
   discountPrecedence?: DiscountPrecedenceRule;
+  orderNumberPrefix?: string;
+  logoUrl?: string;
+  faviconUrl?: string;
+  typographyPreset?: TypographyPreset;
+  colorMode?: ColorModePreference;
+  timezone?: string;
+  verticalId?: StoreVerticalPresetId;
+  setupWizardCompleted?: boolean;
+  demoDataActive?: boolean;
+  returnsWindowDays?: number;
+  seoDefaultDescription?: string;
+  sampleOrderNumber?: string;
+  terminology?: StoreTerminology;
+  compatibilityGroups?: CompatibilityGroupRecord[];
+  categories?: StoreCategoryRecord[];
+}
+
+export interface SetupChecklistItem {
+  id: string;
+  label: string;
+  status: 'ready' | 'warning' | 'action_required';
+  detail: string;
+  actionTab?: string;
+}
+
+export interface SetupStatusPayload {
+  appMode: string;
+  setupWizardCompleted: boolean;
+  demoDataActive: boolean;
+  verticalId: StoreVerticalPresetId;
+  orderNumberPrefix: string;
+  productCount: number;
+  buildCount: number;
+  orderCount: number;
+  stripeConfigured: boolean;
+  stripeWebhookConfigured: boolean;
+  emailProvider: string;
+  adminTotpEnabled: boolean;
+  checklist: SetupChecklistItem[];
 }
 
 export interface CurrencyConfig {
@@ -600,4 +738,9 @@ export interface StorefrontBootstrap {
     displayName: string;
     supportsRetry: boolean;
   };
+  verticalId?: StoreVerticalPresetId;
+  terminology?: StoreTerminology;
+  compatibilityGroups?: CompatibilityGroupRecord[];
+  categories?: StoreCategoryRecord[];
+  orderNumberPrefix?: string;
 }

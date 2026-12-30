@@ -4,6 +4,8 @@ import type {
   InventoryAdjustmentReason,
   InventoryAdjustmentRecord,
   InventoryItemRecord,
+  MediaAssetBinaryRecord,
+  MediaAssetRecord,
   Order,
   ReferralLedgerEntry,
   SavedBuild,
@@ -54,6 +56,7 @@ const TABLE_BACKED_KEYS = [
   'stockReservations',
   'inventoryAdjustments',
   'emailVerificationTokens',
+  'mediaAssets',
 ] as const;
 
 type Queryable = Pick<Pool | PoolClient, 'query'>;
@@ -84,14 +87,22 @@ function attachEmptyCollections(config: SpaceBuildsDatabase): SpaceBuildsDatabas
   };
 }
 
-function formatOrderNumber(seq: number | string): string {
-  const year = new Date().getFullYear();
-  return `SB-${year}-${Number(seq)}`;
+function sanitizePrefix(raw?: string): string {
+  const cleaned = String(raw || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 6);
+  return cleaned.length >= 2 ? cleaned : 'SB';
 }
 
-async function queryNextOrderNumber(client: Queryable): Promise<string> {
+function formatOrderNumber(seq: number | string, prefix?: string): string {
+  const year = new Date().getFullYear();
+  return `${sanitizePrefix(prefix)}-${year}-${Number(seq)}`;
+}
+
+async function queryNextOrderNumber(client: Queryable, prefix?: string): Promise<string> {
   const res = await client.query<{ seq: string }>(`SELECT nextval('sb_order_seq') AS seq`);
-  return formatOrderNumber(res.rows[0].seq);
+  return formatOrderNumber(res.rows[0].seq, prefix);
 }
 
 /**
@@ -109,7 +120,7 @@ export async function advanceOrderSequenceMonotonically(
   const isCalled = Boolean(seqRes.rows[0]?.is_called);
 
   const maxRes = await client.query<{ max_num: string | null }>(
-    `SELECT COALESCE(MAX((regexp_match(order_number, '^SB-\\d{4}-(\\d+)$'))[1]::bigint), 0) AS max_num
+    `SELECT COALESCE(MAX((regexp_match(order_number, '^[A-Z0-9]{2,6}-\\d{4}-(\\d+)$'))[1]::bigint), 0) AS max_num
      FROM sb_orders`
   );
   const maxExisting = Number(maxRes.rows[0]?.max_num ?? 0);
@@ -617,9 +628,9 @@ async function revokeSessionsForSubjectRows(
   return res.rowCount ?? 0;
 }
 
-function createTxHandle(client: PoolClient): StoreTransaction {
+function createTxHandle(client: PoolClient, orderNumberPrefix?: string): StoreTransaction {
   return {
-    nextOrderNumber: () => queryNextOrderNumber(client),
+    nextOrderNumber: () => queryNextOrderNumber(client, orderNumberPrefix),
     findOrderByNumber: (orderNumber) => queryOrderByNumber(client, orderNumber),
     findOrderByPaymentSession: (sessionId) => queryOrderByPaymentSession(client, sessionId),
     insertOrder: (order) => insertOrderRow(client, order),
@@ -1313,11 +1324,13 @@ export class PostgresStoreAdapter implements StoreRepository {
   }
 
   async withTransaction<T>(fn: (tx: StoreTransaction) => Promise<T>): Promise<T> {
-    return this.withTx(async (client) => fn(createTxHandle(client)));
+    return this.withTx(async (client) =>
+      fn(createTxHandle(client, this.configCache?.storeProfile?.orderNumberPrefix))
+    );
   }
 
   async nextOrderNumber(): Promise<string> {
-    return queryNextOrderNumber(this.pool);
+    return queryNextOrderNumber(this.pool, this.configCache?.storeProfile?.orderNumberPrefix);
   }
 
   // ---------------------------------------------------------------------------
@@ -2095,6 +2108,156 @@ export class PostgresStoreAdapter implements StoreRepository {
         nowIso: new Date().toISOString(),
       })
     );
+  }
+
+  async saveMediaAsset(record: MediaAssetBinaryRecord): Promise<MediaAssetRecord> {
+    await this.pool.query(
+      `INSERT INTO sb_media_assets (
+         id, original_name, mime_type, width, height, size_bytes, alt_text,
+         data_base64, thumb_base64, created_at, updated_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::timestamptz, NOW()), NOW())
+       ON CONFLICT (id) DO UPDATE SET
+         original_name = EXCLUDED.original_name,
+         mime_type = EXCLUDED.mime_type,
+         width = EXCLUDED.width,
+         height = EXCLUDED.height,
+         size_bytes = EXCLUDED.size_bytes,
+         alt_text = EXCLUDED.alt_text,
+         data_base64 = EXCLUDED.data_base64,
+         thumb_base64 = EXCLUDED.thumb_base64,
+         updated_at = NOW()`,
+      [
+        record.id,
+        record.originalName,
+        record.mimeType,
+        record.width,
+        record.height,
+        record.sizeBytes,
+        record.altText,
+        record.dataBase64,
+        record.thumbBase64 ?? null,
+        record.createdAt,
+      ]
+    );
+    return {
+      id: record.id,
+      url: record.url,
+      thumbUrl: record.thumbUrl,
+      originalName: record.originalName,
+      mimeType: record.mimeType,
+      width: record.width,
+      height: record.height,
+      sizeBytes: record.sizeBytes,
+      altText: record.altText,
+      createdAt: record.createdAt,
+    };
+  }
+
+  async listMediaAssets(): Promise<MediaAssetRecord[]> {
+    const res = await this.pool.query<{
+      id: string;
+      original_name: string;
+      mime_type: string;
+      width: number;
+      height: number;
+      size_bytes: number;
+      alt_text: string;
+      created_at: Date | string;
+    }>(
+      `SELECT id, original_name, mime_type, width, height, size_bytes, alt_text, created_at
+       FROM sb_media_assets
+       ORDER BY created_at DESC`
+    );
+    return res.rows.map((r) => ({
+      id: r.id,
+      url: `/api/media/${r.id}`,
+      thumbUrl: `/api/media/${r.id}?variant=thumb`,
+      originalName: r.original_name,
+      mimeType: r.mime_type,
+      width: Number(r.width),
+      height: Number(r.height),
+      sizeBytes: Number(r.size_bytes),
+      altText: r.alt_text || '',
+      createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+    }));
+  }
+
+  async getMediaAssetById(id: string): Promise<MediaAssetBinaryRecord | null> {
+    const res = await this.pool.query<{
+      id: string;
+      original_name: string;
+      mime_type: string;
+      width: number;
+      height: number;
+      size_bytes: number;
+      alt_text: string;
+      data_base64: string;
+      thumb_base64: string | null;
+      created_at: Date | string;
+    }>(
+      `SELECT id, original_name, mime_type, width, height, size_bytes, alt_text,
+              data_base64, thumb_base64, created_at
+       FROM sb_media_assets
+       WHERE id = $1`,
+      [id]
+    );
+    const r = res.rows[0];
+    if (!r) return null;
+    return {
+      id: r.id,
+      url: `/api/media/${r.id}`,
+      thumbUrl: `/api/media/${r.id}?variant=thumb`,
+      originalName: r.original_name,
+      mimeType: r.mime_type,
+      width: Number(r.width),
+      height: Number(r.height),
+      sizeBytes: Number(r.size_bytes),
+      altText: r.alt_text || '',
+      dataBase64: r.data_base64,
+      thumbBase64: r.thumb_base64 || undefined,
+      createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+    };
+  }
+
+  async updateMediaAssetMeta(
+    id: string,
+    patch: { altText?: string }
+  ): Promise<MediaAssetRecord | null> {
+    const res = await this.pool.query<{
+      id: string;
+      original_name: string;
+      mime_type: string;
+      width: number;
+      height: number;
+      size_bytes: number;
+      alt_text: string;
+      created_at: Date | string;
+    }>(
+      `UPDATE sb_media_assets
+       SET alt_text = COALESCE($2, alt_text), updated_at = NOW()
+       WHERE id = $1
+       RETURNING id, original_name, mime_type, width, height, size_bytes, alt_text, created_at`,
+      [id, typeof patch.altText === 'string' ? patch.altText.slice(0, 220) : null]
+    );
+    const r = res.rows[0];
+    if (!r) return null;
+    return {
+      id: r.id,
+      url: `/api/media/${r.id}`,
+      thumbUrl: `/api/media/${r.id}?variant=thumb`,
+      originalName: r.original_name,
+      mimeType: r.mime_type,
+      width: Number(r.width),
+      height: Number(r.height),
+      sizeBytes: Number(r.size_bytes),
+      altText: r.alt_text || '',
+      createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+    };
+  }
+
+  async deleteMediaAsset(id: string): Promise<boolean> {
+    const res = await this.pool.query(`DELETE FROM sb_media_assets WHERE id = $1`, [id]);
+    return (res.rowCount ?? 0) > 0;
   }
 
   async checkHealth(): Promise<boolean> {

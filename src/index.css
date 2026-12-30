@@ -314,6 +314,26 @@ html[data-theme="esports-rig-lab"] {
   color-scheme: dark;
 }
 
+html[data-typography="space-inter"] {
+  --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-body: 'Manrope', system-ui, -apple-system, sans-serif;
+}
+
+html[data-typography="editorial-serif"] {
+  --font-display: Georgia, 'Iowan Old Style', 'Palatino Linotype', Palatino, serif;
+  --font-body: 'Manrope', system-ui, -apple-system, sans-serif;
+}
+
+html[data-typography="geometric-sans"] {
+  --font-display: 'Avenir Next', 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif;
+  --font-body: 'Avenir Next', 'Manrope', system-ui, -apple-system, sans-serif;
+}
+
+html[data-typography="mono-tech"] {
+  --font-display: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --font-body: 'Manrope', system-ui, -apple-system, sans-serif;
+}
+
 /* Intentional GPU-composited cross-fade on interactive theme switch */
 html[data-theme-switching="true"] body {
   transition: opacity var(--motion-base, 220ms) var(--ease-soft, cubic-bezier(0.33, 1, 0.68, 1));

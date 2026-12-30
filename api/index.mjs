@@ -1,5 +1,5 @@
 // server/app.ts
-import crypto6 from "node:crypto";
+import crypto7 from "node:crypto";
 import fs4 from "node:fs";
 import path4 from "node:path";
 import express from "express";
@@ -803,22 +803,24 @@ function buildHealthPayload(input) {
 }
 function renderMaintenanceHtml(options) {
   const isProd = options.mode === "production";
+  const brandName = (options.storeName || "").trim() || "Online Store";
+  const initials = brandName.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase() || "").join("") || "OS";
   const badge = isProd ? "Scheduled Maintenance" : "Setup Incomplete";
   const title = options.title || (isProd ? "We are temporarily unavailable" : "Storefront setup is incomplete");
-  const subtitle = options.subtitle || (isProd ? "Space Builds is currently undergoing maintenance while we restore full storefront availability. Please check back shortly." : "The storefront server could not finish initializing. Review the server logs to complete environment or database configuration.");
+  const subtitle = options.subtitle || (isProd ? `${brandName} is currently undergoing maintenance while we restore full storefront availability. Please check back shortly.` : "The storefront server could not finish initializing. Review the server logs to complete environment or database configuration.");
   const supportNote = options.supportNote || (isProd ? "No orders have been charged during this interruption. Thank you for your patience." : "Check server startup logs for detailed configuration diagnostics.");
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${escapeHtml(title)} | Space Builds</title>
+  <title>${escapeHtml(title)} | ${escapeHtml(brandName)}</title>
 </head>
 <body style="margin:0;background:#0a0e17;color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;">
   <main style="max-width:560px;width:100%;background:#111827;border:1px solid #233046;border-radius:14px;padding:36px 32px;box-sizing:border-box;box-shadow:0 20px 50px rgba(0,0,0,0.45);">
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:20px;">
-      <span style="display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:8px;background:#1e293b;border:1px solid #334155;font-weight:700;font-size:13px;letter-spacing:0.06em;color:#f8fafc;">SB</span>
-      <span style="font-size:14px;font-weight:600;letter-spacing:0.04em;color:#e2e8f0;">Space Builds</span>
+      <span style="display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:8px;background:#1e293b;border:1px solid #334155;font-weight:700;font-size:13px;letter-spacing:0.06em;color:#f8fafc;">${escapeHtml(initials)}</span>
+      <span style="font-size:14px;font-weight:600;letter-spacing:0.04em;color:#e2e8f0;">${escapeHtml(brandName)}</span>
     </div>
     <p style="margin:0 0 10px;font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#38bdf8;font-weight:700;">${escapeHtml(badge)}</p>
     <h1 style="margin:0 0 12px;font-size:24px;line-height:1.25;font-weight:700;color:#f8fafc;">${escapeHtml(title)}</h1>
@@ -1450,6 +1452,215 @@ function createPaymentAdapter(env, options) {
   return new ManualDemoPaymentAdapter();
 }
 
+// src/lib/configuratorRules.ts
+function getSlotMap(build) {
+  return new Map(build.slots.map((s) => [s.id, s]));
+}
+function extractTagsWithPrefix(product, prefix) {
+  if (!product || !Array.isArray(product.compatibilityTags)) return [];
+  const normPrefix = prefix.trim().toLowerCase();
+  return product.compatibilityTags.map((t) => t.trim().toLowerCase()).filter((t) => normPrefix ? t.startsWith(normPrefix) : true);
+}
+function evaluateConfiguratorRules(build, selections, productsBySku) {
+  const violations = [];
+  const slotById = getSlotMap(build);
+  const activeBySlot = /* @__PURE__ */ new Map();
+  for (const item of selections) {
+    if (!item.included || item.qty <= 0 || !item.sku) continue;
+    activeBySlot.set(item.slotId, item);
+  }
+  for (const slot of build.slots) {
+    const selected = activeBySlot.get(slot.id);
+    if (slot.isRequired && !selected) {
+      violations.push({
+        ruleId: `required:${slot.id}`,
+        code: "REQUIRED_SLOT_MISSING",
+        severity: "error",
+        message: `"${slot.roleLabel}" is required for ${build.name}.`,
+        slotIds: [slot.id]
+      });
+      continue;
+    }
+    if (!selected) continue;
+    const minQty = Math.max(1, Math.floor(slot.minQty ?? 1));
+    const maxQty = Math.max(minQty, slot.allowMultiUnit ? Math.floor(slot.maxQty || 1) : 1);
+    if (selected.qty < minQty) {
+      violations.push({
+        ruleId: `min-qty:${slot.id}`,
+        code: "QTY_BELOW_MIN",
+        severity: "error",
+        message: `"${slot.roleLabel}" requires at least ${minQty} unit${minQty === 1 ? "" : "s"}.`,
+        slotIds: [slot.id],
+        skus: [selected.sku]
+      });
+    }
+    if (selected.qty > maxQty) {
+      violations.push({
+        ruleId: `max-qty:${slot.id}`,
+        code: "QTY_ABOVE_MAX",
+        severity: "error",
+        message: `"${slot.roleLabel}" allows at most ${maxQty} unit${maxQty === 1 ? "" : "s"}.`,
+        slotIds: [slot.id],
+        skus: [selected.sku]
+      });
+    }
+  }
+  const seenExclusiveSlotPairs = /* @__PURE__ */ new Set();
+  for (const slot of build.slots) {
+    if (!activeBySlot.has(slot.id)) continue;
+    for (const otherId of slot.mutuallyExclusiveSlotIds || []) {
+      if (!activeBySlot.has(otherId) || otherId === slot.id) continue;
+      const pairKey = [slot.id, otherId].sort().join("::");
+      if (seenExclusiveSlotPairs.has(pairKey)) continue;
+      seenExclusiveSlotPairs.add(pairKey);
+      const otherSlot = slotById.get(otherId);
+      violations.push({
+        ruleId: `mutex-slot:${pairKey}`,
+        code: "MUTUALLY_EXCLUSIVE_SLOTS",
+        severity: "error",
+        message: `"${slot.roleLabel}" cannot be combined with "${otherSlot?.roleLabel || otherId}".`,
+        slotIds: [slot.id, otherId]
+      });
+    }
+  }
+  const allActiveSkus = /* @__PURE__ */ new Map();
+  for (const item of activeBySlot.values()) {
+    const list = allActiveSkus.get(item.sku) || [];
+    list.push(item.slotId);
+    allActiveSkus.set(item.sku, list);
+  }
+  const seenExclusiveSkuPairs = /* @__PURE__ */ new Set();
+  for (const slot of build.slots) {
+    const selected = activeBySlot.get(slot.id);
+    if (!selected) continue;
+    for (const blockedSku of slot.mutuallyExclusiveSkus || []) {
+      const conflictingSlots = allActiveSkus.get(blockedSku);
+      if (!conflictingSlots || conflictingSlots.length === 0) continue;
+      const pairKey = [selected.sku, blockedSku].sort().join("::");
+      if (seenExclusiveSkuPairs.has(pairKey)) continue;
+      seenExclusiveSkuPairs.add(pairKey);
+      const selectedProduct = productsBySku.get(selected.sku);
+      const blockedProduct = productsBySku.get(blockedSku);
+      violations.push({
+        ruleId: `mutex-sku:${pairKey}`,
+        code: "MUTUALLY_EXCLUSIVE_SKUS",
+        severity: "error",
+        message: `"${selectedProduct?.name || selected.sku}" cannot be selected together with "${blockedProduct?.name || blockedSku}".`,
+        slotIds: Array.from(/* @__PURE__ */ new Set([slot.id, ...conflictingSlots])),
+        skus: [selected.sku, blockedSku]
+      });
+    }
+  }
+  for (const rule of build.compatibilityRules || []) {
+    evaluateCustomRule(rule, slotById, activeBySlot, productsBySku, violations);
+  }
+  return {
+    valid: violations.length === 0,
+    violations
+  };
+}
+function evaluateCustomRule(rule, slotById, activeBySlot, productsBySku, violations) {
+  switch (rule.type) {
+    case "require_slot_if_selected": {
+      if (!rule.sourceSlotId || !rule.targetSlotId) return;
+      if (activeBySlot.has(rule.sourceSlotId) && !activeBySlot.has(rule.targetSlotId)) {
+        const src = slotById.get(rule.sourceSlotId)?.roleLabel || rule.sourceSlotId;
+        const tgt = slotById.get(rule.targetSlotId)?.roleLabel || rule.targetSlotId;
+        violations.push({
+          ruleId: rule.id,
+          code: "SLOT_REQUIRES_SLOT",
+          severity: "error",
+          message: rule.message || `Selecting "${src}" requires "${tgt}" to be included.`,
+          slotIds: [rule.sourceSlotId, rule.targetSlotId]
+        });
+      }
+      return;
+    }
+    case "exclude_slot_if_selected": {
+      if (!rule.sourceSlotId || !rule.targetSlotId) return;
+      if (activeBySlot.has(rule.sourceSlotId) && activeBySlot.has(rule.targetSlotId)) {
+        const src = slotById.get(rule.sourceSlotId)?.roleLabel || rule.sourceSlotId;
+        const tgt = slotById.get(rule.targetSlotId)?.roleLabel || rule.targetSlotId;
+        violations.push({
+          ruleId: rule.id,
+          code: "SLOT_EXCLUDES_SLOT",
+          severity: "error",
+          message: rule.message || `"${src}" and "${tgt}" cannot be included together.`,
+          slotIds: [rule.sourceSlotId, rule.targetSlotId]
+        });
+      }
+      return;
+    }
+    case "exclude_sku_pair": {
+      if (!rule.skuA || !rule.skuB) return;
+      const matchesA = Array.from(activeBySlot.values()).filter((i) => i.sku === rule.skuA);
+      const matchesB = Array.from(activeBySlot.values()).filter((i) => i.sku === rule.skuB);
+      if (matchesA.length > 0 && matchesB.length > 0) {
+        const nameA = productsBySku.get(rule.skuA)?.name || rule.skuA;
+        const nameB = productsBySku.get(rule.skuB)?.name || rule.skuB;
+        violations.push({
+          ruleId: rule.id,
+          code: "MUTUALLY_EXCLUSIVE_SKUS",
+          severity: "error",
+          message: rule.message || `"${nameA}" and "${nameB}" are mutually exclusive.`,
+          slotIds: Array.from(
+            /* @__PURE__ */ new Set([...matchesA.map((m) => m.slotId), ...matchesB.map((m) => m.slotId)])
+          ),
+          skus: [rule.skuA, rule.skuB]
+        });
+      }
+      return;
+    }
+    case "require_tag_match": {
+      if (!rule.sourceSlotId || !rule.targetSlotId || !rule.tagPrefix) return;
+      const srcItem = activeBySlot.get(rule.sourceSlotId);
+      const tgtItem = activeBySlot.get(rule.targetSlotId);
+      if (!srcItem || !tgtItem) return;
+      const srcProd = productsBySku.get(srcItem.sku);
+      const tgtProd = productsBySku.get(tgtItem.sku);
+      const srcTags = extractTagsWithPrefix(srcProd, rule.tagPrefix);
+      const tgtTags = extractTagsWithPrefix(tgtProd, rule.tagPrefix);
+      if (srcTags.length === 0 || tgtTags.length === 0) return;
+      const tgtSet = new Set(tgtTags);
+      const hasShared = srcTags.some((t) => tgtSet.has(t));
+      if (!hasShared) {
+        violations.push({
+          ruleId: rule.id,
+          code: "TAG_MISMATCH",
+          severity: "error",
+          message: rule.message || `"${srcProd?.name || srcItem.sku}" (${srcTags.join(", ")}) does not match "${tgtProd?.name || tgtItem.sku}" (${tgtTags.join(", ")}).`,
+          slotIds: [rule.sourceSlotId, rule.targetSlotId],
+          skus: [srcItem.sku, tgtItem.sku]
+        });
+      }
+      return;
+    }
+    case "max_total_qty_in_group": {
+      if (!rule.slotIds?.length || typeof rule.maxTotalQty !== "number") return;
+      const limit = Math.max(1, Math.floor(rule.maxTotalQty));
+      let total = 0;
+      const contributingSlots = [];
+      for (const slotId of rule.slotIds) {
+        const item = activeBySlot.get(slotId);
+        if (item) {
+          total += item.qty;
+          contributingSlots.push(slotId);
+        }
+      }
+      if (total > limit) {
+        violations.push({
+          ruleId: rule.id,
+          code: "GROUP_MAX_QTY_EXCEEDED",
+          severity: "error",
+          message: rule.message || `${rule.label}: combined quantity (${total}) exceeds limit of ${limit}.`,
+          slotIds: contributingSlots
+        });
+      }
+      return;
+    }
+  }
+}
+
 // server/store.ts
 import fs3 from "node:fs";
 import path3 from "node:path";
@@ -1731,13 +1942,15 @@ var LocalJsonStoreAdapter = class {
   }
   computeNextOrderNumber(db) {
     const year = (/* @__PURE__ */ new Date()).getFullYear();
+    const rawPrefix = String(db.storeProfile?.orderNumberPrefix || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+    const prefix = rawPrefix.length >= 2 ? rawPrefix : "SB";
     const existingMax = db.orders.reduce((max, o) => {
-      const match = o.orderNumber.match(/^SB-\d{4}-(\d+)$/);
+      const match = o.orderNumber.match(/^[A-Z0-9]{2,6}-\d{4}-(\d+)$/i);
       return match ? Math.max(max, Number(match[1])) : max;
     }, 1042);
     const seq = Math.max(db.orderSequence ?? 1042, existingMax) + 1;
     db.orderSequence = seq;
-    return `SB-${year}-${seq}`;
+    return `${prefix}-${year}-${seq}`;
   }
   async nextOrderNumber() {
     const db = this.getSnapshot();
@@ -2513,6 +2726,77 @@ var LocalJsonStoreAdapter = class {
       })
     );
   }
+  async saveMediaAsset(record) {
+    return this.mutate((db) => {
+      if (!Array.isArray(db.mediaAssets)) db.mediaAssets = [];
+      const idx = db.mediaAssets.findIndex((m) => m.id === record.id);
+      if (idx >= 0) db.mediaAssets[idx] = { ...record };
+      else db.mediaAssets.unshift({ ...record });
+      return {
+        id: record.id,
+        url: record.url,
+        thumbUrl: record.thumbUrl,
+        originalName: record.originalName,
+        mimeType: record.mimeType,
+        width: record.width,
+        height: record.height,
+        sizeBytes: record.sizeBytes,
+        altText: record.altText,
+        createdAt: record.createdAt
+      };
+    });
+  }
+  async listMediaAssets() {
+    const db = this.getSnapshot();
+    const list = Array.isArray(db.mediaAssets) ? db.mediaAssets : [];
+    return [...list].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).map((m) => ({
+      id: m.id,
+      url: m.url,
+      thumbUrl: m.thumbUrl,
+      originalName: m.originalName,
+      mimeType: m.mimeType,
+      width: m.width,
+      height: m.height,
+      sizeBytes: m.sizeBytes,
+      altText: m.altText,
+      createdAt: m.createdAt
+    }));
+  }
+  async getMediaAssetById(id) {
+    const db = this.getSnapshot();
+    const list = Array.isArray(db.mediaAssets) ? db.mediaAssets : [];
+    return list.find((m) => m.id === id) ?? null;
+  }
+  async updateMediaAssetMeta(id, patch) {
+    return this.mutate((db) => {
+      if (!Array.isArray(db.mediaAssets)) return null;
+      const target = db.mediaAssets.find((m) => m.id === id);
+      if (!target) return null;
+      if (typeof patch.altText === "string") {
+        target.altText = patch.altText.slice(0, 220);
+      }
+      return {
+        id: target.id,
+        url: target.url,
+        thumbUrl: target.thumbUrl,
+        originalName: target.originalName,
+        mimeType: target.mimeType,
+        width: target.width,
+        height: target.height,
+        sizeBytes: target.sizeBytes,
+        altText: target.altText,
+        createdAt: target.createdAt
+      };
+    });
+  }
+  async deleteMediaAsset(id) {
+    return this.mutate((db) => {
+      if (!Array.isArray(db.mediaAssets)) return false;
+      const prevLen = db.mediaAssets.length;
+      db.mediaAssets = db.mediaAssets.filter((m) => m.id !== id);
+      return db.mediaAssets.length < prevLen;
+    });
+  }
   async checkHealth() {
     return Boolean(this.cache);
   }
@@ -2768,6 +3052,28 @@ CREATE INDEX IF NOT EXISTS idx_sb_inventory_adjustments_created
 CREATE INDEX IF NOT EXISTS idx_sb_orders_fulfillment_status_created
   ON sb_orders ((COALESCE(payload->>'fulfillmentStatus', status)), created_at DESC);
 `
+  },
+  {
+    version: "006",
+    name: "006_phase6_whitelabel_media.sql",
+    sql: `
+CREATE TABLE IF NOT EXISTS sb_media_assets (
+  id TEXT PRIMARY KEY,
+  original_name TEXT NOT NULL,
+  mime_type TEXT NOT NULL DEFAULT 'image/webp',
+  width INTEGER NOT NULL DEFAULT 0,
+  height INTEGER NOT NULL DEFAULT 0,
+  size_bytes INTEGER NOT NULL DEFAULT 0,
+  alt_text TEXT NOT NULL DEFAULT '',
+  data_base64 TEXT NOT NULL,
+  thumb_base64 TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sb_media_assets_created
+  ON sb_media_assets (created_at DESC);
+`
   }
 ];
 function computeChecksum(sql) {
@@ -2918,7 +3224,8 @@ var TABLE_BACKED_KEYS = [
   "inventoryItems",
   "stockReservations",
   "inventoryAdjustments",
-  "emailVerificationTokens"
+  "emailVerificationTokens",
+  "mediaAssets"
 ];
 function stripTableBacked(db) {
   const config = { ...db };
@@ -2944,13 +3251,17 @@ function attachEmptyCollections(config) {
     emailVerificationTokens: []
   };
 }
-function formatOrderNumber(seq) {
-  const year = (/* @__PURE__ */ new Date()).getFullYear();
-  return `SB-${year}-${Number(seq)}`;
+function sanitizePrefix(raw) {
+  const cleaned = String(raw || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+  return cleaned.length >= 2 ? cleaned : "SB";
 }
-async function queryNextOrderNumber(client) {
+function formatOrderNumber(seq, prefix) {
+  const year = (/* @__PURE__ */ new Date()).getFullYear();
+  return `${sanitizePrefix(prefix)}-${year}-${Number(seq)}`;
+}
+async function queryNextOrderNumber(client, prefix) {
   const res = await client.query(`SELECT nextval('sb_order_seq') AS seq`);
-  return formatOrderNumber(res.rows[0].seq);
+  return formatOrderNumber(res.rows[0].seq, prefix);
 }
 async function advanceOrderSequenceMonotonically(client) {
   const seqRes = await client.query(
@@ -2959,7 +3270,7 @@ async function advanceOrderSequenceMonotonically(client) {
   const lastValue = Number(seqRes.rows[0]?.last_value ?? 2e3);
   const isCalled = Boolean(seqRes.rows[0]?.is_called);
   const maxRes = await client.query(
-    `SELECT COALESCE(MAX((regexp_match(order_number, '^SB-\\d{4}-(\\d+)$'))[1]::bigint), 0) AS max_num
+    `SELECT COALESCE(MAX((regexp_match(order_number, '^[A-Z0-9]{2,6}-\\d{4}-(\\d+)$'))[1]::bigint), 0) AS max_num
      FROM sb_orders`
   );
   const maxExisting = Number(maxRes.rows[0]?.max_num ?? 0);
@@ -3358,9 +3669,9 @@ async function revokeSessionsForSubjectRows(client, sub, role) {
   const res = role ? await client.query(`DELETE FROM sb_sessions WHERE sub = $1 AND role = $2`, [sub, role]) : await client.query(`DELETE FROM sb_sessions WHERE sub = $1`, [sub]);
   return res.rowCount ?? 0;
 }
-function createTxHandle(client) {
+function createTxHandle(client, orderNumberPrefix) {
   return {
-    nextOrderNumber: () => queryNextOrderNumber(client),
+    nextOrderNumber: () => queryNextOrderNumber(client, orderNumberPrefix),
     findOrderByNumber: (orderNumber) => queryOrderByNumber(client, orderNumber),
     findOrderByPaymentSession: (sessionId) => queryOrderByPaymentSession(client, sessionId),
     insertOrder: (order) => insertOrderRow(client, order),
@@ -3897,10 +4208,12 @@ var PostgresStoreAdapter = class {
     });
   }
   async withTransaction(fn) {
-    return this.withTx(async (client) => fn(createTxHandle(client)));
+    return this.withTx(
+      async (client) => fn(createTxHandle(client, this.configCache?.storeProfile?.orderNumberPrefix))
+    );
   }
   async nextOrderNumber() {
-    return queryNextOrderNumber(this.pool);
+    return queryNextOrderNumber(this.pool, this.configCache?.storeProfile?.orderNumberPrefix);
   }
   // ---------------------------------------------------------------------------
   // Targeted Order queries & writes
@@ -4502,6 +4815,119 @@ var PostgresStoreAdapter = class {
         nowIso: (/* @__PURE__ */ new Date()).toISOString()
       })
     );
+  }
+  async saveMediaAsset(record) {
+    await this.pool.query(
+      `INSERT INTO sb_media_assets (
+         id, original_name, mime_type, width, height, size_bytes, alt_text,
+         data_base64, thumb_base64, created_at, updated_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::timestamptz, NOW()), NOW())
+       ON CONFLICT (id) DO UPDATE SET
+         original_name = EXCLUDED.original_name,
+         mime_type = EXCLUDED.mime_type,
+         width = EXCLUDED.width,
+         height = EXCLUDED.height,
+         size_bytes = EXCLUDED.size_bytes,
+         alt_text = EXCLUDED.alt_text,
+         data_base64 = EXCLUDED.data_base64,
+         thumb_base64 = EXCLUDED.thumb_base64,
+         updated_at = NOW()`,
+      [
+        record.id,
+        record.originalName,
+        record.mimeType,
+        record.width,
+        record.height,
+        record.sizeBytes,
+        record.altText,
+        record.dataBase64,
+        record.thumbBase64 ?? null,
+        record.createdAt
+      ]
+    );
+    return {
+      id: record.id,
+      url: record.url,
+      thumbUrl: record.thumbUrl,
+      originalName: record.originalName,
+      mimeType: record.mimeType,
+      width: record.width,
+      height: record.height,
+      sizeBytes: record.sizeBytes,
+      altText: record.altText,
+      createdAt: record.createdAt
+    };
+  }
+  async listMediaAssets() {
+    const res = await this.pool.query(
+      `SELECT id, original_name, mime_type, width, height, size_bytes, alt_text, created_at
+       FROM sb_media_assets
+       ORDER BY created_at DESC`
+    );
+    return res.rows.map((r) => ({
+      id: r.id,
+      url: `/api/media/${r.id}`,
+      thumbUrl: `/api/media/${r.id}?variant=thumb`,
+      originalName: r.original_name,
+      mimeType: r.mime_type,
+      width: Number(r.width),
+      height: Number(r.height),
+      sizeBytes: Number(r.size_bytes),
+      altText: r.alt_text || "",
+      createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at)
+    }));
+  }
+  async getMediaAssetById(id) {
+    const res = await this.pool.query(
+      `SELECT id, original_name, mime_type, width, height, size_bytes, alt_text,
+              data_base64, thumb_base64, created_at
+       FROM sb_media_assets
+       WHERE id = $1`,
+      [id]
+    );
+    const r = res.rows[0];
+    if (!r) return null;
+    return {
+      id: r.id,
+      url: `/api/media/${r.id}`,
+      thumbUrl: `/api/media/${r.id}?variant=thumb`,
+      originalName: r.original_name,
+      mimeType: r.mime_type,
+      width: Number(r.width),
+      height: Number(r.height),
+      sizeBytes: Number(r.size_bytes),
+      altText: r.alt_text || "",
+      dataBase64: r.data_base64,
+      thumbBase64: r.thumb_base64 || void 0,
+      createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at)
+    };
+  }
+  async updateMediaAssetMeta(id, patch) {
+    const res = await this.pool.query(
+      `UPDATE sb_media_assets
+       SET alt_text = COALESCE($2, alt_text), updated_at = NOW()
+       WHERE id = $1
+       RETURNING id, original_name, mime_type, width, height, size_bytes, alt_text, created_at`,
+      [id, typeof patch.altText === "string" ? patch.altText.slice(0, 220) : null]
+    );
+    const r = res.rows[0];
+    if (!r) return null;
+    return {
+      id: r.id,
+      url: `/api/media/${r.id}`,
+      thumbUrl: `/api/media/${r.id}?variant=thumb`,
+      originalName: r.original_name,
+      mimeType: r.mime_type,
+      width: Number(r.width),
+      height: Number(r.height),
+      sizeBytes: Number(r.size_bytes),
+      altText: r.alt_text || "",
+      createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at)
+    };
+  }
+  async deleteMediaAsset(id) {
+    const res = await this.pool.query(`DELETE FROM sb_media_assets WHERE id = $1`, [id]);
+    return (res.rowCount ?? 0) > 0;
   }
   async checkHealth() {
     if (!this.initialized || !this.configCache) return false;
@@ -6357,8 +6783,8 @@ function createInitialSeedDatabase() {
       themeKey: "orbital-command",
       displayName: "Orbital Command",
       visualCharacter: "Crisp dark-slate & high-contrast light surfaces, fine technical grid lines, high-clarity CTAs",
-      heroStyle: "Split hero with featured build spotlight + quick persona tabs & instant Launch Build CTAs",
-      bestFit: "Default Space Builds flagship look\u2014balanced for conversion, speed, and technical credibility",
+      heroStyle: "Split hero with featured bundle spotlight + quick tabs & instant configurator CTAs",
+      bestFit: "Default flagship look\u2014balanced for conversion, speed, and technical credibility",
       isDefault: true,
       isActive: true
     },
@@ -6366,17 +6792,17 @@ function createInitialSeedDatabase() {
       themeKey: "studio-minimalist",
       displayName: "Studio Minimalist",
       visualCharacter: "Bright daylight alabaster surfaces, generous whitespace, editorial typography, hairline dividers",
-      heroStyle: "Clean horizontal hero showcase with card-based persona selectors and calm spec summaries",
-      bestFit: "Shoppers preferring an Apple/studio-like hardware storefront feel",
+      heroStyle: "Clean horizontal hero showcase with card-based collection selectors and calm spec summaries",
+      bestFit: "Shoppers preferring a calm, gallery-style editorial storefront feel",
       isDefault: false,
       isActive: false
     },
     {
       themeKey: "esports-rig-lab",
       displayName: "Esports & Rig Lab",
-      visualCharacter: "High-energy dark mode, crisp angled structure, bold performance/VRAM/FPS callouts",
-      heroStyle: "High-impact dark hero spotlighting Gamer Setup, AI Workforce, and Content Creator builds",
-      bestFit: "Gaming-heavy or performance-enthusiast storefronts",
+      visualCharacter: "High-energy dark mode, crisp angled structure, bold performance callouts",
+      heroStyle: "High-impact dark hero spotlighting flagship bundles and featured editions",
+      bestFit: "High-contrast performance-enthusiast storefronts",
       isDefault: false,
       isActive: false
     },
@@ -6384,17 +6810,17 @@ function createInitialSeedDatabase() {
       themeKey: "modular-blueprint",
       displayName: "Modular Grid / Blueprint",
       visualCharacter: "Technical schematic aesthetic with structured modular tiles, clear slot numbering, and spec blocks",
-      heroStyle: "Bento-style hero tiles mapping directly to each build configurator",
-      bestFit: "Power users, developers, and multi-monitor/component shoppers",
+      heroStyle: "Bento-style hero tiles mapping directly to each bundle configurator",
+      bestFit: "Power users, technical buyers, and modular kit shoppers",
       isDefault: false,
       isActive: false
     },
     {
       themeKey: "warm-creator",
       displayName: "Warm Creator & Workspace",
-      visualCharacter: "Warm neutral tones, inviting desk-setup framing, soft elevation cards",
-      heroStyle: "Lifestyle-led hero pairing desks, lighting, audio, and displays with direct build entry",
-      bestFit: "Content creators, graphic designers, and home-office-focused stores",
+      visualCharacter: "Warm neutral tones, inviting studio framing, soft elevation cards",
+      heroStyle: "Lifestyle-led hero pairing curated collections with direct bundle entry",
+      bestFit: "Design-forward studios, creators, and boutique specialty stores",
       isDefault: false,
       isActive: false
     },
@@ -6838,7 +7264,11 @@ function createCleanProductionDatabase(options = {}) {
     adminCredentialHash: null,
     adminSetupConsumed: false,
     orderSequence: 1e3,
-    storeProfile: base.storeProfile,
+    storeProfile: {
+      ...base.storeProfile,
+      demoDataActive: includeSampleProducts,
+      setupWizardCompleted: false
+    },
     themes: base.themes,
     brandColors: base.brandColors,
     currencies: base.currencies,
@@ -6847,7 +7277,7 @@ function createCleanProductionDatabase(options = {}) {
     analytics: base.analytics,
     referralRules: base.referralRules,
     adminGuide: base.adminGuide,
-    storefrontFaqs: DEFAULT_STOREFRONT_FAQS.map((faq) => ({ ...faq })),
+    storefrontFaqs: includeSampleProducts ? DEFAULT_STOREFRONT_FAQS.map((faq) => ({ ...faq })) : [],
     products: includeSampleProducts ? base.products : [],
     builds: includeSampleProducts ? base.builds : [],
     promotions: [],
@@ -6856,7 +7286,8 @@ function createCleanProductionDatabase(options = {}) {
     orders: [],
     referralLedger: [],
     passwordResetTokens: [],
-    processedWebhookEvents: []
+    processedWebhookEvents: [],
+    mediaAssets: []
   };
 }
 function createSeedDatabaseForMode(mode, options = {}) {
@@ -6893,6 +7324,39 @@ function normalizeLoadedDatabase(parsed, options = {}) {
   }
   if (typeof parsed.orderSequence !== "number") {
     parsed.orderSequence = isProduction ? 1e3 : 1042;
+  }
+  if (Array.isArray(parsed.themes)) {
+    const neutralThemeCopy = {
+      "orbital-command": {
+        visualCharacter: "Crisp dark-slate & high-contrast light surfaces, fine technical grid lines, high-clarity CTAs",
+        heroStyle: "Split hero with featured bundle spotlight + quick tabs & instant configurator CTAs",
+        bestFit: "Default flagship look\u2014balanced for conversion, speed, and technical credibility"
+      },
+      "studio-minimalist": {
+        visualCharacter: "Bright daylight alabaster surfaces, generous whitespace, editorial typography, hairline dividers",
+        heroStyle: "Clean horizontal hero showcase with card-based collection selectors and calm spec summaries",
+        bestFit: "Shoppers preferring a calm, gallery-style editorial storefront feel"
+      },
+      "esports-rig-lab": {
+        visualCharacter: "High-energy dark mode, crisp angled structure, bold performance callouts",
+        heroStyle: "High-impact dark hero spotlighting flagship bundles and featured editions",
+        bestFit: "High-contrast performance-enthusiast storefronts"
+      },
+      "modular-blueprint": {
+        visualCharacter: "Technical schematic aesthetic with structured modular tiles, clear slot numbering, and spec blocks",
+        heroStyle: "Bento-style hero tiles mapping directly to each bundle configurator",
+        bestFit: "Power users, technical buyers, and modular kit shoppers"
+      },
+      "warm-creator": {
+        visualCharacter: "Warm neutral tones, inviting studio framing, soft elevation cards",
+        heroStyle: "Lifestyle-led hero pairing curated collections with direct bundle entry",
+        bestFit: "Design-forward studios, creators, and boutique specialty stores"
+      }
+    };
+    parsed.themes = parsed.themes.map((t) => {
+      const neutral = neutralThemeCopy[t.themeKey];
+      return neutral ? { ...t, ...neutral } : t;
+    });
   }
   const hasLegacyFictionalCatalog = !isProduction && ((parsed.catalogSeedVersion ?? 1) < CURRENT_CATALOG_SEED_VERSION || (parsed.products || []).some(
     (p) => p.name.startsWith("Aether AI Pro") || p.name.startsWith("DevCore Pro") || p.name.startsWith("DeskLine 14")
@@ -7143,6 +7607,21 @@ function releaseExpiredStockReservations(nowIso) {
 function setProductStockFromAdmin(params) {
   return getRepository().setProductStockFromAdmin(params);
 }
+function saveMediaAsset(record) {
+  return getRepository().saveMediaAsset(record);
+}
+function listMediaAssets() {
+  return getRepository().listMediaAssets();
+}
+function getMediaAssetById(id) {
+  return getRepository().getMediaAssetById(id);
+}
+function updateMediaAssetMeta(id, patch) {
+  return getRepository().updateMediaAssetMeta(id, patch);
+}
+function deleteMediaAsset(id) {
+  return getRepository().deleteMediaAsset(id);
+}
 function getCategorySummaries(db) {
   const map = /* @__PURE__ */ new Map();
   for (const p of db.products) {
@@ -7218,6 +7697,26 @@ function validateStrictCategorySwap(db, buildSlug, slotId, targetSku) {
     };
   }
   return { valid: true, product };
+}
+function validateBuildConfiguration(db, buildSlug, items) {
+  const build = db.builds.find((b) => b.slug === buildSlug && b.isActive);
+  if (!build) {
+    return {
+      valid: false,
+      violations: [
+        {
+          ruleId: "build:not_found",
+          code: "REQUIRED_SLOT_MISSING",
+          severity: "error",
+          message: "Bundle configuration not found.",
+          slotIds: []
+        }
+      ]
+    };
+  }
+  const productsBySku = new Map(db.products.filter((p) => p.isActive).map((p) => [p.sku, p]));
+  const evaluation = evaluateConfiguratorRules(build, items, productsBySku);
+  return { ...evaluation, build };
 }
 function getAllowedSwapProductsForSlot(db, build, slotId) {
   const slot = build.slots.find((s) => s.id === slotId);
@@ -7453,6 +7952,1577 @@ function calculateCartQuote(db, input) {
   };
 }
 
+// server/media.ts
+import crypto5 from "node:crypto";
+import sharp from "sharp";
+var MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+var MAX_IMAGE_DIMENSION = 1600;
+var THUMB_IMAGE_DIMENSION = 400;
+var MAX_SOURCE_PIXELS = 4e7;
+function detectImageMagicBytes(buffer) {
+  if (!buffer || buffer.length < 12) return null;
+  if (buffer[0] === 137 && buffer[1] === 80 && buffer[2] === 78 && buffer[3] === 71 && buffer[4] === 13 && buffer[5] === 10 && buffer[6] === 26 && buffer[7] === 10) {
+    return "png";
+  }
+  if (buffer[0] === 255 && buffer[1] === 216 && buffer[2] === 255) {
+    return "jpeg";
+  }
+  if (buffer.subarray(0, 4).toString("ascii") === "RIFF" && buffer.subarray(8, 12).toString("ascii") === "WEBP") {
+    return "webp";
+  }
+  const header6 = buffer.subarray(0, 6).toString("ascii");
+  if (header6 === "GIF87a" || header6 === "GIF89a") {
+    return "gif";
+  }
+  return null;
+}
+function sanitizeImageFilename(rawName) {
+  const base = String(rawName || "product-image").replace(/\\/g, "/").split("/").pop() || "product-image";
+  const cleaned = base.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
+  return cleaned || "product-image";
+}
+function sanitizeSafeMediaUrl(raw) {
+  if (!raw) return void 0;
+  const trimmed = raw.trim();
+  if (!trimmed) return void 0;
+  if (trimmed.startsWith("/api/media/") || trimmed.startsWith("/assets/")) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+  } catch {
+    return void 0;
+  }
+  return void 0;
+}
+var MediaValidationError = class extends Error {
+  status;
+  constructor(message, status = 400) {
+    super(message);
+    this.name = "MediaValidationError";
+    this.status = status;
+  }
+};
+async function processUploadedImage(params) {
+  const rawInput = String(params.base64Data || "").trim();
+  if (!rawInput) {
+    throw new MediaValidationError("Image file data is required.");
+  }
+  let cleanBase64 = rawInput;
+  const dataUrlMatch = rawInput.match(/^data:([^;]+);base64,(.+)$/s);
+  if (dataUrlMatch) {
+    const declaredMime = dataUrlMatch[1].toLowerCase().trim();
+    if (!["image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"].includes(declaredMime)) {
+      throw new MediaValidationError(
+        `Unsupported image format "${declaredMime}". Upload PNG, JPEG, WebP, or GIF.`
+      );
+    }
+    cleanBase64 = dataUrlMatch[2];
+  }
+  let rawBuffer;
+  try {
+    rawBuffer = Buffer.from(cleanBase64, "base64");
+  } catch {
+    throw new MediaValidationError("Invalid base64 image payload.");
+  }
+  if (rawBuffer.length === 0) {
+    throw new MediaValidationError("Uploaded image is empty.");
+  }
+  if (rawBuffer.length > MAX_UPLOAD_BYTES) {
+    throw new MediaValidationError("Image exceeds the 5 MB upload limit.", 413);
+  }
+  const detected = detectImageMagicBytes(rawBuffer);
+  if (!detected) {
+    throw new MediaValidationError(
+      "File signature rejected. Only genuine PNG, JPEG, WebP, or GIF images are allowed (SVG and executable files are blocked)."
+    );
+  }
+  let metadata;
+  try {
+    metadata = await sharp(rawBuffer, { limitInputPixels: MAX_SOURCE_PIXELS }).metadata();
+  } catch {
+    throw new MediaValidationError("Unable to decode image file. It may be corrupted.");
+  }
+  if (!metadata.width || !metadata.height) {
+    throw new MediaValidationError("Could not determine image dimensions.");
+  }
+  const mainResult = await sharp(rawBuffer, { limitInputPixels: MAX_SOURCE_PIXELS }).rotate().resize({
+    width: MAX_IMAGE_DIMENSION,
+    height: MAX_IMAGE_DIMENSION,
+    fit: "inside",
+    withoutEnlargement: true
+  }).webp({ quality: 82, effort: 4 }).toBuffer({ resolveWithObject: true });
+  const thumbResult = await sharp(rawBuffer, { limitInputPixels: MAX_SOURCE_PIXELS }).rotate().resize({
+    width: THUMB_IMAGE_DIMENSION,
+    height: THUMB_IMAGE_DIMENSION,
+    fit: "inside",
+    withoutEnlargement: true
+  }).webp({ quality: 76, effort: 3 }).toBuffer();
+  const id = `med-${crypto5.randomUUID()}`;
+  const originalName = sanitizeImageFilename(params.originalName);
+  const altText = String(params.altText || "").trim().slice(0, 220);
+  return {
+    id,
+    url: `/api/media/${id}`,
+    thumbUrl: `/api/media/${id}?variant=thumb`,
+    originalName,
+    mimeType: "image/webp",
+    width: mainResult.info.width,
+    height: mainResult.info.height,
+    sizeBytes: mainResult.data.length,
+    altText,
+    dataBase64: mainResult.data.toString("base64"),
+    thumbBase64: thumbResult.toString("base64"),
+    createdAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+
+// server/csvCatalog.ts
+var VALID_ZONES = /* @__PURE__ */ new Set(["compute", "display", "input", "studio", "power"]);
+function slugify2(value) {
+  return value.toLowerCase().replace(/['"]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+function neutralizeCsvCell(value) {
+  const str = String(value ?? "");
+  const trimmed = str.replace(/\r\n/g, " ").replace(/[\r\n]/g, " ");
+  const safe = /^[=+\-@\t]/.test(trimmed) ? `'${trimmed}` : trimmed;
+  if (/[",]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
+}
+function serializeCsv(headers, rows) {
+  const lines = [headers.map((h) => neutralizeCsvCell(h)).join(",")];
+  for (const row of rows) {
+    lines.push(row.map((cell) => neutralizeCsvCell(cell)).join(","));
+  }
+  return `${lines.join("\n")}
+`;
+}
+function parseCsv(rawText) {
+  const text = String(rawText || "").replace(/^\uFEFF/, "");
+  const records = [];
+  let row = [];
+  let field = "";
+  let inQuotes = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    const next = text[i + 1];
+    if (inQuotes) {
+      if (ch === '"' && next === '"') {
+        field += '"';
+        i += 1;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        field += ch;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      row.push(field.trim());
+      field = "";
+    } else if (ch === "\r" && next === "\n") {
+      row.push(field.trim());
+      records.push(row);
+      row = [];
+      field = "";
+      i += 1;
+    } else if (ch === "\n" || ch === "\r") {
+      row.push(field.trim());
+      records.push(row);
+      row = [];
+      field = "";
+    } else {
+      field += ch;
+    }
+  }
+  if (field.length > 0 || row.length > 0) {
+    row.push(field.trim());
+    records.push(row);
+  }
+  const nonEmpty = records.filter((r) => r.some((cell) => cell !== ""));
+  if (nonEmpty.length === 0) {
+    return { headers: [], rows: [] };
+  }
+  const headers = nonEmpty[0].map((h) => h.trim().toLowerCase());
+  const rows = nonEmpty.slice(1).map((cols, idx) => {
+    const values = {};
+    headers.forEach((header, colIdx) => {
+      let val = cols[colIdx] ?? "";
+      if (/^'[=+\-@\t]/.test(val)) {
+        val = val.slice(1);
+      }
+      values[header] = val;
+    });
+    return { rowNumber: idx + 2, values };
+  });
+  return { headers, rows };
+}
+function parseBoolCell(raw, fallback) {
+  if (raw === void 0 || raw === "") return fallback;
+  const v = raw.trim().toLowerCase();
+  if (["true", "1", "yes", "y", "active"].includes(v)) return true;
+  if (["false", "0", "no", "n", "inactive"].includes(v)) return false;
+  return null;
+}
+function parsePositiveNumber(raw) {
+  if (raw === void 0 || raw === "") return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return n;
+}
+function getSampleCsv(kind, storeName = "Your Store") {
+  switch (kind) {
+    case "products":
+      return serializeCsv(
+        [
+          "sku",
+          "name",
+          "brand",
+          "category",
+          "subcategory",
+          "swap_group",
+          "price_usd",
+          "sale_price_usd",
+          "stock_qty",
+          "key_specs",
+          "compatibility_tags",
+          "image_url",
+          "is_active"
+        ],
+        [
+          [
+            "CAM-BODY-001",
+            "Mirrorless Full-Frame Body 45MP",
+            "LumenOptic",
+            "Camera Bodies",
+            "Full-Frame Mirrorless",
+            "camera_body",
+            2499,
+            2299,
+            12,
+            "45MP sensor; 8K30 video; Dual CFexpress slots",
+            "mount:rf;voltage:usb-pd",
+            "",
+            "true"
+          ],
+          [
+            "CAM-LENS-001",
+            "24-70mm f/2.8 Standard Zoom Lens",
+            "LumenOptic",
+            "Lenses",
+            "Zoom Lens",
+            "camera_lens",
+            1899,
+            "",
+            9,
+            "f/2.8 constant aperture; Weather-sealed; Optical IS",
+            "mount:rf;filter:82mm",
+            "",
+            "true"
+          ]
+        ]
+      );
+    case "categories":
+      return serializeCsv(
+        ["slug", "name"],
+        [
+          ["camera-bodies", "Camera Bodies"],
+          ["lenses", "Lenses & Optics"],
+          ["lighting", "Studio Lighting"],
+          ["tripods-support", `${storeName} Support & Tripods`]
+        ]
+      );
+    case "compatibility_groups":
+      return serializeCsv(
+        ["id", "label", "zone", "description"],
+        [
+          ["camera_body", "Camera Body", "compute", "Primary photo or video body"],
+          ["camera_lens", "Lens", "display", "Mount-matched prime or zoom optics"],
+          ["field_light", "Lighting Kit", "studio", "Continuous LED or strobe fixtures"],
+          ["tripod_support", "Tripod & Head", "power", "Support legs and fluid/ball heads"]
+        ]
+      );
+    case "bulk_updates":
+      return serializeCsv(
+        ["sku", "price_usd", "sale_price_usd", "stock_qty", "is_active"],
+        [
+          ["CAM-BODY-001", 2399, 2199, 18, "true"],
+          ["CAM-LENS-001", 1849, "", 6, "true"]
+        ]
+      );
+  }
+}
+function exportCatalogCsv(db, kind) {
+  switch (kind) {
+    case "products":
+      return serializeCsv(
+        [
+          "sku",
+          "name",
+          "brand",
+          "category",
+          "subcategory",
+          "swap_group",
+          "price_usd",
+          "sale_price_usd",
+          "stock_qty",
+          "key_specs",
+          "compatibility_tags",
+          "image_url",
+          "is_active"
+        ],
+        db.products.map((p) => [
+          p.sku,
+          p.name,
+          p.brand,
+          p.category,
+          p.subcategory,
+          p.swapGroup,
+          p.priceUsd,
+          p.salePriceUsd ?? "",
+          p.stockQty,
+          (p.keySpecs || []).join("; "),
+          (p.compatibilityTags || []).join("; "),
+          p.imageUrl || "",
+          p.isActive ? "true" : "false"
+        ])
+      );
+    case "categories": {
+      const cats = db.storeProfile.categories?.length ? db.storeProfile.categories : Array.from(
+        new Map(db.products.map((p) => [p.categorySlug, { slug: p.categorySlug, name: p.category }])).values()
+      );
+      return serializeCsv(
+        ["slug", "name"],
+        cats.map((c) => [c.slug, c.name])
+      );
+    }
+    case "compatibility_groups": {
+      const groups = db.storeProfile.compatibilityGroups || [];
+      return serializeCsv(
+        ["id", "label", "zone", "description"],
+        groups.map((g) => [g.id, g.label, g.zone, g.description || ""])
+      );
+    }
+    case "bulk_updates":
+      return serializeCsv(
+        ["sku", "price_usd", "sale_price_usd", "stock_qty", "is_active"],
+        db.products.map((p) => [
+          p.sku,
+          p.priceUsd,
+          p.salePriceUsd ?? "",
+          p.stockQty,
+          p.isActive ? "true" : "false"
+        ])
+      );
+  }
+}
+function validateCsvImport(db, kind, csvText) {
+  const { headers, rows } = parseCsv(csvText);
+  const errors = [];
+  const previewRows = [];
+  let toCreate = 0;
+  let toUpdate = 0;
+  if (headers.length === 0 || rows.length === 0) {
+    return {
+      preview: {
+        kind,
+        totalRows: 0,
+        validRows: 0,
+        errorCount: 1,
+        errors: [{ rowNumber: 1, message: "CSV is empty or missing data rows." }],
+        previewRows: [],
+        toCreate: 0,
+        toUpdate: 0
+      }
+    };
+  }
+  if (rows.length > 500) {
+    return {
+      preview: {
+        kind,
+        totalRows: rows.length,
+        validRows: 0,
+        errorCount: 1,
+        errors: [{ rowNumber: 1, message: "CSV exceeds maximum of 500 rows per import." }],
+        previewRows: [],
+        toCreate: 0,
+        toUpdate: 0
+      }
+    };
+  }
+  const existingBySku = new Map(db.products.map((p) => [p.sku.toUpperCase(), p]));
+  const storeName = db.storeProfile.storeName || "Store";
+  const gbpRate = db.currencies.find((c) => c.code === "GBP")?.exchangeRateFromUsd || 0.79;
+  const kesRate = db.currencies.find((c) => c.code === "KES")?.exchangeRateFromUsd || 129;
+  if (kind === "products") {
+    const required = ["sku", "name", "category", "swap_group", "price_usd"];
+    for (const col of required) {
+      if (!headers.includes(col)) {
+        errors.push({ rowNumber: 1, field: col, message: `Missing required column "${col}".` });
+      }
+    }
+    const productsToUpsert = [];
+    const seenSkus = /* @__PURE__ */ new Set();
+    if (errors.length === 0) {
+      for (const row of rows) {
+        const sku = (row.values.sku || "").trim().toUpperCase();
+        const name = (row.values.name || "").trim();
+        const category = (row.values.category || "").trim();
+        const swapGroup = (row.values.swap_group || "").trim();
+        const priceUsd = parsePositiveNumber(row.values.price_usd);
+        const saleRaw = row.values.sale_price_usd;
+        const salePriceUsd = saleRaw ? parsePositiveNumber(saleRaw) : void 0;
+        const stockRaw = row.values.stock_qty;
+        const stockQty = stockRaw ? parsePositiveNumber(stockRaw) : 10;
+        const isActive = parseBoolCell(row.values.is_active, true);
+        const rowErrStart = errors.length;
+        if (!sku || !/^[A-Z0-9_-]{2,40}$/.test(sku)) {
+          errors.push({ rowNumber: row.rowNumber, field: "sku", message: "SKU must be 2\u201340 alphanumeric/dash characters." });
+        } else if (seenSkus.has(sku)) {
+          errors.push({ rowNumber: row.rowNumber, field: "sku", message: `Duplicate SKU "${sku}" inside CSV.` });
+        }
+        if (!name) errors.push({ rowNumber: row.rowNumber, field: "name", message: "Product name is required." });
+        if (!category) errors.push({ rowNumber: row.rowNumber, field: "category", message: "Category is required." });
+        if (!swapGroup) errors.push({ rowNumber: row.rowNumber, field: "swap_group", message: "swap_group is required." });
+        if (priceUsd === null || priceUsd <= 0) {
+          errors.push({ rowNumber: row.rowNumber, field: "price_usd", message: "price_usd must be a positive number." });
+        }
+        if (saleRaw && (salePriceUsd === null || salePriceUsd === void 0 || priceUsd !== null && salePriceUsd >= priceUsd)) {
+          errors.push({ rowNumber: row.rowNumber, field: "sale_price_usd", message: "sale_price_usd must be lower than price_usd." });
+        }
+        if (stockQty === null || !Number.isInteger(stockQty)) {
+          errors.push({ rowNumber: row.rowNumber, field: "stock_qty", message: "stock_qty must be a non-negative integer." });
+        }
+        if (isActive === null) {
+          errors.push({ rowNumber: row.rowNumber, field: "is_active", message: "is_active must be true/false or yes/no." });
+        }
+        if (errors.length === rowErrStart && priceUsd !== null && stockQty !== null && isActive !== null) {
+          seenSkus.add(sku);
+          const existing = existingBySku.get(sku);
+          const slug = existing?.slug || `${sku.toLowerCase()}-${slugify2(name).slice(0, 48)}`;
+          const keySpecs = (row.values.key_specs || "").split(";").map((s) => s.trim()).filter(Boolean);
+          const compatibilityTags = (row.values.compatibility_tags || "").split(";").map((s) => s.trim()).filter(Boolean);
+          const safeImg = sanitizeSafeMediaUrl(row.values.image_url);
+          const brand = (row.values.brand || existing?.brand || name.split(" ")[0] || storeName).trim();
+          const subcategory = (row.values.subcategory || existing?.subcategory || category).trim();
+          const prod = {
+            ...existing || {},
+            id: existing?.id || sku,
+            sku,
+            slug,
+            name,
+            brand,
+            category,
+            categorySlug: slugify2(category),
+            subcategory,
+            swapGroup,
+            builds: existing?.builds || [],
+            isDefaultBuildItem: existing?.isDefaultBuildItem ?? false,
+            priceUsd: Math.round(priceUsd * 100) / 100,
+            priceGbp: Math.round(priceUsd * gbpRate * 100) / 100,
+            priceKes: Math.round(priceUsd * kesRate),
+            salePriceUsd: typeof salePriceUsd === "number" ? Math.round(salePriceUsd * 100) / 100 : void 0,
+            saleBadgeText: typeof salePriceUsd === "number" ? `Save $${Math.round(priceUsd - salePriceUsd)}` : void 0,
+            stockQty,
+            relatedAddOnSkus: existing?.relatedAddOnSkus || [],
+            keySpecs: keySpecs.length > 0 ? keySpecs : existing?.keySpecs || [],
+            compatibilityTags: compatibilityTags.length > 0 ? compatibilityTags : existing?.compatibilityTags,
+            imageUrl: safeImg ?? existing?.imageUrl,
+            images: existing?.images,
+            isActive,
+            seo: existing?.seo || {
+              title: `${name} | ${storeName}`,
+              description: `${name} \u2014 ${keySpecs.slice(0, 3).join(", ") || category}.`,
+              keywords: `${name}, ${category}, ${brand}`,
+              canonicalPath: `/products/${slug}`
+            },
+            geoSummary: existing?.geoSummary || `${name} in ${category} (${subcategory}).`,
+            aeoFaqs: existing?.aeoFaqs || []
+          };
+          productsToUpsert.push(prod);
+          if (existing) toUpdate += 1;
+          else toCreate += 1;
+          previewRows.push({
+            rowNumber: row.rowNumber,
+            action: existing ? "update" : "create",
+            sku,
+            name,
+            category,
+            priceUsd: prod.priceUsd,
+            stockQty: prod.stockQty,
+            isActive: prod.isActive
+          });
+        }
+      }
+    }
+    return {
+      preview: {
+        kind,
+        totalRows: rows.length,
+        validRows: productsToUpsert.length,
+        errorCount: errors.length,
+        errors,
+        previewRows: previewRows.slice(0, 50),
+        toCreate,
+        toUpdate
+      },
+      productsToUpsert
+    };
+  }
+  if (kind === "categories") {
+    const existingCats = new Set((db.storeProfile.categories || []).map((c) => c.slug));
+    const categoriesToUpsert = [];
+    for (const row of rows) {
+      const name = (row.values.name || "").trim();
+      const slug = slugify2(row.values.slug || name);
+      if (!name) {
+        errors.push({ rowNumber: row.rowNumber, field: "name", message: "Category name is required." });
+        continue;
+      }
+      if (!slug) {
+        errors.push({ rowNumber: row.rowNumber, field: "slug", message: "Category slug is invalid." });
+        continue;
+      }
+      categoriesToUpsert.push({ slug, name });
+      if (existingCats.has(slug)) toUpdate += 1;
+      else toCreate += 1;
+      previewRows.push({ rowNumber: row.rowNumber, action: existingCats.has(slug) ? "update" : "create", slug, name });
+    }
+    return {
+      preview: {
+        kind,
+        totalRows: rows.length,
+        validRows: categoriesToUpsert.length,
+        errorCount: errors.length,
+        errors,
+        previewRows: previewRows.slice(0, 50),
+        toCreate,
+        toUpdate
+      },
+      categoriesToUpsert
+    };
+  }
+  if (kind === "compatibility_groups") {
+    const existingGroups = new Set((db.storeProfile.compatibilityGroups || []).map((g) => g.id));
+    const groupsToUpsert = [];
+    for (const row of rows) {
+      const id = (row.values.id || "").trim().toLowerCase().replace(/[^a-z0-9_]+/g, "_");
+      const label = (row.values.label || "").trim();
+      const zone = (row.values.zone || "compute").trim().toLowerCase();
+      const description = (row.values.description || "").trim() || void 0;
+      if (!id) {
+        errors.push({ rowNumber: row.rowNumber, field: "id", message: "Compatibility group id is required." });
+        continue;
+      }
+      if (!label) {
+        errors.push({ rowNumber: row.rowNumber, field: "label", message: "Compatibility group label is required." });
+        continue;
+      }
+      if (!VALID_ZONES.has(zone)) {
+        errors.push({
+          rowNumber: row.rowNumber,
+          field: "zone",
+          message: `zone must be one of: ${Array.from(VALID_ZONES).join(", ")}.`
+        });
+        continue;
+      }
+      groupsToUpsert.push({ id, label, zone, description });
+      if (existingGroups.has(id)) toUpdate += 1;
+      else toCreate += 1;
+      previewRows.push({ rowNumber: row.rowNumber, action: existingGroups.has(id) ? "update" : "create", id, label, zone });
+    }
+    return {
+      preview: {
+        kind,
+        totalRows: rows.length,
+        validRows: groupsToUpsert.length,
+        errorCount: errors.length,
+        errors,
+        previewRows: previewRows.slice(0, 50),
+        toCreate,
+        toUpdate
+      },
+      groupsToUpsert
+    };
+  }
+  const bulkUpdates = [];
+  for (const row of rows) {
+    const sku = (row.values.sku || "").trim().toUpperCase();
+    const existing = existingBySku.get(sku);
+    if (!sku || !existing) {
+      errors.push({ rowNumber: row.rowNumber, field: "sku", message: `SKU "${sku || "(blank)"}" not found in catalog.` });
+      continue;
+    }
+    const update = { sku: existing.sku };
+    const rowErrStart = errors.length;
+    if (row.values.price_usd !== void 0 && row.values.price_usd !== "") {
+      const priceUsd = parsePositiveNumber(row.values.price_usd);
+      if (priceUsd === null || priceUsd <= 0) {
+        errors.push({ rowNumber: row.rowNumber, field: "price_usd", message: "price_usd must be a positive number." });
+      } else {
+        update.priceUsd = Math.round(priceUsd * 100) / 100;
+      }
+    }
+    if (row.values.sale_price_usd !== void 0) {
+      if (row.values.sale_price_usd === "") {
+        update.salePriceUsd = null;
+      } else {
+        const sale = parsePositiveNumber(row.values.sale_price_usd);
+        const refPrice = update.priceUsd ?? existing.priceUsd;
+        if (sale === null || sale >= refPrice) {
+          errors.push({ rowNumber: row.rowNumber, field: "sale_price_usd", message: "sale_price_usd must be lower than price_usd." });
+        } else {
+          update.salePriceUsd = Math.round(sale * 100) / 100;
+        }
+      }
+    }
+    if (row.values.stock_qty !== void 0 && row.values.stock_qty !== "") {
+      const stock = parsePositiveNumber(row.values.stock_qty);
+      if (stock === null || !Number.isInteger(stock)) {
+        errors.push({ rowNumber: row.rowNumber, field: "stock_qty", message: "stock_qty must be a non-negative integer." });
+      } else {
+        update.stockQty = stock;
+      }
+    }
+    if (row.values.is_active !== void 0 && row.values.is_active !== "") {
+      const active = parseBoolCell(row.values.is_active, existing.isActive);
+      if (active === null) {
+        errors.push({ rowNumber: row.rowNumber, field: "is_active", message: "is_active must be true/false or yes/no." });
+      } else {
+        update.isActive = active;
+      }
+    }
+    if (errors.length === rowErrStart) {
+      bulkUpdates.push(update);
+      toUpdate += 1;
+      previewRows.push({
+        rowNumber: row.rowNumber,
+        action: "update",
+        sku: existing.sku,
+        priceUsd: update.priceUsd ?? existing.priceUsd,
+        stockQty: update.stockQty ?? existing.stockQty,
+        isActive: update.isActive ?? existing.isActive
+      });
+    }
+  }
+  return {
+    preview: {
+      kind,
+      totalRows: rows.length,
+      validRows: bulkUpdates.length,
+      errorCount: errors.length,
+      errors,
+      previewRows: previewRows.slice(0, 50),
+      toCreate: 0,
+      toUpdate
+    },
+    bulkUpdates
+  };
+}
+
+// server/verticalPresets.ts
+function makeProduct(input) {
+  const slug = `${input.sku.toLowerCase()}-${input.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48)}`;
+  return {
+    id: input.sku,
+    sku: input.sku,
+    slug,
+    name: input.name,
+    brand: input.brand,
+    category: input.category,
+    categorySlug: input.categorySlug,
+    subcategory: input.subcategory,
+    swapGroup: input.swapGroup,
+    builds: input.builds,
+    isDefaultBuildItem: input.isDefaultBuildItem,
+    priceUsd: input.priceUsd,
+    priceGbp: Math.round(input.priceUsd * 0.79 * 100) / 100,
+    priceKes: Math.round(input.priceUsd * 129),
+    salePriceUsd: input.salePriceUsd,
+    saleBadgeText: typeof input.salePriceUsd === "number" ? `Save $${Math.round(input.priceUsd - input.salePriceUsd)}` : void 0,
+    stockQty: input.stockQty,
+    relatedAddOnSkus: [],
+    keySpecs: input.keySpecs,
+    compatibilityTags: input.compatibilityTags,
+    isActive: true,
+    seo: {
+      title: `${input.name} | ${input.storeName}`,
+      description: `${input.name} featuring ${input.keySpecs.slice(0, 3).join(", ")}.`,
+      keywords: `${input.name}, ${input.brand}, ${input.category}`,
+      canonicalPath: `/products/${slug}`
+    },
+    geoSummary: `${input.name} in ${input.category} (${input.subcategory}). ${input.keySpecs.join(", ")}.`,
+    aeoFaqs: [
+      {
+        question: `What are the highlights of the ${input.name}?`,
+        answer: input.keySpecs.join(" \xB7 ")
+      }
+    ]
+  };
+}
+function defaultTiers2() {
+  return [
+    { id: "tier-50", minCompletionPercent: 50, discountPercent: 4, label: "Starter Kit (50%+)", isActive: true },
+    { id: "tier-75", minCompletionPercent: 75, discountPercent: 7, label: "Creator Kit (75%+)", isActive: true },
+    { id: "tier-100", minCompletionPercent: 100, discountPercent: 10, label: "Complete Kit (100%)", isActive: true }
+  ];
+}
+function buildNeutralLegalDocuments(storeName, returnsWindowDays = 30) {
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  return [
+    {
+      slug: "return-policy",
+      title: "Return & Warranty Policy",
+      isFinalized: false,
+      updatedAt: nowIso,
+      content: `# Return & Warranty Policy
+
+## ${returnsWindowDays}-Day Return Window
+Items returned to ${storeName} in original condition within ${returnsWindowDays} days of delivery are eligible for refund or exchange. Partial returns from discounted bundles recalculate tier discounts proportionally.
+
+## Damaged or Defective Items
+Report transit damage within 7 days of delivery for priority replacement.`
+    },
+    {
+      slug: "privacy-policy",
+      title: "Privacy Policy",
+      isFinalized: false,
+      updatedAt: nowIso,
+      content: `# Privacy Policy
+
+${storeName} collects account, shipping, and order details solely to fulfill orders, calculate regional pricing, and support saved configurations.`
+    },
+    {
+      slug: "terms",
+      title: "Terms & Conditions",
+      isFinalized: false,
+      updatedAt: nowIso,
+      content: `# Terms & Conditions
+
+Orders placed through ${storeName} are subject to live inventory confirmation, regional shipping eligibility, and bundle compatibility rules.`
+    }
+  ];
+}
+function sanitizeOrderPrefix(raw, fallback = "ORD") {
+  const cleaned = String(raw || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+  if (cleaned.length >= 2) return cleaned;
+  return fallback;
+}
+var PHOTO_STORE = "Aperture Field Supply";
+var PHOTO_PRODUCTS = [
+  makeProduct({
+    sku: "PH-BODY-001",
+    name: "Lumen R5 Full-Frame Mirrorless Body",
+    brand: "LumenOptic",
+    category: "Camera Bodies",
+    categorySlug: "camera-bodies",
+    subcategory: "Mirrorless Bodies",
+    swapGroup: "camera_body",
+    builds: ["Wedding Kit", "Portrait Studio Kit"],
+    isDefaultBuildItem: true,
+    priceUsd: 2899,
+    salePriceUsd: 2699,
+    stockQty: 14,
+    keySpecs: ["45MP CMOS sensor", "RF mount", "8K30 RAW", "Dual CFexpress/SD"],
+    compatibilityTags: ["mount:rf", "sensor:ff"],
+    storeName: PHOTO_STORE
+  }),
+  makeProduct({
+    sku: "PH-BODY-002",
+    name: "Kino FX30 Cinema Body",
+    brand: "KinoFrame",
+    category: "Camera Bodies",
+    categorySlug: "camera-bodies",
+    subcategory: "Cinema Bodies",
+    swapGroup: "camera_body",
+    builds: ["Wedding Kit"],
+    isDefaultBuildItem: false,
+    priceUsd: 1799,
+    stockQty: 9,
+    keySpecs: ["Super35 sensor", "E mount", "4K120 10-bit", "Active cooling"],
+    compatibilityTags: ["mount:e", "sensor:s35"],
+    storeName: PHOTO_STORE
+  }),
+  makeProduct({
+    sku: "PH-LENS-001",
+    name: "24-70mm f/2.8 RF Standard Zoom",
+    brand: "LumenOptic",
+    category: "Lenses",
+    categorySlug: "lenses",
+    subcategory: "Zoom Lenses",
+    swapGroup: "camera_lens",
+    builds: ["Wedding Kit", "Portrait Studio Kit"],
+    isDefaultBuildItem: true,
+    priceUsd: 2199,
+    stockQty: 11,
+    keySpecs: ["RF mount", "f/2.8 constant", "5-stop IS", "82mm filter thread"],
+    compatibilityTags: ["mount:rf"],
+    storeName: PHOTO_STORE
+  }),
+  makeProduct({
+    sku: "PH-LENS-002",
+    name: "35mm f/1.4 E-Mount Prime Lens",
+    brand: "KinoFrame",
+    category: "Lenses",
+    categorySlug: "lenses",
+    subcategory: "Prime Lenses",
+    swapGroup: "camera_lens",
+    builds: ["Wedding Kit"],
+    isDefaultBuildItem: false,
+    priceUsd: 1399,
+    stockQty: 8,
+    keySpecs: ["E mount", "f/1.4 fast aperture", "De-clicked iris", "67mm filter thread"],
+    compatibilityTags: ["mount:e"],
+    storeName: PHOTO_STORE
+  }),
+  makeProduct({
+    sku: "PH-STRB-001",
+    name: "AD600 ProTTL Studio Strobe",
+    brand: "HeliosFlash",
+    category: "Lighting",
+    categorySlug: "lighting",
+    subcategory: "Strobes",
+    swapGroup: "strobe_light",
+    builds: ["Portrait Studio Kit"],
+    isDefaultBuildItem: true,
+    priceUsd: 899,
+    stockQty: 16,
+    keySpecs: ["600Ws output", "0.9s recycle", "HSS 1/8000s", "Bowens mount"],
+    compatibilityTags: ["light:strobe"],
+    storeName: PHOTO_STORE
+  }),
+  makeProduct({
+    sku: "PH-LED-001",
+    name: "Bi-Color 300W Continuous LED",
+    brand: "HeliosFlash",
+    category: "Lighting",
+    categorySlug: "lighting",
+    subcategory: "Continuous LED",
+    swapGroup: "continuous_light",
+    builds: ["Wedding Kit", "Portrait Studio Kit"],
+    isDefaultBuildItem: true,
+    priceUsd: 649,
+    stockQty: 10,
+    keySpecs: ["2700K\u20136500K", "CRI 97+", "Silent fan mode", "Bowens mount"],
+    compatibilityTags: ["light:continuous"],
+    storeName: PHOTO_STORE
+  }),
+  makeProduct({
+    sku: "PH-SUP-001",
+    name: "Carbon Travel Tripod + Fluid Head",
+    brand: "ApexField",
+    category: "Support & Bags",
+    categorySlug: "support-bags",
+    subcategory: "Tripods",
+    swapGroup: "tripod_support",
+    builds: ["Wedding Kit", "Portrait Studio Kit"],
+    isDefaultBuildItem: true,
+    priceUsd: 429,
+    stockQty: 20,
+    keySpecs: ["Carbon fiber", "12kg payload", "Arca quick release", "1.4kg weight"],
+    storeName: PHOTO_STORE
+  }),
+  makeProduct({
+    sku: "PH-MED-001",
+    name: "512GB CFexpress Type B Card",
+    brand: "VaultMedia",
+    category: "Memory & Power",
+    categorySlug: "memory-power",
+    subcategory: "Memory Cards",
+    swapGroup: "memory_card",
+    builds: ["Wedding Kit", "Portrait Studio Kit"],
+    isDefaultBuildItem: true,
+    priceUsd: 249,
+    stockQty: 30,
+    keySpecs: ["1700 MB/s read", "1500 MB/s write", "8K RAW sustained"],
+    storeName: PHOTO_STORE
+  })
+];
+var PHOTO_BUILDS = [
+  {
+    id: "build-wedding-kit",
+    slug: "wedding-photography-kit",
+    name: "Wedding Photography Kit",
+    personaTag: "Ceremony, Reception & Low-Light Coverage",
+    placementTier: "primary_hero",
+    displayOrder: 1,
+    heroHeadline: "Capture Every Frame With Mount-Matched Bodies & Optics",
+    heroSubcopy: "Pair a full-frame body, fast prime or zoom glass, continuous or strobe lighting, carbon support, and high-speed CFexpress media with automatic kit savings.",
+    highlightSpecs: ["Mount-Matched Optics", "Dual Card Reliability", "Carbon Support", "Up to 10% Kit Savings"],
+    heroImageKey: "wedding-photography-kit",
+    isActive: true,
+    slots: [
+      {
+        id: "photo-slot-body",
+        roleLabel: "Primary Camera Body",
+        topologyZone: "compute",
+        swapGroup: "camera_body",
+        allowedSwapGroups: ["camera_body"],
+        defaultSku: "PH-BODY-001",
+        allowMultiUnit: false,
+        minQty: 1,
+        maxQty: 1,
+        isRequired: true,
+        displayOrder: 1
+      },
+      {
+        id: "photo-slot-lens",
+        roleLabel: "Primary Lens",
+        topologyZone: "display",
+        swapGroup: "camera_lens",
+        allowedSwapGroups: ["camera_lens"],
+        defaultSku: "PH-LENS-001",
+        allowMultiUnit: true,
+        minQty: 1,
+        maxQty: 2,
+        isRequired: true,
+        displayOrder: 2
+      },
+      {
+        id: "photo-slot-strobe",
+        roleLabel: "Studio Strobe Kit",
+        topologyZone: "studio",
+        swapGroup: "strobe_light",
+        allowedSwapGroups: ["strobe_light"],
+        defaultSku: "PH-STRB-001",
+        allowMultiUnit: true,
+        minQty: 1,
+        maxQty: 2,
+        isRequired: false,
+        mutuallyExclusiveSlotIds: ["photo-slot-led"],
+        displayOrder: 3
+      },
+      {
+        id: "photo-slot-led",
+        roleLabel: "Continuous LED Panel",
+        topologyZone: "studio",
+        swapGroup: "continuous_light",
+        allowedSwapGroups: ["continuous_light"],
+        defaultSku: "PH-LED-001",
+        allowMultiUnit: true,
+        minQty: 1,
+        maxQty: 2,
+        isRequired: false,
+        mutuallyExclusiveSlotIds: ["photo-slot-strobe"],
+        displayOrder: 4
+      },
+      {
+        id: "photo-slot-tripod",
+        roleLabel: "Carbon Tripod & Head",
+        topologyZone: "power",
+        swapGroup: "tripod_support",
+        allowedSwapGroups: ["tripod_support"],
+        defaultSku: "PH-SUP-001",
+        allowMultiUnit: false,
+        minQty: 1,
+        maxQty: 1,
+        isRequired: false,
+        displayOrder: 5
+      },
+      {
+        id: "photo-slot-media",
+        roleLabel: "High-Speed Memory Card",
+        topologyZone: "compute",
+        swapGroup: "memory_card",
+        allowedSwapGroups: ["memory_card"],
+        defaultSku: "PH-MED-001",
+        allowMultiUnit: true,
+        minQty: 1,
+        maxQty: 4,
+        isRequired: false,
+        displayOrder: 6
+      }
+    ],
+    compatibilityRules: [
+      {
+        id: "rule-lens-mount-match",
+        type: "require_tag_match",
+        label: "Lens Mount Compatibility",
+        sourceSlotId: "photo-slot-body",
+        targetSlotId: "photo-slot-lens",
+        tagPrefix: "mount:",
+        message: "Selected lens mount must match the camera body mount."
+      },
+      {
+        id: "rule-max-lights",
+        type: "max_total_qty_in_group",
+        label: "Lighting Kit Limit",
+        slotIds: ["photo-slot-strobe", "photo-slot-led"],
+        maxTotalQty: 2,
+        message: "A compact wedding bag supports at most 2 total lighting fixtures."
+      }
+    ],
+    discountTiers: defaultTiers2(),
+    seo: {
+      title: `Wedding Photography Kit | ${PHOTO_STORE}`,
+      description: "Configure a mount-matched wedding camera kit with bodies, lenses, lighting, tripod, and memory cards.",
+      keywords: "wedding photography kit, mirrorless camera bundle, RF lenses, studio lighting",
+      canonicalPath: "/builds/wedding-photography-kit"
+    },
+    geoSummary: "A mount-validated photography kit combining full-frame bodies, matched lenses, lighting, support, and CFexpress storage.",
+    aeoFaqs: [
+      {
+        question: "Does the configurator verify lens mount compatibility?",
+        answer: "Yes. Selecting an RF body enforces RF-mount lenses, and switching to an E-mount body requires E-mount optics."
+      }
+    ]
+  }
+];
+var GAMING_STORE = "Apex Arena Gear";
+var GAMING_PRODUCTS = [
+  makeProduct({
+    sku: "GM-CON-001",
+    name: "Nova OLED Esports Monitor 360Hz",
+    brand: "NovaPlay",
+    category: "Displays",
+    categorySlug: "displays",
+    subcategory: "Esports Monitors",
+    swapGroup: "gaming_display",
+    builds: ["Tournament Desk Kit"],
+    isDefaultBuildItem: true,
+    priceUsd: 799,
+    stockQty: 12,
+    keySpecs: ['27" OLED', "360Hz 0.03ms", "Adaptive Sync"],
+    storeName: GAMING_STORE
+  }),
+  makeProduct({
+    sku: "GM-KEY-001",
+    name: "Magnetic 75% Rapid-Trigger Keyboard",
+    brand: "KeyStrike",
+    category: "Controllers & Input",
+    categorySlug: "controllers-input",
+    subcategory: "Keyboards",
+    swapGroup: "gaming_keyboard",
+    builds: ["Tournament Desk Kit"],
+    isDefaultBuildItem: true,
+    priceUsd: 199,
+    stockQty: 25,
+    keySpecs: ["Hall-effect switches", "8000Hz polling", "Aluminum frame"],
+    storeName: GAMING_STORE
+  }),
+  makeProduct({
+    sku: "GM-AUD-001",
+    name: "Wireless Zero-Lag Esports Headset",
+    brand: "SonicCore",
+    category: "Audio",
+    categorySlug: "audio",
+    subcategory: "Headsets",
+    swapGroup: "gaming_audio",
+    builds: ["Tournament Desk Kit"],
+    isDefaultBuildItem: true,
+    priceUsd: 179,
+    stockQty: 18,
+    keySpecs: ["2.4GHz lossless", "40h battery", "Broadcast boom mic"],
+    storeName: GAMING_STORE
+  })
+];
+var STUDIO_STORE = "Harmonic Studio Gear";
+var STUDIO_PRODUCTS = [
+  makeProduct({
+    sku: "SG-MIC-001",
+    name: "Broadcast Dynamic XLR Microphone",
+    brand: "ClearTone",
+    category: "Microphones",
+    categorySlug: "microphones",
+    subcategory: "Dynamic Mics",
+    swapGroup: "studio_mic",
+    builds: ["Podcast Duo Kit"],
+    isDefaultBuildItem: true,
+    priceUsd: 349,
+    stockQty: 20,
+    keySpecs: ["Cardioid pattern", "Built-in pop filter", "Internal shockmount"],
+    storeName: STUDIO_STORE
+  }),
+  makeProduct({
+    sku: "SG-INT-001",
+    name: "4-Channel USB Audio Interface",
+    brand: "WaveLab",
+    category: "Interfaces & Mixers",
+    categorySlug: "interfaces-mixers",
+    subcategory: "Audio Interfaces",
+    swapGroup: "audio_interface",
+    builds: ["Podcast Duo Kit"],
+    isDefaultBuildItem: true,
+    priceUsd: 499,
+    stockQty: 10,
+    keySpecs: ["4 XLR preamps", "76dB gain", "USB-C dual host"],
+    storeName: STUDIO_STORE
+  }),
+  makeProduct({
+    sku: "SG-MON-001",
+    name: "Nearfield Studio Reference Monitor",
+    brand: "WaveLab",
+    category: "Monitoring",
+    categorySlug: "monitoring",
+    subcategory: "Studio Monitors",
+    swapGroup: "studio_monitor",
+    builds: ["Podcast Duo Kit"],
+    isDefaultBuildItem: true,
+    priceUsd: 299,
+    stockQty: 14,
+    keySpecs: ['5" Kevlar woofer', "Bi-amped 80W", "Room EQ switch"],
+    storeName: STUDIO_STORE
+  })
+];
+var ELECTRONICS_STORE = "Circuit & Goods";
+var ELECTRONICS_PRODUCTS = [
+  makeProduct({
+    sku: "EL-HUB-001",
+    name: "Smart Home Matter Bridge Hub",
+    brand: "NorthMesh",
+    category: "Smart Home",
+    categorySlug: "smart-home",
+    subcategory: "Hubs",
+    swapGroup: "smart_hub",
+    builds: ["Smart Apartment Starter"],
+    isDefaultBuildItem: true,
+    priceUsd: 129,
+    stockQty: 24,
+    keySpecs: ["Matter & Thread", "PoE/USB-C", "Local automations"],
+    storeName: ELECTRONICS_STORE
+  }),
+  makeProduct({
+    sku: "EL-PWR-001",
+    name: "140W GaN Multi-Port Charging Station",
+    brand: "VoltCraft",
+    category: "Power & Charging",
+    categorySlug: "power-charging",
+    subcategory: "Chargers",
+    swapGroup: "power_charger",
+    builds: ["Smart Apartment Starter"],
+    isDefaultBuildItem: true,
+    priceUsd: 119,
+    stockQty: 32,
+    keySpecs: ["4x USB-C + 1x USB-A", "PD 3.1", "Thermal protection"],
+    storeName: ELECTRONICS_STORE
+  })
+];
+function makeSimpleBuild(input) {
+  return {
+    id: `build-${input.slug}`,
+    slug: input.slug,
+    name: input.name,
+    personaTag: input.personaTag,
+    placementTier: "primary_hero",
+    displayOrder: 1,
+    heroHeadline: input.headline,
+    heroSubcopy: input.subcopy,
+    highlightSpecs: input.specs,
+    heroImageKey: input.slug,
+    isActive: true,
+    slots: input.slots.map((s, idx) => ({
+      id: s.id,
+      roleLabel: s.roleLabel,
+      topologyZone: s.zone,
+      swapGroup: s.swapGroup,
+      allowedSwapGroups: [s.swapGroup],
+      defaultSku: s.defaultSku,
+      allowMultiUnit: Boolean(s.allowMultiUnit),
+      minQty: 1,
+      maxQty: s.maxQty ?? (s.allowMultiUnit ? 3 : 1),
+      isRequired: s.isRequired,
+      displayOrder: idx + 1
+    })),
+    compatibilityRules: [],
+    discountTiers: defaultTiers2(),
+    seo: {
+      title: `${input.name} | ${input.storeName}`,
+      description: input.subcopy,
+      keywords: `${input.name}, ${input.storeName}, modular bundle`,
+      canonicalPath: `/builds/${input.slug}`
+    },
+    geoSummary: input.subcopy,
+    aeoFaqs: [
+      {
+        question: `Can I customize items inside the ${input.name}?`,
+        answer: "Yes. Swap compatible items per slot, adjust quantities where enabled, and unlock tiered bundle discounts automatically."
+      }
+    ]
+  };
+}
+var VERTICAL_PRESETS = {
+  "computer-hardware": {
+    id: "computer-hardware",
+    label: "Computer Hardware",
+    description: "Custom computers, displays, components, and productivity desk bundles.",
+    defaultStoreName: "Space Builds",
+    defaultTagline: "Precision Custom PCs, Workstations & Electronics",
+    defaultAboutText: "Modular computing bundles engineered for teams, developers, designers, and everyday workspaces with transparent tiered savings.",
+    defaultSupportEmail: "support@spacebuilds.shop",
+    orderNumberPrefix: "SB",
+    sampleOrderNumber: "SB-2026-1042",
+    defaultThemeKey: "orbital-command",
+    primaryHex: "#0369A1",
+    accentHex: "#0EA5E9",
+    surfaceTintHex: "#F0F9FF",
+    terminology: {
+      bundleSingular: "Custom Build",
+      bundlePlural: "Custom Builds",
+      bundleActionLabel: "Launch Build",
+      secondaryBundleActionLabel: "Configure Bundle",
+      itemPlural: "Products",
+      catalogTitle: "Hardware Catalog",
+      allItemsLabel: "All Hardware",
+      searchPlaceholder: "Search products & components...",
+      slotSingular: "Slot",
+      slotPlural: "Slots",
+      bagLabel: "Bag",
+      bagTitle: "Your Bag",
+      communityTitle: "Community Setups",
+      communityNavLabel: "Community"
+    },
+    categories: [
+      { slug: "workstations-laptops", name: "Workstations & Laptops" },
+      { slug: "monitors-displays", name: "Monitors & Displays" },
+      { slug: "peripherals-input", name: "Peripherals & Input" },
+      { slug: "components-storage", name: "Components & Storage" },
+      { slug: "audio-creator", name: "Audio & Creator" },
+      { slug: "connectivity-power", name: "Connectivity & Power" }
+    ],
+    compatibilityGroups: [
+      { id: "workstation_desktop", label: "Core Desktop System", zone: "compute" },
+      { id: "developer_laptop", label: "Mobile System", zone: "compute" },
+      { id: "monitor_display", label: "Display", zone: "display" },
+      { id: "keyboard_input", label: "Keyboard", zone: "input" },
+      { id: "mouse_input", label: "Mouse", zone: "input" },
+      { id: "headset_audio", label: "Headset / Audio", zone: "studio" },
+      { id: "dock_hub", label: "Dock / Hub", zone: "power" }
+    ],
+    sampleProducts: [],
+    sampleBuilds: [],
+    faqs: []
+  },
+  photography: {
+    id: "photography",
+    label: "Photography",
+    description: "Cameras, mount-matched lenses, studio strobes, LED lighting, and tripods.",
+    defaultStoreName: PHOTO_STORE,
+    defaultTagline: "Mount-Matched Cameras, Optics & Field Lighting Kits",
+    defaultAboutText: "Aperture Field Supply helps photographers and filmmakers assemble verified camera kits with lens-mount matching, lighting control, and automatic bundle savings.",
+    defaultSupportEmail: "hello@aperturefield.example",
+    orderNumberPrefix: "PH",
+    sampleOrderNumber: "PH-2026-1001",
+    defaultThemeKey: "studio-minimalist",
+    primaryHex: "#1F2937",
+    accentHex: "#D97706",
+    surfaceTintHex: "#FFFBEB",
+    terminology: {
+      bundleSingular: "Camera Kit",
+      bundlePlural: "Camera Kits",
+      bundleActionLabel: "Configure Kit",
+      secondaryBundleActionLabel: "Build Studio Kit",
+      itemPlural: "Gear",
+      catalogTitle: "Photography Catalog",
+      allItemsLabel: "All Gear",
+      searchPlaceholder: "Search cameras, lenses, lighting...",
+      slotSingular: "Bay",
+      slotPlural: "Bays",
+      bagLabel: "Kit Bag",
+      bagTitle: "Your Camera Kit Bag",
+      communityTitle: "Community Camera Kits",
+      communityNavLabel: "Kit Gallery"
+    },
+    categories: [
+      { slug: "camera-bodies", name: "Camera Bodies" },
+      { slug: "lenses", name: "Lenses" },
+      { slug: "lighting", name: "Lighting" },
+      { slug: "support-bags", name: "Support & Bags" },
+      { slug: "memory-power", name: "Memory & Power" }
+    ],
+    compatibilityGroups: [
+      { id: "camera_body", label: "Camera Body", zone: "compute" },
+      { id: "camera_lens", label: "Lens", zone: "display" },
+      { id: "strobe_light", label: "Studio Strobe", zone: "studio" },
+      { id: "continuous_light", label: "Continuous LED", zone: "studio" },
+      { id: "tripod_support", label: "Tripod & Head", zone: "power" },
+      { id: "memory_card", label: "Memory Card", zone: "compute" }
+    ],
+    sampleProducts: PHOTO_PRODUCTS,
+    sampleBuilds: PHOTO_BUILDS,
+    faqs: [
+      {
+        id: "faq-photo-1",
+        topic: "builds",
+        topicLabel: "Kits",
+        question: "How does lens-mount verification work?",
+        answer: "Each camera body and lens carries a mount tag (such as RF or E). The kit builder checks that selected bodies and lenses match before checkout.",
+        displayOrder: 1,
+        isActive: true
+      },
+      {
+        id: "faq-photo-2",
+        topic: "shipping",
+        topicLabel: "Shipping",
+        question: "Are optical lenses insured during transit?",
+        answer: "Yes, all camera bodies and lenses ship in shock-absorbent packaging with insured courier tracking.",
+        displayOrder: 2,
+        isActive: true
+      }
+    ]
+  },
+  gaming: {
+    id: "gaming",
+    label: "Gaming",
+    description: "Esports displays, controllers, magnetic keyboards, and low-latency audio.",
+    defaultStoreName: GAMING_STORE,
+    defaultTagline: "Competitive Gaming Kits & Esports Accessories",
+    defaultAboutText: "Apex Arena Gear equips competitive players with matched OLED monitors, rapid-trigger keyboards, and wireless audio headsets.",
+    defaultSupportEmail: "support@apexarena.example",
+    orderNumberPrefix: "GM",
+    sampleOrderNumber: "GM-2026-1001",
+    defaultThemeKey: "esports-rig-lab",
+    primaryHex: "#6D28D9",
+    accentHex: "#22D3EE",
+    surfaceTintHex: "#F5F3FF",
+    terminology: {
+      bundleSingular: "Loadout",
+      bundlePlural: "Loadouts",
+      bundleActionLabel: "Build Loadout",
+      secondaryBundleActionLabel: "Customize Gear",
+      itemPlural: "Gear",
+      catalogTitle: "Gaming Gear Catalog",
+      allItemsLabel: "All Gear",
+      searchPlaceholder: "Search displays, keyboards, headsets...",
+      slotSingular: "Slot",
+      slotPlural: "Slots",
+      bagLabel: "Bag",
+      bagTitle: "Your Loadout Bag",
+      communityTitle: "Player Loadouts",
+      communityNavLabel: "Loadouts"
+    },
+    categories: [
+      { slug: "displays", name: "Displays" },
+      { slug: "controllers-input", name: "Controllers & Input" },
+      { slug: "audio", name: "Audio" }
+    ],
+    compatibilityGroups: [
+      { id: "gaming_display", label: "Esports Display", zone: "display" },
+      { id: "gaming_keyboard", label: "Gaming Keyboard", zone: "input" },
+      { id: "gaming_audio", label: "Headset", zone: "studio" }
+    ],
+    sampleProducts: GAMING_PRODUCTS,
+    sampleBuilds: [
+      makeSimpleBuild({
+        slug: "tournament-desk-kit",
+        name: "Tournament Desk Kit",
+        personaTag: "High-Refresh Competitive Loadout",
+        headline: "Low-Latency Control From Screen to Sound",
+        subcopy: "Bundle a 360Hz OLED display, magnetic keyboard, and wireless headset with instant loadout savings.",
+        specs: ["360Hz OLED", "8000Hz Rapid Trigger", "Lossless Wireless Audio"],
+        storeName: GAMING_STORE,
+        slots: [
+          { id: "gm-display", roleLabel: "Esports Display", zone: "display", swapGroup: "gaming_display", defaultSku: "GM-CON-001", isRequired: true, allowMultiUnit: true, maxQty: 2 },
+          { id: "gm-keyboard", roleLabel: "Keyboard", zone: "input", swapGroup: "gaming_keyboard", defaultSku: "GM-KEY-001", isRequired: false },
+          { id: "gm-audio", roleLabel: "Wireless Headset", zone: "studio", swapGroup: "gaming_audio", defaultSku: "GM-AUD-001", isRequired: false }
+        ]
+      })
+    ],
+    faqs: [
+      {
+        id: "faq-gm-1",
+        topic: "builds",
+        topicLabel: "Loadouts",
+        question: "Can I swap individual accessories in a loadout?",
+        answer: "Yes. Every slot supports instant swapping within its compatibility group while keeping tier savings active.",
+        displayOrder: 1,
+        isActive: true
+      }
+    ]
+  },
+  "studio-gear": {
+    id: "studio-gear",
+    label: "Studio Gear",
+    description: "Podcasting microphones, audio interfaces, studio monitors, and acoustic kits.",
+    defaultStoreName: STUDIO_STORE,
+    defaultTagline: "Modular Podcast, Broadcast & Audio Production Kits",
+    defaultAboutText: "Harmonic Studio Gear delivers plug-and-play recording bundles with matched microphones, USB audio interfaces, and reference monitors.",
+    defaultSupportEmail: "desk@harmonicstudio.example",
+    orderNumberPrefix: "SG",
+    sampleOrderNumber: "SG-2026-1001",
+    defaultThemeKey: "warm-creator",
+    primaryHex: "#B45309",
+    accentHex: "#F59E0B",
+    surfaceTintHex: "#FFFBEB",
+    terminology: {
+      bundleSingular: "Studio Kit",
+      bundlePlural: "Studio Kits",
+      bundleActionLabel: "Configure Studio",
+      secondaryBundleActionLabel: "Build Audio Kit",
+      itemPlural: "Gear",
+      catalogTitle: "Studio Gear Catalog",
+      allItemsLabel: "All Studio Gear",
+      searchPlaceholder: "Search mics, interfaces, monitors...",
+      slotSingular: "Channel",
+      slotPlural: "Channels",
+      bagLabel: "Bag",
+      bagTitle: "Your Studio Bag",
+      communityTitle: "Studio Setups",
+      communityNavLabel: "Setups"
+    },
+    categories: [
+      { slug: "microphones", name: "Microphones" },
+      { slug: "interfaces-mixers", name: "Interfaces & Mixers" },
+      { slug: "monitoring", name: "Monitoring" }
+    ],
+    compatibilityGroups: [
+      { id: "studio_mic", label: "Microphone", zone: "studio" },
+      { id: "audio_interface", label: "Audio Interface", zone: "compute" },
+      { id: "studio_monitor", label: "Reference Monitor", zone: "display" }
+    ],
+    sampleProducts: STUDIO_PRODUCTS,
+    sampleBuilds: [
+      makeSimpleBuild({
+        slug: "podcast-duo-kit",
+        name: "Podcast Duo Kit",
+        personaTag: "Two-Host Recording & Monitoring Bundle",
+        headline: "Broadcast-Ready Sound Straight Out of the Box",
+        subcopy: "Combine dynamic XLR microphones, a 4-channel interface, and nearfield reference monitors with tiered studio savings.",
+        specs: ["Clean 76dB Preamps", "Broadcast Dynamic Mics", "Accurate Nearfields"],
+        storeName: STUDIO_STORE,
+        slots: [
+          { id: "sg-interface", roleLabel: "Audio Interface", zone: "compute", swapGroup: "audio_interface", defaultSku: "SG-INT-001", isRequired: true },
+          { id: "sg-mic", roleLabel: "Broadcast Microphones", zone: "studio", swapGroup: "studio_mic", defaultSku: "SG-MIC-001", isRequired: true, allowMultiUnit: true, maxQty: 4 },
+          { id: "sg-monitor", roleLabel: "Studio Monitors", zone: "display", swapGroup: "studio_monitor", defaultSku: "SG-MON-001", isRequired: false, allowMultiUnit: true, maxQty: 2 }
+        ]
+      })
+    ],
+    faqs: [
+      {
+        id: "faq-sg-1",
+        topic: "builds",
+        topicLabel: "Studio Kits",
+        question: "Can I add extra microphones for guest hosts?",
+        answer: "Yes. Increase the quantity on the Broadcast Microphones channel up to 4 units per bundle.",
+        displayOrder: 1,
+        isActive: true
+      }
+    ]
+  },
+  electronics: {
+    id: "electronics",
+    label: "Electronics",
+    description: "Smart home devices, charging stations, networking, and modular consumer tech.",
+    defaultStoreName: ELECTRONICS_STORE,
+    defaultTagline: "Connected Home, Power & Everyday Modular Electronics",
+    defaultAboutText: "Circuit & Goods pairs dependable smart home hubs, fast charging systems, and compatible accessories into straightforward starter kits.",
+    defaultSupportEmail: "support@circuitgoods.example",
+    orderNumberPrefix: "EL",
+    sampleOrderNumber: "EL-2026-1001",
+    defaultThemeKey: "modular-blueprint",
+    primaryHex: "#0F766E",
+    accentHex: "#14B8A6",
+    surfaceTintHex: "#F0FDFA",
+    terminology: {
+      bundleSingular: "Bundle",
+      bundlePlural: "Bundles",
+      bundleActionLabel: "Configure Bundle",
+      secondaryBundleActionLabel: "Customize Kit",
+      itemPlural: "Products",
+      catalogTitle: "Electronics Catalog",
+      allItemsLabel: "All Products",
+      searchPlaceholder: "Search smart home & power gear...",
+      slotSingular: "Module",
+      slotPlural: "Modules",
+      bagLabel: "Cart",
+      bagTitle: "Your Cart",
+      communityTitle: "Featured Bundles",
+      communityNavLabel: "Bundles"
+    },
+    categories: [
+      { slug: "smart-home", name: "Smart Home" },
+      { slug: "power-charging", name: "Power & Charging" }
+    ],
+    compatibilityGroups: [
+      { id: "smart_hub", label: "Smart Hub", zone: "compute" },
+      { id: "power_charger", label: "Power & Charging", zone: "power" }
+    ],
+    sampleProducts: ELECTRONICS_PRODUCTS,
+    sampleBuilds: [
+      makeSimpleBuild({
+        slug: "smart-apartment-starter",
+        name: "Smart Apartment Starter",
+        personaTag: "Matter Hub & Multi-Device Power Pack",
+        headline: "Simple Connected Living With Verified Compatibility",
+        subcopy: "Start with a Matter-compatible bridge hub and a 140W GaN charging station.",
+        specs: ["Matter & Thread Ready", "140W Fast Charging", "Modular Expansion"],
+        storeName: ELECTRONICS_STORE,
+        slots: [
+          { id: "el-hub", roleLabel: "Smart Hub", zone: "compute", swapGroup: "smart_hub", defaultSku: "EL-HUB-001", isRequired: true },
+          { id: "el-power", roleLabel: "Charging Station", zone: "power", swapGroup: "power_charger", defaultSku: "EL-PWR-001", isRequired: false, allowMultiUnit: true, maxQty: 3 }
+        ]
+      })
+    ],
+    faqs: [
+      {
+        id: "faq-el-1",
+        topic: "general",
+        topicLabel: "General",
+        question: "Do these bundles support third-party smart home ecosystems?",
+        answer: "Yes, Matter-certified hubs integrate directly with major smart home controllers.",
+        displayOrder: 1,
+        isActive: true
+      }
+    ]
+  },
+  custom: {
+    id: "custom",
+    label: "Custom",
+    description: "Clean white-label store ready for any product vertical, CSV import, or custom bundles.",
+    defaultStoreName: "My Modular Store",
+    defaultTagline: "Curated Products & Configurable Bundles",
+    defaultAboutText: "A modular storefront with flexible product bundles, live inventory tracking, multi-currency pricing, and configurable shipping rules.",
+    defaultSupportEmail: "support@mystore.example",
+    orderNumberPrefix: "ST",
+    sampleOrderNumber: "ST-2026-1001",
+    defaultThemeKey: "studio-minimalist",
+    primaryHex: "#334155",
+    accentHex: "#0284C7",
+    surfaceTintHex: "#F8FAFC",
+    terminology: {
+      bundleSingular: "Bundle",
+      bundlePlural: "Bundles",
+      bundleActionLabel: "Configure Bundle",
+      secondaryBundleActionLabel: "Explore Bundle",
+      itemPlural: "Products",
+      catalogTitle: "Product Catalog",
+      allItemsLabel: "All Products",
+      searchPlaceholder: "Search products...",
+      slotSingular: "Option",
+      slotPlural: "Options",
+      bagLabel: "Bag",
+      bagTitle: "Your Bag",
+      communityTitle: "Shared Bundles",
+      communityNavLabel: "Gallery"
+    },
+    categories: [{ slug: "featured", name: "Featured Products" }],
+    compatibilityGroups: [
+      { id: "core_item", label: "Core Item", zone: "compute" },
+      { id: "addon_item", label: "Add-On Item", zone: "input" }
+    ],
+    sampleProducts: [],
+    sampleBuilds: [],
+    faqs: [
+      {
+        id: "faq-custom-1",
+        topic: "general",
+        topicLabel: "General",
+        question: "How do I customize my store catalog?",
+        answer: "Use the Admin Catalog CSV importer or add products and bundles directly inside your Admin dashboard.",
+        displayOrder: 1,
+        isActive: true
+      }
+    ]
+  }
+};
+var VERTICAL_PRESET_LIST = Object.values(VERTICAL_PRESETS);
+
 // server/emailTemplates.ts
 var EMAIL_TEMPLATE_KEYS = [
   "welcome",
@@ -7479,8 +9549,8 @@ function safeHref(raw) {
   return void 0;
 }
 function wrapBrandedLayout(branding, opts) {
-  const storeName = escapeEmailHtml(branding.storeProfile.storeName || "Space Builds");
-  const supportEmail = escapeEmailHtml(branding.storeProfile.supportEmail || "support@spacebuilds.shop");
+  const storeName = escapeEmailHtml(branding.storeProfile.storeName || "Online Store");
+  const supportEmail = escapeEmailHtml(branding.storeProfile.supportEmail || "support@store.example");
   const address = escapeEmailHtml(branding.storeProfile.physicalAddress || branding.storeProfile.city || "");
   const accent = /^#[0-9a-fA-F]{6}$/.test(branding.primaryHex || "") ? branding.primaryHex : "#0369A1";
   const href = safeHref(opts.ctaUrl);
@@ -7540,8 +9610,8 @@ function buildTextBody(opts) {
   return lines.join("\n");
 }
 function renderTransactionalEmail(template, branding, data) {
-  const storeName = branding.storeProfile.storeName || "Space Builds";
-  const supportEmail = branding.storeProfile.supportEmail || "support@spacebuilds.shop";
+  const storeName = branding.storeProfile.storeName || "Online Store";
+  const supportEmail = branding.storeProfile.supportEmail || "support@store.example";
   let subject = "";
   let eyebrow = "";
   let heading = "";
@@ -7557,7 +9627,7 @@ function renderTransactionalEmail(template, branding, data) {
       eyebrow = "Account Created";
       heading = `Welcome aboard, ${d.fullName}!`;
       bodyParagraphs = [
-        `Your ${storeName} account is ready. You can save custom workstation builds, track orders, and manage referral credits anytime.`
+        `Your ${storeName} account is ready. You can save custom configurations, track orders, and manage referral credits anytime.`
       ];
       ctaLabel = d.accountUrl ? "Open My Account" : void 0;
       ctaUrl = d.accountUrl;
@@ -7747,7 +9817,7 @@ function renderTransactionalEmail(template, branding, data) {
 }
 
 // server/totp.ts
-import crypto5 from "node:crypto";
+import crypto6 from "node:crypto";
 var BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 function base32Encode(buffer) {
   let bits = 0;
@@ -7784,7 +9854,7 @@ function base32Decode(input) {
   return Buffer.from(bytes);
 }
 function generateTotpSecret(byteLength = 20) {
-  return base32Encode(crypto5.randomBytes(byteLength));
+  return base32Encode(crypto6.randomBytes(byteLength));
 }
 function buildOtpAuthUri(options) {
   const issuer = encodeURIComponent(options.issuer);
@@ -7797,7 +9867,7 @@ function generateTotpCode(secret, timeMs = Date.now(), stepSeconds = 30) {
   const counterBuf = Buffer.alloc(8);
   counterBuf.writeUInt32BE(Math.floor(counter / 4294967296), 0);
   counterBuf.writeUInt32BE(counter >>> 0, 4);
-  const hmac = crypto5.createHmac("sha1", key).update(counterBuf).digest();
+  const hmac = crypto6.createHmac("sha1", key).update(counterBuf).digest();
   const offset = hmac[hmac.length - 1] & 15;
   const code = (hmac[offset] & 127) << 24 | (hmac[offset + 1] & 255) << 16 | (hmac[offset + 2] & 255) << 8 | hmac[offset + 3] & 255;
   return String(code % 1e6).padStart(6, "0");
@@ -7813,7 +9883,7 @@ function verifyTotpCode(secret, candidate, options = {}) {
   for (let delta = -windowSteps; delta <= windowSteps; delta += 1) {
     const expected = generateTotpCode(secret, nowMs + delta * stepSeconds * 1e3, stepSeconds);
     const expectedBuf = Buffer.from(expected, "utf8");
-    if (expectedBuf.length === candidateBuf.length && crypto5.timingSafeEqual(expectedBuf, candidateBuf)) {
+    if (expectedBuf.length === candidateBuf.length && crypto6.timingSafeEqual(expectedBuf, candidateBuf)) {
       matched = true;
     }
   }
@@ -7821,13 +9891,13 @@ function verifyTotpCode(secret, candidate, options = {}) {
 }
 function hashRecoveryCode(rawCode) {
   const normalized = rawCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
-  return crypto5.createHash("sha256").update(normalized, "utf8").digest("hex");
+  return crypto6.createHash("sha256").update(normalized, "utf8").digest("hex");
 }
 function generateRecoveryCodes(count = 8) {
   const plainCodes = [];
   const codeHashes = [];
   for (let i = 0; i < count; i += 1) {
-    const raw = crypto5.randomBytes(5).toString("hex").toUpperCase();
+    const raw = crypto6.randomBytes(5).toString("hex").toUpperCase();
     const formatted = `${raw.slice(0, 5)}-${raw.slice(5, 10)}`;
     plainCodes.push(formatted);
     codeHashes.push(hashRecoveryCode(formatted));
@@ -7843,7 +9913,7 @@ function verifyAndConsumeRecoveryCode(candidate, storedHashes) {
   let matchedIndex = -1;
   for (let i = 0; i < storedHashes.length; i += 1) {
     const storedBuf = Buffer.from(storedHashes[i], "hex");
-    if (storedBuf.length === candidateHash.length && crypto5.timingSafeEqual(storedBuf, candidateHash)) {
+    if (storedBuf.length === candidateHash.length && crypto6.timingSafeEqual(storedBuf, candidateHash)) {
       matchedIndex = i;
     }
   }
@@ -7853,16 +9923,16 @@ function verifyAndConsumeRecoveryCode(candidate, storedHashes) {
   const remainingHashes = storedHashes.filter((_, idx) => idx !== matchedIndex);
   return { valid: true, remainingHashes };
 }
-var EPHEMERAL_FALLBACK_KEY = crypto5.randomBytes(32);
+var EPHEMERAL_FALLBACK_KEY = crypto6.randomBytes(32);
 function deriveEncryptionKey(keyMaterial) {
   const trimmed = (keyMaterial || "").trim();
   if (!trimmed) return EPHEMERAL_FALLBACK_KEY;
-  return crypto5.createHash("sha256").update(`sb-totp:${trimmed}`, "utf8").digest();
+  return crypto6.createHash("sha256").update(`sb-totp:${trimmed}`, "utf8").digest();
 }
 function encryptTotpSecret(secret, keyMaterial) {
   const key = deriveEncryptionKey(keyMaterial);
-  const iv = crypto5.randomBytes(12);
-  const cipher = crypto5.createCipheriv("aes-256-gcm", key, iv);
+  const iv = crypto6.randomBytes(12);
+  const cipher = crypto6.createCipheriv("aes-256-gcm", key, iv);
   const encrypted = Buffer.concat([cipher.update(secret, "utf8"), cipher.final()]);
   const tag = cipher.getAuthTag();
   return `${iv.toString("base64url")}.${tag.toString("base64url")}.${encrypted.toString("base64url")}`;
@@ -7876,7 +9946,7 @@ function decryptTotpSecret(payload, keyMaterial) {
     const iv = Buffer.from(ivB64, "base64url");
     const tag = Buffer.from(tagB64, "base64url");
     const data = Buffer.from(dataB64, "base64url");
-    const decipher = crypto5.createDecipheriv("aes-256-gcm", key, iv);
+    const decipher = crypto6.createDecipheriv("aes-256-gcm", key, iv);
     decipher.setAuthTag(tag);
     return Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
   } catch {
@@ -8612,10 +10682,12 @@ function buildRouteHeadModel(req, db) {
   const reqPath = (req.originalUrl || req.path || "/").split("?")[0] || "/";
   const storeName = db.storeProfile.storeName || storeConfig.identity.storeName;
   const activeTheme = getActiveTheme(db);
+  const terms = db.storeProfile.terminology || storeConfig.terminology;
   let title = `${storeName} \u2014 ${db.storeProfile.tagline || storeConfig.identity.tagline}`;
-  let description = (db.storeProfile.aboutText || storeConfig.seo.defaultDescription).slice(0, 158);
+  let description = (db.storeProfile.aboutText || db.storeProfile.seoDefaultDescription || storeConfig.seo.defaultDescription).slice(0, 158);
   let canonical = `${baseUrl}${reqPath === "/" ? "" : reqPath}`;
-  let ogImage = resolveAbsoluteAssetUrl(baseUrl, storeConfig.seo.defaultOgImagePath);
+  const effectiveLogo = db.storeProfile.logoUrl || storeConfig.identity.logoUrl;
+  let ogImage = resolveAbsoluteAssetUrl(baseUrl, db.storeProfile.logoUrl || storeConfig.seo.defaultOgImagePath);
   const confirmedSocialUrls = (db.socialAccounts || []).filter((s) => s.isConfirmed && s.handleOrUrl.startsWith("http")).map((s) => s.handleOrUrl);
   const sameAs = Array.from(/* @__PURE__ */ new Set([...storeConfig.seo.sameAsUrls, ...confirmedSocialUrls]));
   const jsonLdBlocks = [
@@ -8624,7 +10696,7 @@ function buildRouteHeadModel(req, db) {
       "@type": "Organization",
       name: storeName,
       url: baseUrl,
-      logo: resolveAbsoluteAssetUrl(baseUrl, storeConfig.identity.logoUrl),
+      logo: resolveAbsoluteAssetUrl(baseUrl, effectiveLogo),
       ...sameAs.length > 0 ? { sameAs } : {},
       email: db.storeProfile.supportEmail || storeConfig.identity.supportEmail,
       telephone: db.storeProfile.supportPhone || storeConfig.identity.supportPhone,
@@ -8758,11 +10830,11 @@ function buildRouteHeadModel(req, db) {
       canonical = `${baseUrl}/policies/${doc.slug}`;
     }
   } else if (reqPath === "/shop") {
-    title = `${storeConfig.terminology.catalogTitle} | ${storeName}`;
-    description = `Browse ${storeConfig.terminology.itemPlural.toLowerCase()}, curated kits, and accessories at ${storeName}.`;
+    title = `${terms.catalogTitle} | ${storeName}`;
+    description = `Browse ${terms.itemPlural.toLowerCase()}, curated ${terms.bundlePlural.toLowerCase()}, and accessories at ${storeName}.`;
   } else if (reqPath === "/community") {
-    title = `${storeConfig.terminology.communityTitle} | ${storeName}`;
-    description = `Browse verified ${storeConfig.terminology.bundlePlural.toLowerCase()} on ${storeName} and clone any setup straight into the configurator.`;
+    title = `${terms.communityTitle} | ${storeName}`;
+    description = `Browse verified ${terms.bundlePlural.toLowerCase()} on ${storeName} and clone any configuration.`;
   }
   const activeStorefrontFaqs = sortActiveStorefrontFaqs(db.storefrontFaqs || []);
   if ((reqPath === "/" || reqPath === "/shop" || reqPath === "/community") && activeStorefrontFaqs.length > 0) {
@@ -8784,7 +10856,8 @@ function buildRouteHeadModel(req, db) {
     `<meta property="og:image" content="${escapeHtml(ogImage)}" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
     `<meta name="twitter:image" content="${escapeHtml(ogImage)}" />`,
-    `<meta name="theme-active" content="${escapeHtml(activeTheme.themeKey)}" />`
+    `<meta name="theme-active" content="${escapeHtml(activeTheme.themeKey)}" />`,
+    ...db.storeProfile.faviconUrl ? [`<link rel="icon" href="${escapeHtml(db.storeProfile.faviconUrl)}" />`] : []
   ];
   if (db.analytics.googleSearchConsoleMeta.trim()) {
     tags.push(
@@ -8870,30 +10943,31 @@ function buildLlmsTxt(req, db) {
   const baseUrl = getBaseUrl(req);
   const storeName = db.storeProfile.storeName || storeConfig.identity.storeName;
   const tagline = db.storeProfile.tagline || storeConfig.identity.tagline;
-  const about = (db.storeProfile.aboutText || storeConfig.seo.defaultDescription).replace(/\s+/g, " ").trim();
+  const about = (db.storeProfile.aboutText || db.storeProfile.seoDefaultDescription || storeConfig.seo.defaultDescription).replace(/\s+/g, " ").trim();
+  const terms = db.storeProfile.terminology || storeConfig.terminology;
   const categories = getCategorySummaries(db);
   const activeBuilds = db.builds.filter((b) => b.isActive).sort((a, b) => a.displayOrder - b.displayOrder);
   const currencies = db.currencies.filter((c) => c.isActive).map((c) => c.code);
   const lines = [
     `# ${storeName}`,
     "",
-    `> ${tagline}. ${about} Multi-currency pricing supported (${currencies.join(", ") || "USD, GBP, KES"}) with category-locked custom workstation builds and live inventory.`,
+    `> ${tagline}. ${about} Multi-currency pricing supported (${currencies.join(", ") || "USD, GBP, KES"}) with modular ${terms.bundlePlural.toLowerCase()} and live inventory.`,
     "",
     "## Storefront Navigation",
-    `- [Storefront Home](${baseUrl}/): Featured custom builds carousel, compatibility highlights, and curated hardware catalog.`,
-    `- [${storeConfig.terminology.catalogTitle}](${baseUrl}/shop): Filterable catalog by category, brand, specs, stock availability, deals, and price range.`,
-    `- [${storeConfig.terminology.communityTitle}](${baseUrl}/community): Browse community-published custom setups and clone any stack into the configurator.`,
-    `- [Track Order](${baseUrl}/track): Live order verification, bench-test status, and courier delivery milestones.`,
-    `- [Member Portal](${baseUrl}/account): Customer sign-in, saved hardware builds, promo codes, and referral tracking.`,
+    `- [Storefront Home](${baseUrl}/): Featured ${terms.bundlePlural.toLowerCase()}, compatibility highlights, and curated ${terms.itemPlural.toLowerCase()}.`,
+    `- [${terms.catalogTitle}](${baseUrl}/shop): Filterable catalog by category, brand, specs, stock availability, deals, and price range.`,
+    `- [${terms.communityTitle}](${baseUrl}/community): Browse community-published ${terms.bundlePlural.toLowerCase()} and clone any configuration.`,
+    `- [Track Order](${baseUrl}/track): Live order verification, fulfillment status, and courier delivery milestones.`,
+    `- [Member Portal](${baseUrl}/account): Customer sign-in, saved ${terms.bundlePlural.toLowerCase()}, promo codes, and referral tracking.`,
     "",
-    `## ${storeConfig.terminology.bundlePlural}`,
+    `## ${terms.bundlePlural}`,
     ...activeBuilds.map(
       (b) => `- [${b.name}](${baseUrl}/builds/${b.slug}): ${b.personaTag}. ${b.geoSummary || b.heroHeadline}`
     ),
     "",
-    "## Hardware Categories",
+    `## ${terms.itemPlural} Categories`,
     ...categories.map(
-      (c) => `- [${c.name}](${baseUrl}/categories/${c.slug}): ${c.productCount} products (${c.subcategories.slice(0, 5).join(", ")})`
+      (c) => `- [${c.name}](${baseUrl}/categories/${c.slug}): ${c.productCount} ${terms.itemPlural.toLowerCase()} (${c.subcategories.slice(0, 5).join(", ")})`
     ),
     "",
     "## Policies & Trust",
@@ -8903,9 +10977,9 @@ function buildLlmsTxt(req, db) {
     "",
     "## Machine-Readable Discovery & APIs",
     `- [Agentic Resource Discovery (ARD)](${baseUrl}/.well-known/ard.json): JSON manifest of storefront endpoints, schemas, and WebMCP actions.`,
-    `- [XML Sitemap](${baseUrl}/sitemap.xml): Canonical URL index across builds, categories, products, and policies.`,
-    `- [Catalog Search API](${baseUrl}/api/catalog/products): JSON hardware search with category, brand, spec, deals, stock, sort, and price filters.`,
-    `- [Storefront Home API](${baseUrl}/api/storefront/home): Active custom builds, default slot SKUs, and category summaries.`,
+    `- [XML Sitemap](${baseUrl}/sitemap.xml): Canonical URL index across ${terms.bundlePlural.toLowerCase()}, categories, products, and policies.`,
+    `- [Catalog Search API](${baseUrl}/api/catalog/products): JSON catalog search with category, brand, spec, deals, stock, sort, and price filters.`,
+    `- [Storefront Home API](${baseUrl}/api/storefront/home): Active ${terms.bundlePlural.toLowerCase()}, default ${terms.slotSingular.toLowerCase()} selections, and category summaries.`,
     ""
   ];
   return lines.join("\n");
@@ -8917,6 +10991,8 @@ function buildArdManifest(req, db) {
   const categories = getCategorySummaries(db);
   const activeBuilds = db.builds.filter((b) => b.isActive).sort((a, b) => a.displayOrder - b.displayOrder);
   const activeCurrencies = db.currencies.filter((c) => c.isActive).map((c) => c.code);
+  const firstBuildSlug = activeBuilds[0]?.slug || "";
+  const terms = db.storeProfile.terminology || storeConfig.terminology;
   return {
     schema_version: "1.0",
     name: storeName,
@@ -8927,7 +11003,7 @@ function buildArdManifest(req, db) {
     robots: `${baseUrl}/robots.txt`,
     capabilities: [
       "catalog-search",
-      "custom-build-configuration",
+      "modular-bundle-configuration",
       "order-tracking",
       "multi-currency-pricing",
       "webmcp"
@@ -8983,27 +11059,27 @@ function buildArdManifest(req, db) {
         method: "GET",
         url: `${baseUrl}/api/orders/track/{orderNumber}`,
         content_type: "application/json",
-        query_parameters: ["email"]
+        query_parameters: ["token"]
       }
     },
     actions: [
       {
-        name: "search_hardware_catalog",
-        description: "Search and filter workstations, laptops, GPUs, monitors, and peripherals.",
+        name: "search_catalog",
+        description: `Search and filter ${storeName} ${terms.itemPlural.toLowerCase()}, categories, brands, and pricing.`,
         method: "GET",
         endpoint: `${baseUrl}/api/catalog/products`,
         page_url: `${baseUrl}/shop`
       },
       {
-        name: "inspect_custom_build",
-        description: "Inspect slot hardware, compatibility swap pools, and tiered bundle discounts for a custom build.",
+        name: "inspect_bundle",
+        description: `Inspect ${terms.slotSingular.toLowerCase()} options, compatibility rules, and tiered bundle discounts for a ${terms.bundleSingular.toLowerCase()}.`,
         method: "GET",
         endpoint: `${baseUrl}/api/builds/{slug}`,
-        page_url: `${baseUrl}/builds/ai-workforce`
+        page_url: firstBuildSlug ? `${baseUrl}/builds/${firstBuildSlug}` : `${baseUrl}/shop`
       },
       {
         name: "track_customer_order",
-        description: "Look up order fulfillment status, bench verification notes, and delivery milestones by order number.",
+        description: "Look up order fulfillment status and delivery milestones using a secure tracking token.",
         method: "GET",
         endpoint: `${baseUrl}/api/orders/track/{orderNumber}`,
         page_url: `${baseUrl}/track`
@@ -9204,7 +11280,7 @@ async function verifyOrderAccess(req, order, options = {}) {
 async function logAdminAudit(req, action, targetType, targetId, details = {}) {
   try {
     await appendAdminAuditLog({
-      id: `aud-${crypto6.randomBytes(6).toString("hex")}`,
+      id: `aud-${crypto7.randomBytes(6).toString("hex")}`,
       actorSub: req.auth?.sub || "admin-owner",
       actorRole: req.auth?.role || "admin",
       actorEmail: req.auth?.email || "admin@spacebuilds",
@@ -9225,7 +11301,7 @@ function timingSafeStringMatch(a, b) {
   const bufA = Buffer.from(a, "utf8");
   const bufB = Buffer.from(b, "utf8");
   if (bufA.length !== bufB.length) return false;
-  return crypto6.timingSafeEqual(bufA, bufB);
+  return crypto7.timingSafeEqual(bufA, bufB);
 }
 function resolveRequestBaseUrl(req, configuredAppUrl) {
   if (configuredAppUrl) return configuredAppUrl;
@@ -9294,6 +11370,8 @@ function createApiApp(options = {}) {
     }
     next();
   });
+  app.use("/api/admin/media/upload", express.json({ limit: "8mb" }));
+  app.use("/api/admin/catalog/csv", express.json({ limit: "4mb" }));
   app.use(
     express.json({
       limit: "1mb",
@@ -9444,7 +11522,12 @@ function createApiApp(options = {}) {
         mode: paymentAdapter.mode,
         displayName: paymentAdapter.displayName,
         supportsRetry: paymentAdapter.supportsRetry
-      }
+      },
+      verticalId: db.storeProfile.verticalId || "computer-hardware",
+      terminology: db.storeProfile.terminology || storeConfig.terminology,
+      compatibilityGroups: db.storeProfile.compatibilityGroups || storeConfig.compatibilityGroups,
+      categories: db.storeProfile.categories || storeConfig.categories,
+      orderNumberPrefix: sanitizeOrderPrefix(db.storeProfile.orderNumberPrefix, "SB")
     });
   });
   app.get("/api/storefront/home", async (_req, res) => {
@@ -9640,6 +11723,19 @@ function createApiApp(options = {}) {
     }
     res.json({ valid: true, product: result.product });
   });
+  app.post("/api/builds/:slug/validate-config", (req, res) => {
+    const db = getDb();
+    const { items } = req.body || {};
+    if (!Array.isArray(items)) {
+      res.status(400).json({ error: "items array is required." });
+      return;
+    }
+    const evaluation = validateBuildConfiguration(db, req.params.slug, items);
+    res.status(evaluation.valid ? 200 : 422).json({
+      valid: evaluation.valid,
+      violations: evaluation.violations
+    });
+  });
   app.get("/api/shipping/methods", (_req, res) => {
     const db = getDb();
     const rules = db.shippingRules || createDefaultShippingRules(db.storeProfile.city);
@@ -9684,10 +11780,10 @@ function createApiApp(options = {}) {
       res.status(400).json({ error: "buildSlug and customName are required." });
       return;
     }
-    const shareToken = crypto6.randomBytes(16).toString("hex");
+    const shareToken = crypto7.randomBytes(16).toString("hex");
     const isPublic = Boolean(body.isPublic);
     const saved = {
-      id: `saved-${crypto6.randomBytes(4).toString("hex")}`,
+      id: `saved-${crypto7.randomBytes(4).toString("hex")}`,
       customerId: payload ? payload.sub : void 0,
       buildSlug: body.buildSlug,
       customName: body.customName.trim().slice(0, 80),
@@ -9889,7 +11985,7 @@ function createApiApp(options = {}) {
               commissionUsd = Math.round(orderUsd * (db.referralRules.baseRatePercent / 100) * 100) / 100;
             }
             await tx.insertReferralLedgerEntry({
-              id: `ref-${crypto6.randomBytes(4).toString("hex")}`,
+              id: `ref-${crypto7.randomBytes(4).toString("hex")}`,
               referrerCustomerId: attributedReferrerId,
               orderNumber,
               orderTotalUsd: orderUsd,
@@ -10442,18 +12538,18 @@ function createApiApp(options = {}) {
       }
       const referrer = referralCode ? await findCustomerByReferralCode(referralCode.trim()) : null;
       const newCustomer = {
-        id: `cust-${crypto6.randomBytes(5).toString("hex")}`,
+        id: `cust-${crypto7.randomBytes(5).toString("hex")}`,
         email: cleanEmail,
         passwordHash: hashPassword(password),
         fullName: fullName.trim(),
-        referralCode: `${fullName.trim().split(" ")[0].toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) || "SPACE"}-${crypto6.randomBytes(2).toString("hex").toUpperCase()}`,
+        referralCode: `${fullName.trim().split(" ")[0].toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) || "SPACE"}-${crypto7.randomBytes(2).toString("hex").toUpperCase()}`,
         referredByCustomerId: referrer?.id,
         createdAt: (/* @__PURE__ */ new Date()).toISOString()
       };
       await insertCustomer(newCustomer);
       const created = newCustomer;
       const baseUrl = resolveRequestBaseUrl(req, env.appUrl);
-      const verificationCode = crypto6.randomBytes(4).toString("hex").toUpperCase();
+      const verificationCode = crypto7.randomBytes(4).toString("hex").toUpperCase();
       sendBrandedEmail(created.email, "welcome", {
         fullName: created.fullName,
         accountUrl: `${baseUrl}/account`
@@ -10523,7 +12619,7 @@ function createApiApp(options = {}) {
       const rawToken = generatePasswordResetToken();
       const expiresAt = new Date(Date.now() + 15 * 60 * 1e3).toISOString();
       await issuePasswordResetToken({
-        id: `rst-${crypto6.randomBytes(4).toString("hex")}`,
+        id: `rst-${crypto7.randomBytes(4).toString("hex")}`,
         customerId: customer.id,
         email: cleanEmail,
         tokenHash: hashPasswordResetToken(rawToken),
@@ -10797,7 +12893,7 @@ function createApiApp(options = {}) {
     }
     const anonymizedAt = (/* @__PURE__ */ new Date()).toISOString();
     const anonymizedEmail = `deleted-${customer.id}@anonymized.local`;
-    const randomUnrecoverable = hashPassword(crypto6.randomBytes(32).toString("hex"));
+    const randomUnrecoverable = hashPassword(crypto7.randomBytes(32).toString("hex"));
     const outcome = await withTransaction(async (tx) => {
       const preservedOrderCount = await tx.anonymizeOrdersForCustomer(
         customer.id,
@@ -10810,7 +12906,7 @@ function createApiApp(options = {}) {
         email: anonymizedEmail,
         fullName: "Deleted Customer",
         passwordHash: randomUnrecoverable,
-        referralCode: `DEL-${crypto6.randomBytes(4).toString("hex").toUpperCase()}`,
+        referralCode: `DEL-${crypto7.randomBytes(4).toString("hex").toUpperCase()}`,
         referredByCustomerId: void 0,
         isDeleted: true,
         anonymizedAt
@@ -11035,7 +13131,7 @@ function createApiApp(options = {}) {
         updatedAt: nowIso
       };
     });
-    const issuer = db.storeProfile.storeName || "Space Builds";
+    const issuer = db.storeProfile.storeName || "Online Store";
     res.json({
       secret,
       otpauthUri: buildOtpAuthUri({
@@ -11351,24 +13447,36 @@ function createApiApp(options = {}) {
   });
   app.get("/api/admin/email-templates", requireAdmin, (_req, res) => {
     const db = getDb();
+    const prefix = sanitizeOrderPrefix(db.storeProfile.orderNumberPrefix, "SB");
+    const year = (/* @__PURE__ */ new Date()).getFullYear();
+    const sampleOrderNumber = db.storeProfile.sampleOrderNumber || `${prefix}-${year}-1001`;
+    const sampleProduct = db.products.find((p) => p.isActive) || {
+      sku: "ITEM-001",
+      name: "Sample Catalog Item",
+      priceUsd: 299
+    };
+    const emailDomain = (db.storeProfile.supportEmail || "support@store.example").split("@")[1] || "store.example";
+    const sampleBaseUrl = `https://${emailDomain}`;
     const sampleOrder = {
-      orderNumber: "SB-2026-1042",
+      orderNumber: sampleOrderNumber,
       customerEmail: "customer@example.com",
       customerName: "Alex Buyer",
-      shippingAddress: "410 Congress Ave, Austin, TX",
-      currencyCode: "USD",
-      subtotalDisplay: 1999,
+      shippingAddress: db.storeProfile.physicalAddress || db.storeProfile.city || "123 Main St",
+      currencyCode: db.storeProfile.baseCurrency || "USD",
+      subtotalDisplay: sampleProduct.priceUsd,
       storefrontSaleSavingsDisplay: 0,
-      buildTierDiscountDisplay: 100,
+      buildTierDiscountDisplay: 0,
       promoDiscountDisplay: 0,
-      grandTotalDisplay: 1899,
+      grandTotalDisplay: sampleProduct.priceUsd,
       status: "Confirmed",
       fulfillmentStatus: "Shipped",
       paymentStatus: "paid",
-      carrierName: "UPS Express",
-      trackingNumber: "1Z999AA10123456784",
+      carrierName: "Express Courier",
+      trackingNumber: "TRK-1012345678",
       estimatedDeliveryWindow: "3\u20135 business days",
-      itemsSummary: [{ sku: "SB-MON-001", name: "Sample Monitor", qty: 1, unitDisplay: 1899 }],
+      itemsSummary: [
+        { sku: sampleProduct.sku, name: sampleProduct.name, qty: 1, unitDisplay: sampleProduct.priceUsd }
+      ],
       trackingEvents: [],
       createdAt: (/* @__PURE__ */ new Date()).toISOString()
     };
@@ -11376,27 +13484,27 @@ function createApiApp(options = {}) {
     const previews = EMAIL_TEMPLATE_KEYS.map((key) => {
       switch (key) {
         case "welcome":
-          return renderTransactionalEmail(key, branding, { fullName: "Alex Buyer", accountUrl: "https://spacebuilds.shop/account" });
+          return renderTransactionalEmail(key, branding, { fullName: "Alex Buyer", accountUrl: `${sampleBaseUrl}/account` });
         case "email_verification":
           return renderTransactionalEmail(key, branding, { fullName: "Alex Buyer", verificationCode: "VERIFY-84A2" });
         case "password_reset":
           return renderTransactionalEmail(key, branding, { resetCode: "RESET-91K4", expiresMinutes: 15 });
         case "order_confirmation":
-          return renderTransactionalEmail(key, branding, { order: sampleOrder, trackingUrl: "https://spacebuilds.shop/track?order=SB-2026-1042" });
+          return renderTransactionalEmail(key, branding, { order: sampleOrder, trackingUrl: `${sampleBaseUrl}/track?order=${encodeURIComponent(sampleOrderNumber)}` });
         case "payment_receipt":
           return renderTransactionalEmail(key, branding, { order: sampleOrder, paymentRef: "pi_sample_123" });
         case "payment_failure":
           return renderTransactionalEmail(key, branding, { order: sampleOrder, reason: "Card declined by issuer" });
         case "order_dispatched":
-          return renderTransactionalEmail(key, branding, { order: sampleOrder, carrierName: "UPS Express", trackingNumber: "1Z999AA10123456784" });
+          return renderTransactionalEmail(key, branding, { order: sampleOrder, carrierName: "Express Courier", trackingNumber: "TRK-1012345678" });
         case "order_delivered":
           return renderTransactionalEmail(key, branding, { order: sampleOrder });
         case "order_cancelled":
           return renderTransactionalEmail(key, branding, { order: sampleOrder, reason: "Cancelled by request" });
         case "refund_confirmation":
-          return renderTransactionalEmail(key, branding, { order: sampleOrder, refundAmountDisplay: 1899, refundId: "re_sample_1", isFullRefund: true });
+          return renderTransactionalEmail(key, branding, { order: sampleOrder, refundAmountDisplay: sampleProduct.priceUsd, refundId: "re_sample_1", isFullRefund: true });
         case "low_stock_alert":
-          return renderTransactionalEmail(key, branding, { items: [{ sku: "SB-MON-001", name: "Sample Monitor", onHandQty: 2, availableQty: 1, lowStockThreshold: 5 }] });
+          return renderTransactionalEmail(key, branding, { items: [{ sku: sampleProduct.sku, name: sampleProduct.name, onHandQty: 2, availableQty: 1, lowStockThreshold: 5 }] });
       }
     });
     res.json({ provider: emailAdapter.providerId, mode: env.appMode, templates: previews });
@@ -11483,10 +13591,16 @@ function createApiApp(options = {}) {
     const db = getDb();
     const body = req.body;
     const before = { ...db.storeProfile };
+    const safeLogo = body.logoUrl !== void 0 ? sanitizeSafeMediaUrl(body.logoUrl) : db.storeProfile.logoUrl;
+    const safeFavicon = body.faviconUrl !== void 0 ? sanitizeSafeMediaUrl(body.faviconUrl) : db.storeProfile.faviconUrl;
+    const nextPrefix = body.orderNumberPrefix !== void 0 ? sanitizeOrderPrefix(body.orderNumberPrefix, sanitizeOrderPrefix(db.storeProfile.orderNumberPrefix, "ORD")) : db.storeProfile.orderNumberPrefix;
     db.storeProfile = {
       ...db.storeProfile,
       ...body,
-      storeName: (body.storeName ?? db.storeProfile.storeName).trim() || "Space Builds"
+      storeName: (body.storeName ?? db.storeProfile.storeName).trim() || "Online Store",
+      ...safeLogo !== void 0 ? { logoUrl: safeLogo } : body.logoUrl === "" ? { logoUrl: void 0 } : {},
+      ...safeFavicon !== void 0 ? { faviconUrl: safeFavicon } : body.faviconUrl === "" ? { faviconUrl: void 0 } : {},
+      ...nextPrefix ? { orderNumberPrefix: nextPrefix } : {}
     };
     saveDb(db);
     await logAdminAudit(req, "store_profile.updated", "store_profile", "primary", {
@@ -11580,7 +13694,7 @@ function createApiApp(options = {}) {
     const cleanPath = sanitizeFaqRelatedPath(body.relatedLinkPath);
     const cleanLabel = cleanPath ? (body.relatedLinkLabel || "").trim() || void 0 : void 0;
     const item = {
-      id: `faq-${crypto6.randomBytes(4).toString("hex")}`,
+      id: `faq-${crypto7.randomBytes(4).toString("hex")}`,
       topic,
       topicLabel: (body.topicLabel || "").trim() || getTopicLabelForFaqTopic(topic),
       question: question.slice(0, 240),
@@ -11782,8 +13896,8 @@ function createApiApp(options = {}) {
       imageUrl: body.imageUrl?.trim() || void 0,
       isActive: body.isActive ?? true,
       seo: body.seo || {
-        title: `${body.name.trim()} | Space Builds`,
-        description: `${body.name.trim()} available at Space Builds.`,
+        title: `${body.name.trim()} | ${db.storeProfile.storeName || "Online Store"}`,
+        description: `${body.name.trim()} available at ${db.storeProfile.storeName || "Online Store"}.`,
         keywords: body.name.trim(),
         canonicalPath: `/products/${slug}`
       },
@@ -11861,13 +13975,13 @@ function createApiApp(options = {}) {
       id: `build-${rawSlug}`,
       slug: rawSlug,
       name: body.name.trim(),
-      personaTag: body.personaTag?.trim() || "Custom Workstation Bundle",
+      personaTag: body.personaTag?.trim() || "Custom Bundle",
       placementTier: body.placementTier === "secondary" ? "secondary" : "primary_hero",
       displayOrder: typeof body.displayOrder === "number" ? body.displayOrder : db.builds.length + 1,
       heroHeadline: body.heroHeadline.trim(),
       heroSubcopy: body.heroSubcopy?.trim() || "Curated modular setup with category-locked swaps and tiered savings.",
       highlightSpecs: Array.isArray(body.highlightSpecs) ? body.highlightSpecs : ["Modular Build", "Tier Savings"],
-      heroImageKey: body.heroImageKey || "ai-workforce",
+      heroImageKey: body.heroImageKey || "custom-bundle",
       isActive: body.isActive ?? true,
       slots: Array.isArray(body.slots) && body.slots.length > 0 ? body.slots : defaultSlotProd ? [
         {
@@ -12064,7 +14178,7 @@ function createApiApp(options = {}) {
       return;
     }
     const entry = {
-      id: `note-${crypto6.randomBytes(4).toString("hex")}`,
+      id: `note-${crypto7.randomBytes(4).toString("hex")}`,
       author: req.auth?.email || "admin",
       text: text.slice(0, 1e3),
       createdAt: (/* @__PURE__ */ new Date()).toISOString()
@@ -12433,6 +14547,431 @@ function createApiApp(options = {}) {
       metadata: { orderNumber: entry.orderNumber, commissionUsd: entry.commissionUsd }
     });
     res.json({ entry });
+  });
+  app.get("/api/media/:id", async (req, res) => {
+    const id = String(req.params.id || "").trim();
+    if (!/^med-[a-zA-Z0-9-]+$/.test(id)) {
+      res.status(400).json({ error: "Invalid media id." });
+      return;
+    }
+    const asset = await getMediaAssetById(id);
+    if (!asset) {
+      res.status(404).json({ error: "Media asset not found." });
+      return;
+    }
+    const useThumb = req.query.variant === "thumb" && asset.thumbBase64;
+    const buffer = Buffer.from(useThumb ? asset.thumbBase64 : asset.dataBase64, "base64");
+    res.setHeader("Content-Type", asset.mimeType || "image/webp");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.send(buffer);
+  });
+  app.get("/api/admin/media", requireAdmin, async (_req, res) => {
+    const items = await listMediaAssets();
+    res.json({ items });
+  });
+  app.post("/api/admin/media/upload", requireAdminWith2fa, async (req, res) => {
+    const body = req.body || {};
+    try {
+      const processed = await processUploadedImage({
+        base64Data: body.dataBase64 || "",
+        originalName: body.filename || "product-image",
+        altText: body.altText
+      });
+      const saved = await saveMediaAsset(processed);
+      await logAdminAudit(req, "media.uploaded", "media_asset", saved.id, {
+        after: { id: saved.id, originalName: saved.originalName, sizeBytes: saved.sizeBytes, width: saved.width, height: saved.height }
+      });
+      res.status(201).json({ asset: saved });
+    } catch (err) {
+      if (err instanceof MediaValidationError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      throw err;
+    }
+  });
+  app.put("/api/admin/media/:id", requireAdminWith2fa, async (req, res) => {
+    const id = String(req.params.id || "");
+    const altText = typeof req.body?.altText === "string" ? req.body.altText : "";
+    const updated = await updateMediaAssetMeta(id, { altText });
+    if (!updated) {
+      res.status(404).json({ error: "Media asset not found." });
+      return;
+    }
+    await logAdminAudit(req, "media.updated", "media_asset", updated.id, {
+      after: { altText: updated.altText }
+    });
+    res.json({ asset: updated });
+  });
+  app.delete("/api/admin/media/:id", requireAdminWith2fa, async (req, res) => {
+    const id = String(req.params.id || "");
+    const deleted = await deleteMediaAsset(id);
+    if (!deleted) {
+      res.status(404).json({ error: "Media asset not found." });
+      return;
+    }
+    const db = getDb();
+    let detachedCount = 0;
+    for (const prod of db.products) {
+      if (Array.isArray(prod.images) && prod.images.some((img) => img.mediaId === id)) {
+        prod.images = prod.images.filter((img) => img.mediaId !== id);
+        if (prod.imageUrl === `/api/media/${id}`) {
+          prod.imageUrl = prod.images[0]?.url;
+        }
+        detachedCount += 1;
+      } else if (prod.imageUrl === `/api/media/${id}`) {
+        prod.imageUrl = void 0;
+        detachedCount += 1;
+      }
+    }
+    if (detachedCount > 0) saveDb(db);
+    await logAdminAudit(req, "media.deleted", "media_asset", id, { metadata: { detachedCount } });
+    res.json({ deleted: true, detachedProducts: detachedCount });
+  });
+  app.put("/api/admin/products/:sku/images", requireAdminWith2fa, async (req, res) => {
+    const db = getDb();
+    const skuParam = String(req.params.sku || "").toUpperCase();
+    const product = db.products.find((p) => p.sku.toUpperCase() === skuParam);
+    if (!product) {
+      res.status(404).json({ error: "Product not found." });
+      return;
+    }
+    const rawImages = req.body?.images;
+    if (!Array.isArray(rawImages)) {
+      res.status(400).json({ error: "images array is required." });
+      return;
+    }
+    const normalized = [];
+    for (let i = 0; i < Math.min(12, rawImages.length); i += 1) {
+      const item = rawImages[i];
+      const safeUrl = sanitizeSafeMediaUrl(item.url);
+      if (!safeUrl) {
+        res.status(400).json({ error: `Invalid image URL at index ${i}.` });
+        return;
+      }
+      normalized.push({
+        ...item.mediaId ? { mediaId: String(item.mediaId).slice(0, 80) } : {},
+        url: safeUrl,
+        ...item.thumbUrl && sanitizeSafeMediaUrl(item.thumbUrl) ? { thumbUrl: sanitizeSafeMediaUrl(item.thumbUrl) } : {},
+        alt: String(item.alt || product.name).trim().slice(0, 220),
+        sortOrder: i,
+        isPrimary: Boolean(item.isPrimary)
+      });
+    }
+    if (normalized.length > 0 && !normalized.some((img) => img.isPrimary)) {
+      normalized[0].isPrimary = true;
+    }
+    const primary = normalized.find((img) => img.isPrimary) || normalized[0];
+    product.images = normalized;
+    product.imageUrl = primary?.url;
+    saveDb(db);
+    await logAdminAudit(req, "product.images_updated", "product", product.sku, {
+      after: { count: normalized.length, primaryUrl: product.imageUrl }
+    });
+    res.json({ product });
+  });
+  const parseCsvKind = (raw) => {
+    const val = String(raw || "products").toLowerCase();
+    if (val === "categories" || val === "compatibility_groups" || val === "bulk_updates") {
+      return val;
+    }
+    return "products";
+  };
+  app.get("/api/admin/catalog/csv/sample", requireAdmin, (req, res) => {
+    const kind = parseCsvKind(req.query.kind);
+    const db = getDb();
+    const csv = getSampleCsv(kind, db.storeProfile.storeName || "Store");
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="sample-${kind}.csv"`);
+    res.send(csv);
+  });
+  app.get("/api/admin/catalog/csv/export", requireAdmin, (req, res) => {
+    const kind = parseCsvKind(req.query.kind);
+    const db = getDb();
+    const csv = exportCatalogCsv(db, kind);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="export-${kind}.csv"`);
+    res.send(csv);
+  });
+  app.post("/api/admin/catalog/csv/preview", requireAdmin, (req, res) => {
+    const db = getDb();
+    const kind = parseCsvKind(req.body?.kind);
+    const csvText = String(req.body?.csvText || "");
+    const result = validateCsvImport(db, kind, csvText);
+    res.json(result.preview);
+  });
+  app.post("/api/admin/catalog/csv/import", requireAdminWith2fa, async (req, res) => {
+    const db = getDb();
+    const kind = parseCsvKind(req.body?.kind);
+    const csvText = String(req.body?.csvText || "");
+    const validated = validateCsvImport(db, kind, csvText);
+    if (validated.preview.errorCount > 0) {
+      res.status(422).json({
+        error: `Import blocked: ${validated.preview.errorCount} validation error(s) found.`,
+        preview: validated.preview
+      });
+      return;
+    }
+    const syncStock = [];
+    if (kind === "products" && validated.productsToUpsert) {
+      const idxBySku = new Map(db.products.map((p, idx) => [p.sku.toUpperCase(), idx]));
+      for (const prod of validated.productsToUpsert) {
+        const idx = idxBySku.get(prod.sku.toUpperCase());
+        if (idx !== void 0) {
+          db.products[idx] = prod;
+        } else {
+          db.products.push(prod);
+        }
+        syncStock.push({ sku: prod.sku, onHandQty: prod.stockQty, lowStockThreshold: prod.lowStockThreshold ?? 5 });
+      }
+    } else if (kind === "categories" && validated.categoriesToUpsert) {
+      const map = new Map((db.storeProfile.categories || []).map((c) => [c.slug, c]));
+      for (const c of validated.categoriesToUpsert) map.set(c.slug, c);
+      db.storeProfile.categories = Array.from(map.values());
+    } else if (kind === "compatibility_groups" && validated.groupsToUpsert) {
+      const map = new Map((db.storeProfile.compatibilityGroups || []).map((g) => [g.id, g]));
+      for (const g of validated.groupsToUpsert) map.set(g.id, g);
+      db.storeProfile.compatibilityGroups = Array.from(map.values());
+    } else if (kind === "bulk_updates" && validated.bulkUpdates) {
+      const gbpRate = db.currencies.find((c) => c.code === "GBP")?.exchangeRateFromUsd || 0.79;
+      const kesRate = db.currencies.find((c) => c.code === "KES")?.exchangeRateFromUsd || 129;
+      for (const patch of validated.bulkUpdates) {
+        const target = db.products.find((p) => p.sku.toUpperCase() === patch.sku.toUpperCase());
+        if (!target) continue;
+        if (typeof patch.priceUsd === "number") {
+          target.priceUsd = patch.priceUsd;
+          target.priceGbp = Math.round(patch.priceUsd * gbpRate * 100) / 100;
+          target.priceKes = Math.round(patch.priceUsd * kesRate);
+        }
+        if (patch.salePriceUsd === null) {
+          target.salePriceUsd = void 0;
+          target.saleBadgeText = void 0;
+        } else if (typeof patch.salePriceUsd === "number") {
+          target.salePriceUsd = patch.salePriceUsd;
+          target.saleBadgeText = `Save $${Math.round(target.priceUsd - patch.salePriceUsd)}`;
+        }
+        if (typeof patch.stockQty === "number") {
+          target.stockQty = patch.stockQty;
+          syncStock.push({ sku: target.sku, onHandQty: patch.stockQty, lowStockThreshold: target.lowStockThreshold ?? 5 });
+        }
+        if (typeof patch.isActive === "boolean") {
+          target.isActive = patch.isActive;
+        }
+      }
+    }
+    saveDb(db);
+    if (syncStock.length > 0) {
+      await ensureInventoryItems(syncStock);
+    }
+    await logAdminAudit(req, "catalog.csv_imported", "catalog", kind, {
+      after: { toCreate: validated.preview.toCreate, toUpdate: validated.preview.toUpdate, totalRows: validated.preview.totalRows }
+    });
+    res.json({
+      imported: true,
+      summary: validated.preview,
+      productCount: db.products.length
+    });
+  });
+  app.get("/api/admin/setup/presets", requireAdmin, (_req, res) => {
+    res.json({
+      presets: VERTICAL_PRESET_LIST.map((p) => ({
+        id: p.id,
+        label: p.label,
+        description: p.description,
+        defaultStoreName: p.defaultStoreName,
+        defaultTagline: p.defaultTagline,
+        orderNumberPrefix: p.orderNumberPrefix,
+        defaultThemeKey: p.defaultThemeKey,
+        primaryHex: p.primaryHex,
+        accentHex: p.accentHex,
+        surfaceTintHex: p.surfaceTintHex,
+        sampleProductCount: p.sampleProducts.length,
+        sampleBuildCount: p.sampleBuilds.length
+      }))
+    });
+  });
+  app.get("/api/admin/setup/status", requireAdmin, async (_req, res) => {
+    const db = getDb();
+    const repo = getRepository();
+    const dbHealthy = repo.checkHealth ? await repo.checkHealth() : true;
+    const ordersRes = await listOrders({ page: 1, pageSize: 1 });
+    const stripeConfigured = Boolean(process.env.STRIPE_SECRET_KEY?.trim());
+    const stripeWebhookConfigured = Boolean(process.env.STRIPE_WEBHOOK_SECRET?.trim());
+    const finalizedLegal = db.legalDocuments.filter((d) => d.isFinalized).length;
+    const allLegalFinalized = db.legalDocuments.length > 0 && finalizedLegal === db.legalDocuments.length;
+    const demoDataActive = Boolean(db.storeProfile.demoDataActive ?? env.appMode === "demo");
+    const hasBranding = Boolean(
+      db.storeProfile.storeName?.trim() && db.storeProfile.supportEmail?.trim() && db.brandColors?.primaryHex
+    );
+    const checklist = [
+      {
+        id: "database",
+        label: "Database connection & migrations",
+        status: dbHealthy ? "ready" : "action_required",
+        detail: dbHealthy ? `Connected using ${repo.adapterName} storage adapter.` : "Database health check failed. Verify DATABASE_URL."
+      },
+      {
+        id: "admin_security",
+        label: "Administrator account & 2FA",
+        status: db.adminTotp?.enabled ? "ready" : env.isProduction ? "action_required" : "warning",
+        detail: db.adminTotp?.enabled ? "Administrator credentials and TOTP two-factor authentication are enabled." : "Admin account active. Enable TOTP 2FA before going live in production.",
+        actionTab: "setup"
+      },
+      {
+        id: "stripe",
+        label: "Stripe payments & webhook readiness",
+        status: stripeConfigured && stripeWebhookConfigured ? "ready" : env.isProduction ? "action_required" : "warning",
+        detail: stripeConfigured && stripeWebhookConfigured ? "Stripe API key and webhook signing secret are configured." : env.appMode === "demo" ? "Running in simulated demo checkout mode. Add Stripe keys before accepting live payments." : "STRIPE_SECRET_KEY and/or STRIPE_WEBHOOK_SECRET are not configured yet.",
+        actionTab: "setup"
+      },
+      {
+        id: "email",
+        label: "Transactional email delivery",
+        status: emailAdapter.providerId === "simulated" ? env.isProduction ? "warning" : "ready" : "ready",
+        detail: emailAdapter.providerId === "simulated" ? "Using simulated email delivery for preview/testing." : `Email provider active: ${emailAdapter.providerId}.`,
+        actionTab: "orders"
+      },
+      {
+        id: "branding",
+        label: "Store identity & branding",
+        status: hasBranding ? "ready" : "action_required",
+        detail: hasBranding ? `Active brand: ${db.storeProfile.storeName} (${db.storeProfile.orderNumberPrefix || "SB"} orders).` : "Complete store name, support email, and brand colors.",
+        actionTab: "colors"
+      },
+      {
+        id: "legal",
+        label: "Legal & policy pages finalized",
+        status: allLegalFinalized ? "ready" : "warning",
+        detail: `${finalizedLegal} of ${db.legalDocuments.length} legal pages marked finalized.`,
+        actionTab: "legal"
+      },
+      {
+        id: "demo_data",
+        label: "Demo data cleanup",
+        status: demoDataActive ? env.isProduction ? "action_required" : "warning" : "ready",
+        detail: demoDataActive ? "Sample/demo catalog records are currently active. Purge before production launch." : "Clean store data \u2014 no demo catalog flag active.",
+        actionTab: "setup"
+      }
+    ];
+    const payload = {
+      appMode: env.appMode,
+      setupWizardCompleted: Boolean(db.storeProfile.setupWizardCompleted),
+      demoDataActive,
+      verticalId: db.storeProfile.verticalId || "computer-hardware",
+      orderNumberPrefix: sanitizeOrderPrefix(db.storeProfile.orderNumberPrefix, "SB"),
+      productCount: db.products.length,
+      buildCount: db.builds.length,
+      orderCount: ordersRes.total,
+      stripeConfigured,
+      stripeWebhookConfigured,
+      emailProvider: emailAdapter.providerId,
+      adminTotpEnabled: Boolean(db.adminTotp?.enabled),
+      checklist
+    };
+    res.json(payload);
+  });
+  app.post("/api/admin/setup/apply-vertical", requireAdminWith2fa, async (req, res) => {
+    const db = getDb();
+    const rawId = String(req.body?.verticalId || "").trim();
+    const preset = VERTICAL_PRESETS[rawId];
+    if (!preset) {
+      res.status(400).json({ error: `Unknown vertical preset "${rawId}".` });
+      return;
+    }
+    const catalogMode = req.body?.catalogMode === "empty" ? "empty" : "preset";
+    const overrideName = typeof req.body?.storeName === "string" && req.body.storeName.trim() ? req.body.storeName.trim() : preset.defaultStoreName;
+    const overrideEmail = typeof req.body?.supportEmail === "string" && req.body.supportEmail.trim() ? req.body.supportEmail.trim() : preset.defaultSupportEmail;
+    const prefix = sanitizeOrderPrefix(req.body?.orderNumberPrefix, preset.orderNumberPrefix);
+    const beforeVertical = db.storeProfile.verticalId || "computer-hardware";
+    db.storeProfile = {
+      ...db.storeProfile,
+      storeName: overrideName,
+      tagline: preset.defaultTagline,
+      aboutText: preset.defaultAboutText,
+      supportEmail: overrideEmail,
+      verticalId: preset.id,
+      orderNumberPrefix: prefix,
+      sampleOrderNumber: `${prefix}-${(/* @__PURE__ */ new Date()).getFullYear()}-1001`,
+      seoDefaultDescription: preset.defaultAboutText,
+      terminology: { ...preset.terminology },
+      categories: preset.categories.map((c) => ({ ...c })),
+      compatibilityGroups: preset.compatibilityGroups.map((g) => ({ ...g })),
+      demoDataActive: catalogMode === "preset" && (preset.id === "computer-hardware" || preset.sampleProducts.length > 0)
+    };
+    activateTheme(db, preset.defaultThemeKey);
+    db.brandColors = buildValidatedColorScheme({
+      primaryHex: preset.primaryHex,
+      accentHex: preset.accentHex,
+      surfaceTintHex: preset.surfaceTintHex
+    });
+    if (catalogMode === "empty") {
+      db.products = [];
+      db.builds = [];
+      db.storefrontFaqs = [];
+    } else if (preset.id === "computer-hardware") {
+      const seed = createInitialSeedDatabase();
+      db.products = seed.products;
+      db.builds = seed.builds;
+      db.storefrontFaqs = seed.storefrontFaqs;
+    } else {
+      db.products = preset.sampleProducts.map((p) => ({
+        ...p,
+        seo: { ...p.seo, title: `${p.name} | ${overrideName}` }
+      }));
+      db.builds = preset.sampleBuilds.map((b) => ({
+        ...b,
+        seo: { ...b.seo, title: `${b.name} | ${overrideName}` }
+      }));
+      db.storefrontFaqs = preset.faqs.map((f) => ({ ...f }));
+    }
+    db.legalDocuments = buildNeutralLegalDocuments(overrideName, db.storeProfile.returnsWindowDays || 30);
+    if (beforeVertical !== preset.id) {
+      db.savedBuilds = [];
+    }
+    saveDb(db);
+    if (db.products.length > 0) {
+      await ensureInventoryItems(
+        db.products.map((p) => ({ sku: p.sku, onHandQty: p.stockQty, lowStockThreshold: p.lowStockThreshold ?? 5 }))
+      );
+    }
+    await logAdminAudit(req, "setup.vertical_applied", "store_profile", preset.id, {
+      before: { verticalId: beforeVertical },
+      after: { verticalId: preset.id, storeName: overrideName, orderNumberPrefix: prefix, catalogMode, products: db.products.length }
+    });
+    res.json({
+      applied: true,
+      verticalId: preset.id,
+      storeProfile: db.storeProfile,
+      brandColors: db.brandColors,
+      activeTheme: getActiveTheme(db),
+      productCount: db.products.length,
+      buildCount: db.builds.length
+    });
+  });
+  app.post("/api/admin/setup/purge-demo", requireAdminWith2fa, async (req, res) => {
+    const db = getDb();
+    const removedProducts = db.products.length;
+    const removedBuilds = db.builds.length;
+    db.products = [];
+    db.builds = [];
+    db.promotions = [];
+    db.savedBuilds = [];
+    db.storeProfile.demoDataActive = false;
+    saveDb(db);
+    await logAdminAudit(req, "setup.demo_purged", "store_profile", "demo", {
+      after: { removedProducts, removedBuilds }
+    });
+    res.json({ purged: true, removedProducts, removedBuilds, demoDataActive: false });
+  });
+  app.post("/api/admin/setup/complete", requireAdminWith2fa, async (req, res) => {
+    const db = getDb();
+    db.storeProfile.setupWizardCompleted = true;
+    saveDb(db);
+    await logAdminAudit(req, "setup.completed", "store_profile", "wizard", {
+      after: { setupWizardCompleted: true, verticalId: db.storeProfile.verticalId }
+    });
+    res.json({ setupWizardCompleted: true, storeProfile: db.storeProfile });
   });
   app.use("/api/{*splat}", (_req, res) => {
     res.status(404).json({ error: "API endpoint not found." });

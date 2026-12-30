@@ -9,6 +9,8 @@ import type {
   InventoryAdjustmentRecord,
   InventoryItemRecord,
   LegalDocument,
+  MediaAssetBinaryRecord,
+  MediaAssetRecord,
   Order,
   Product,
   ReferralLedgerEntry,
@@ -136,6 +138,7 @@ export interface SpaceBuildsDatabase {
   stockReservations?: StockReservationRecord[];
   inventoryAdjustments?: InventoryAdjustmentRecord[];
   emailVerificationTokens?: EmailVerificationRecord[];
+  mediaAssets?: MediaAssetBinaryRecord[];
 }
 
 export interface EmailVerificationRecord {
@@ -434,6 +437,14 @@ export interface StoreRepository {
   findSession(tokenHash: string): Promise<SessionRecord | null>;
   deleteSession(tokenHash: string): Promise<void>;
   revokeSessionsForSubject(sub: string, role?: SessionRecord['role']): Promise<number>;
+
+  // Media library storage adapter (Phase 6)
+  saveMediaAsset(record: MediaAssetBinaryRecord): Promise<MediaAssetRecord>;
+  listMediaAssets(): Promise<MediaAssetRecord[]>;
+  getMediaAssetById(id: string): Promise<MediaAssetBinaryRecord | null>;
+  updateMediaAssetMeta(id: string, patch: { altText?: string }): Promise<MediaAssetRecord | null>;
+  deleteMediaAsset(id: string): Promise<boolean>;
+
   checkHealth?(): Promise<boolean>;
   close?(): Promise<void>;
 }

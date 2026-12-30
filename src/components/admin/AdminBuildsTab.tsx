@@ -311,7 +311,48 @@ export const AdminBuildsTab: React.FC<AdminBuildsTabProps> = ({
                       {slot.roleLabel}{' '}
                       <span className="text-[11px] text-[var(--text-secondary)]">({slot.swapGroup})</span>
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-1 text-[11px]">
+                        <input
+                          type="checkbox"
+                          checked={slot.isRequired}
+                          onChange={(e) =>
+                            onBuildDraftsChange((prev) => ({
+                              ...prev,
+                              [build.slug]: {
+                                ...draft,
+                                slots: draft.slots.map((sl, idx) =>
+                                  idx === sIdx ? { ...sl, isRequired: e.target.checked } : sl
+                                ),
+                              },
+                            }))
+                          }
+                        />
+                        Req
+                      </label>
+                      <label className="inline-flex items-center gap-1 text-[11px]">
+                        <span>Min</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={Math.max(1, slot.maxQty)}
+                          value={slot.minQty ?? (slot.isRequired ? 1 : 0)}
+                          aria-label={`Min quantity for ${slot.roleLabel}`}
+                          onChange={(e) =>
+                            onBuildDraftsChange((prev) => ({
+                              ...prev,
+                              [build.slug]: {
+                                ...draft,
+                                slots: draft.slots.map((sl, idx) =>
+                                  idx === sIdx ? { ...sl, minQty: Math.max(0, Number(e.target.value) || 0) } : sl
+                                ),
+                              },
+                            }))
+                          }
+                          className="font-mono-num h-7 w-12 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 text-center text-[11px]"
+                          style={{ borderRadius: 'var(--radius-button)' }}
+                        />
+                      </label>
                       <label className="inline-flex items-center gap-1 text-[11px]">
                         <input
                           type="checkbox"
@@ -340,7 +381,7 @@ export const AdminBuildsTab: React.FC<AdminBuildsTabProps> = ({
                         <input
                           type="number"
                           min={2}
-                          max={8}
+                          max={12}
                           value={slot.maxQty}
                           aria-label={`Max quantity for ${slot.roleLabel}`}
                           onChange={(e) =>
@@ -361,6 +402,103 @@ export const AdminBuildsTab: React.FC<AdminBuildsTabProps> = ({
                     </div>
                   </div>
                 ))}
+              </div>
+              <div className="mt-3 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] p-2.5 text-xs" style={{ borderRadius: 'var(--radius-button)' }}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[var(--text-primary)]">
+                    Compatibility Rules ({(draft.compatibilityRules || []).length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onBuildDraftsChange((prev) => ({
+                        ...prev,
+                        [build.slug]: {
+                          ...draft,
+                          compatibilityRules: [
+                            ...(draft.compatibilityRules || []),
+                            {
+                              id: `rule-${Date.now()}`,
+                              type: 'require_tag_match',
+                              label: 'Matching compatibility tag required',
+                              sourceSlotId: draft.slots[0]?.id,
+                              targetSlotId: draft.slots[1]?.id,
+                              tagPrefix: '',
+                              message: 'Selected items must share a matching compatibility tag.',
+                            },
+                          ],
+                        },
+                      }))
+                    }
+                    className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-semibold hover:border-[var(--brand-primary)]"
+                    style={{ borderRadius: 'var(--radius-button)' }}
+                  >
+                    + Add Rule
+                  </button>
+                </div>
+                {(draft.compatibilityRules || []).length > 0 && (
+                  <div className="mt-2 space-y-1.5">
+                    {(draft.compatibilityRules || []).map((rule, rIdx) => (
+                      <div key={rule.id} className="grid grid-cols-1 gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2 sm:grid-cols-12" style={{ borderRadius: 'var(--radius-button)' }}>
+                        <select
+                          aria-label={`Rule type ${rIdx + 1}`}
+                          value={rule.type}
+                          onChange={(e) =>
+                            onBuildDraftsChange((prev) => ({
+                              ...prev,
+                              [build.slug]: {
+                                ...draft,
+                                compatibilityRules: (draft.compatibilityRules || []).map((r, i) =>
+                                  i === rIdx ? { ...r, type: e.target.value as typeof rule.type } : r
+                                ),
+                              },
+                            }))
+                          }
+                          className="h-7 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-1.5 text-[11px] sm:col-span-4"
+                        >
+                          <option value="require_slot_if_selected">Require Slot If Selected</option>
+                          <option value="exclude_slot_if_selected">Exclude Slot If Selected</option>
+                          <option value="exclude_sku_pair">Exclude SKU Pair</option>
+                          <option value="require_tag_match">Require Tag Match</option>
+                          <option value="max_total_qty_in_group">Max Total Qty In Group</option>
+                        </select>
+                        <input
+                          type="text"
+                          value={rule.label}
+                          aria-label={`Rule label ${rIdx + 1}`}
+                          placeholder="Rule description"
+                          onChange={(e) =>
+                            onBuildDraftsChange((prev) => ({
+                              ...prev,
+                              [build.slug]: {
+                                ...draft,
+                                compatibilityRules: (draft.compatibilityRules || []).map((r, i) =>
+                                  i === rIdx ? { ...r, label: e.target.value } : r
+                                ),
+                              },
+                            }))
+                          }
+                          className="h-7 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2 text-[11px] sm:col-span-6"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onBuildDraftsChange((prev) => ({
+                              ...prev,
+                              [build.slug]: {
+                                ...draft,
+                                compatibilityRules: (draft.compatibilityRules || []).filter((_, i) => i !== rIdx),
+                              },
+                            }))
+                          }
+                          className="h-7 border border-[var(--border-hairline)] px-2 text-[11px] font-semibold text-[var(--status-danger-ink)] sm:col-span-2"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 

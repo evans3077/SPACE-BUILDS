@@ -73,7 +73,7 @@ interface AdminOrdersTabProps {
 export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
   orders,
   city,
-  storeName = 'Space Builds',
+  storeName = 'Online Store',
   shippingRules,
   orderStatusDrafts,
   isDemoMode,
