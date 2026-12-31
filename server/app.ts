@@ -198,6 +198,8 @@ import { registerSeoRoutes } from './routes/seoRoutes';
 import { registerMediaRoutes } from './routes/mediaRoutes';
 import { registerCsvRoutes } from './routes/csvRoutes';
 import { registerSetupRoutes } from './routes/setupRoutes';
+import { registerDiagnosticsRoutes } from './routes/diagnosticsRoutes';
+import { sanitizeCancellationReason } from './diagnostics';
 export interface CreateApiAppOptions {
   emailAdapter?: EmailAdapter;
   paymentAdapter?: PaymentAdapter;
@@ -1237,7 +1239,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
   });
 
   app.post('/api/orders/:orderNumber/cancel', async (req: AuthenticatedRequest, res) => {
-    const email = String((req.body as { email?: string })?.email || '').trim().toLowerCase();
+    const body = (req.body || {}) as { email?: string; reason?: string };
+    const email = String(body.email || '').trim().toLowerCase();
+    const cancelReason = sanitizeCancellationReason(body.reason);
 
     try {
       const db = getDb();
@@ -1272,14 +1276,18 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
             reason: 'order_cancelled',
             nowIso: nowCancel,
             actor: req.auth?.email || existingOrder.customerEmail,
-            note: 'Customer cancelled order before payment settlement.',
+            note: cancelReason
+              ? `Customer cancelled order before payment settlement (${cancelReason}).`
+              : 'Customer cancelled order before payment settlement.',
           });
           order.stockState = 'released';
         }
         order.trackingEvents.push({
           statusLabel: 'Order Cancelled',
           location: `${db.storeProfile.city} Hub`,
-          note: 'Order cancelled prior to payment settlement. Stock reservation released.',
+          note: cancelReason
+            ? `Order cancelled prior to payment settlement. Reason: ${cancelReason}. Stock reservation released.`
+            : 'Order cancelled prior to payment settlement. Stock reservation released.',
           timestamp: nowCancel,
         });
         await tx.updateOrder(order);
@@ -1289,7 +1297,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
 
       sendBrandedEmail(updatedOrder.customerEmail, 'order_cancelled', {
         order: updatedOrder,
-        reason: 'Your order was cancelled prior to payment settlement and any stock hold has been released.',
+        reason: cancelReason
+          ? `Your order was cancelled prior to payment settlement (Reason: ${cancelReason}) and any stock hold has been released.`
+          : 'Your order was cancelled prior to payment settlement and any stock hold has been released.',
       }).catch(() => {});
 
       res.json({ order: updatedOrder });
@@ -2716,70 +2726,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     res.json({ inventory: updated });
   });
 
-  app.get('/api/admin/email-templates', requireAdmin, (_req, res) => {
-    const db = getDb();
-    const prefix = sanitizeOrderPrefix(db.storeProfile.orderNumberPrefix, 'SB');
-    const year = new Date().getFullYear();
-    const sampleOrderNumber = db.storeProfile.sampleOrderNumber || `${prefix}-${year}-1001`;
-    const sampleProduct = db.products.find((p) => p.isActive) || {
-      sku: 'ITEM-001',
-      name: 'Sample Catalog Item',
-      priceUsd: 299,
-    };
-    const emailDomain = (db.storeProfile.supportEmail || 'support@store.example').split('@')[1] || 'store.example';
-    const sampleBaseUrl = `https://${emailDomain}`;
-    const sampleOrder: Order = {
-      orderNumber: sampleOrderNumber,
-      customerEmail: 'customer@example.com',
-      customerName: 'Alex Buyer',
-      shippingAddress: db.storeProfile.physicalAddress || db.storeProfile.city || '123 Main St',
-      currencyCode: db.storeProfile.baseCurrency || 'USD',
-      subtotalDisplay: sampleProduct.priceUsd,
-      storefrontSaleSavingsDisplay: 0,
-      buildTierDiscountDisplay: 0,
-      promoDiscountDisplay: 0,
-      grandTotalDisplay: sampleProduct.priceUsd,
-      status: 'Confirmed',
-      fulfillmentStatus: 'Shipped',
-      paymentStatus: 'paid',
-      carrierName: 'Express Courier',
-      trackingNumber: 'TRK-1012345678',
-      estimatedDeliveryWindow: '3–5 business days',
-      itemsSummary: [
-        { sku: sampleProduct.sku, name: sampleProduct.name, qty: 1, unitDisplay: sampleProduct.priceUsd },
-      ],
-      trackingEvents: [],
-      createdAt: new Date().toISOString(),
-    };
-    const branding = { storeProfile: db.storeProfile, primaryHex: db.brandColors?.primaryHex };
-    const previews = EMAIL_TEMPLATE_KEYS.map((key) => {
-      switch (key) {
-        case 'welcome':
-          return renderTransactionalEmail(key, branding, { fullName: 'Alex Buyer', accountUrl: `${sampleBaseUrl}/account` });
-        case 'email_verification':
-          return renderTransactionalEmail(key, branding, { fullName: 'Alex Buyer', verificationCode: 'VERIFY-84A2' });
-        case 'password_reset':
-          return renderTransactionalEmail(key, branding, { resetCode: 'RESET-91K4', expiresMinutes: 15 });
-        case 'order_confirmation':
-          return renderTransactionalEmail(key, branding, { order: sampleOrder, trackingUrl: `${sampleBaseUrl}/track?order=${encodeURIComponent(sampleOrderNumber)}` });
-        case 'payment_receipt':
-          return renderTransactionalEmail(key, branding, { order: sampleOrder, paymentRef: 'pi_sample_123' });
-        case 'payment_failure':
-          return renderTransactionalEmail(key, branding, { order: sampleOrder, reason: 'Card declined by issuer' });
-        case 'order_dispatched':
-          return renderTransactionalEmail(key, branding, { order: sampleOrder, carrierName: 'Express Courier', trackingNumber: 'TRK-1012345678' });
-        case 'order_delivered':
-          return renderTransactionalEmail(key, branding, { order: sampleOrder });
-        case 'order_cancelled':
-          return renderTransactionalEmail(key, branding, { order: sampleOrder, reason: 'Cancelled by request' });
-        case 'refund_confirmation':
-          return renderTransactionalEmail(key, branding, { order: sampleOrder, refundAmountDisplay: sampleProduct.priceUsd, refundId: 're_sample_1', isFullRefund: true });
-        case 'low_stock_alert':
-          return renderTransactionalEmail(key, branding, { items: [{ sku: sampleProduct.sku, name: sampleProduct.name, onHandQty: 2, availableQty: 1, lowStockThreshold: 5 }] });
-      }
-    });
-    res.json({ provider: emailAdapter.providerId, mode: env.appMode, templates: previews });
-  });
+
 
   app.get('/api/admin/customers', requireAdmin, async (req, res) => {
     const result = await listCustomers({
@@ -3972,6 +3919,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
   registerMediaRoutes(app, { requireAdmin, requireAdminWith2fa });
   registerCsvRoutes(app, { requireAdmin, requireAdminWith2fa });
   registerSetupRoutes(app, { requireAdmin, requireAdminWith2fa, env, emailAdapter });
+  registerDiagnosticsRoutes(app, { requireAdmin, requireAdminWith2fa, env, emailAdapter });
 
   // Consistent JSON 404 for unknown API routes
   app.use('/api/{*splat}', (_req, res) => {

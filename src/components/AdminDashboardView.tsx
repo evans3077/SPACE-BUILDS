@@ -8,6 +8,7 @@ import {
   HelpCircle,
   Image as ImageIcon,
   Layers,
+  Mail,
   Package,
   Palette,
   Rocket,
@@ -47,6 +48,7 @@ import { AdminLoginPanel } from './admin/AdminLoginPanel';
 import { AdminMarketingTab } from './admin/AdminMarketingTab';
 import { AdminMediaLibraryTab } from './admin/AdminMediaLibraryTab';
 import { AdminOrdersTab, type ReconciliationReport } from './admin/AdminOrdersTab';
+import { AdminDiagnosticsTab } from './admin/AdminDiagnosticsTab';
 import { AdminSetupWizardTab } from './admin/AdminSetupWizardTab';
 import { AdminStoreSetupTab } from './admin/AdminStoreSetupTab';
 import { AdminThemeColorsTab } from './admin/AdminThemeColorsTab';
@@ -993,6 +995,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     { id: 'catalog', label: 'Catalog & CSV', icon: Sliders },
     { id: 'media', label: 'Media', icon: ImageIcon },
     { id: 'orders', label: `Orders (${data.orders.length})`, icon: Package },
+    { id: 'diagnostics', label: 'Emails & Webhooks', icon: Mail },
     { id: 'marketing', label: 'Promos & Refs', icon: Share2 },
     { id: 'faqs', label: `FAQs (${data.storefrontFaqs?.length || 0})`, icon: HelpCircle },
     { id: 'legal', label: 'Legal', icon: FileText },
@@ -1009,6 +1012,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     { id: 'catalog', label: 'Catalog & CSV', icon: Sliders, onSelect: () => setActiveTab('catalog') },
     { id: 'media', label: 'Media', icon: ImageIcon, onSelect: () => setActiveTab('media') },
     { id: 'orders', label: 'Orders', badge: data.orders.length, icon: Package, onSelect: () => setActiveTab('orders') },
+    { id: 'diagnostics', label: 'Emails & Webhooks', icon: Mail, onSelect: () => setActiveTab('diagnostics') },
     { id: 'marketing', label: 'Promos & Refs', icon: Share2, onSelect: () => setActiveTab('marketing') },
     { id: 'faqs', label: 'FAQs', badge: data.storefrontFaqs?.length || 0, icon: HelpCircle, onSelect: () => setActiveTab('faqs') },
     { id: 'legal', label: 'Legal', icon: FileText, onSelect: () => setActiveTab('legal') },
@@ -1283,6 +1287,16 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           onRefundOrder={handleRefundOrder}
           onRunReconciliation={handleRunReconciliation}
           onSyncReconcileOrder={handleSyncReconcileOrder}
+        />
+      )}
+
+      {activeTab === 'diagnostics' && (
+        <AdminDiagnosticsTab
+          orders={data.orders}
+          supportEmail={data.storeProfile.supportEmail}
+          isDemoMode={isDemoMode}
+          onNotify={showNotice}
+          onError={setErrorBanner}
         />
       )}
 

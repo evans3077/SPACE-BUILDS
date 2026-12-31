@@ -65,6 +65,7 @@ interface HeroSectionProps {
   currencies: CurrencyConfig[];
   selectedCurrency: CurrencyCode;
   layoutVariant?: StorefrontLayoutVariant;
+  verticalPreviewLabel?: string;
   onLaunchBuild: (slug: string) => void;
   onOpenPolicy?: (slug: string) => void;
 }
@@ -132,6 +133,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   currencies,
   selectedCurrency,
   layoutVariant = 'command-deck',
+  verticalPreviewLabel,
   onLaunchBuild,
   onOpenPolicy,
 }) => {
@@ -598,7 +600,50 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                   )}
 
                   <div className="relative h-full w-full flex-1 overflow-hidden">
-                    {failedImgs[build.slug] || !imgSrc ? (
+                    {verticalPreviewLabel ? (
+                      <div className="flex h-full min-h-[320px] w-full flex-col justify-between bg-[var(--bg-surface)] p-6 sm:p-8">
+                        <div>
+                          <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
+                            <span className="font-mono-num text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--brand-primary-ink)]">
+                              {verticalPreviewLabel} Preset Blueprint
+                            </span>
+                            <span className="font-mono-num text-[11px] font-semibold text-[var(--text-secondary)]">
+                              {build.slots.length} Slots Included
+                            </span>
+                          </div>
+                          <ul className="mt-4 divide-y divide-[var(--border-hairline)]">
+                            {build.slots.slice(0, 6).map((slot, sIdx) => {
+                              const defaultProd = heroProductsBySku[slot.defaultSku];
+                              return (
+                                <li key={slot.id} className="flex items-center justify-between gap-3 py-2.5 text-xs">
+                                  <div className="min-w-0">
+                                    <p className="font-semibold text-[var(--text-primary)]">
+                                      <span className="font-mono-num mr-2 text-[var(--brand-primary-ink)]">
+                                        {String(sIdx + 1).padStart(2, '0')}
+                                      </span>
+                                      {slot.roleLabel}
+                                    </p>
+                                    {defaultProd && (
+                                      <p className="truncate pl-6 text-[11px] text-[var(--text-secondary)]">
+                                        {defaultProd.name}
+                                      </p>
+                                    )}
+                                  </div>
+                                  {defaultProd && (
+                                    <span className="font-mono-num shrink-0 text-[11px] font-semibold text-[var(--text-primary)]">
+                                      {formatMoney(defaultProd.salePriceUsd ?? defaultProd.priceUsd, activeCurrency)}
+                                    </span>
+                                  )}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </div>
+                        <p className="mt-4 border-t border-[var(--border-hairline)] pt-3 text-[11px] text-[var(--text-secondary)]">
+                          Replace placeholder visuals with your own studio photography anytime in Admin &rarr; Media.
+                        </p>
+                      </div>
+                    ) : failedImgs[build.slug] || !imgSrc ? (
                       <div
                         className="flex h-full w-full items-center justify-center bg-[var(--bg-hero-card)]"
                         aria-hidden="true"
@@ -634,14 +679,16 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                         />
                       </>
                     )}
-                    <span
-                      className="font-mono-num pointer-events-none absolute bottom-3 right-4 border border-[var(--border-hero)] bg-[var(--bg-hero)]/90 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-hero)] backdrop-blur-xs"
-                      style={{ borderRadius: 'var(--radius-button)' }}
-                    >
-                      {layoutVariant === 'performance-lab'
-                        ? `ACTIVE RIG · ${build.slots.length} SLOTS`
-                        : `${build.slots.length} ${storeConfig.terminology.slotPlural} · Category-Locked`}
-                    </span>
+                    {!verticalPreviewLabel && (
+                      <span
+                        className="font-mono-num pointer-events-none absolute bottom-3 right-4 border border-[var(--border-hero)] bg-[var(--bg-hero)]/90 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-hero)] backdrop-blur-xs"
+                        style={{ borderRadius: 'var(--radius-button)' }}
+                      >
+                        {layoutVariant === 'performance-lab'
+                          ? `ACTIVE RIG · ${build.slots.length} SLOTS`
+                          : `${build.slots.length} ${storeConfig.terminology.slotPlural} · Category-Locked`}
+                      </span>
+                    )}
                   </div>
                 </div>
 

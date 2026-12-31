@@ -48,6 +48,7 @@ export type AdminTab =
   | 'catalog'
   | 'media'
   | 'orders'
+  | 'diagnostics'
   | 'marketing'
   | 'faqs'
   | 'legal'

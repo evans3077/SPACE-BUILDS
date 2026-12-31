@@ -9,10 +9,17 @@ import type {
   PublicCustomer,
   SavedBuild,
   StorefrontBootstrap,
+  StoreVerticalPresetId,
 } from './types';
 import { apiRequest } from './lib/api';
-import { detectDefaultCurrency } from './lib/currency';
+import { detectDefaultCurrency, formatMoney } from './lib/currency';
 import { loadPersistedCart, savePersistedCart } from './lib/draftRecovery';
+import {
+  buildVerticalPreviewOverlay,
+  loadPreviewVerticalId,
+  savePreviewVerticalId,
+  type PublicVerticalPreview,
+} from './lib/verticalPreview';
 import { getThemePreset } from './theme';
 import { useBrowserNavigation } from './hooks/useBrowserNavigation';
 import { useProductComparison } from './hooks/useProductComparison';
@@ -26,6 +33,7 @@ import { HeroSection } from './components/HeroSection';
 import { SecondaryEcosystemSection } from './components/SecondaryEcosystemSection';
 import { StorefrontFaqSection } from './components/StorefrontFaqSection';
 import { StoreHeader } from './components/StoreHeader';
+import { VerticalPreviewBar } from './components/VerticalPreviewBar';
 
 const CartDrawer = React.lazy(() =>
   import('./components/CartDrawer').then((m) => ({ default: m.CartDrawer }))
@@ -68,6 +76,12 @@ interface HomePayload {
 export const App: React.FC = () => {
   const [bootstrap, setBootstrap] = React.useState<StorefrontBootstrap | null>(null);
   const [homeData, setHomeData] = React.useState<HomePayload | null>(null);
+  const [verticalPreviews, setVerticalPreviews] = React.useState<PublicVerticalPreview[]>([]);
+  const [liveVerticalId, setLiveVerticalId] = React.useState<StoreVerticalPresetId>('computer-hardware');
+  const [previewVerticalId, setPreviewVerticalId] = React.useState<StoreVerticalPresetId | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return loadPreviewVerticalId(window.sessionStorage);
+  });
   const { locationKey, navigate, hasNavigatedRef } = useBrowserNavigation();
   const [selectedCurrency, setSelectedCurrency] = React.useState<CurrencyCode>('USD');
 
@@ -96,7 +110,7 @@ export const App: React.FC = () => {
   // Resume saved/shared build & referral code capture
   const [resumeBuild, setResumeBuild] = React.useState<SavedBuild | null>(null);
   const [capturedReferralCode, setCapturedReferralCode] = React.useState<string>('');
-  const [trackOrderParam, setTrackOrderParam] = React.useState<string>('SB-2026-1042');
+  const [trackOrderParam, setTrackOrderParam] = React.useState<string>('');
   const [loadedProduct, setLoadedProduct] = React.useState<Product | null>(null);
   const [loadError, setLoadError] = React.useState<string>('');
   const {
@@ -180,6 +194,16 @@ export const App: React.FC = () => {
     fetchBootstrapAndHome().catch((err) => {
       setLoadError((err as Error).message || 'Unable to connect to Space Builds API.');
     });
+
+    apiRequest<{ liveVerticalId: StoreVerticalPresetId; previews: PublicVerticalPreview[] }>(
+      '/api/storefront/vertical-previews'
+    )
+      .then((res) => {
+        setLiveVerticalId(res.liveVerticalId || 'computer-hardware');
+        setVerticalPreviews(res.previews || []);
+        setPreviewVerticalId((prev) => (prev && prev === res.liveVerticalId ? null : prev));
+      })
+      .catch(() => {});
 
     // Capture ?ref= on initial load
     const params = new URLSearchParams(window.location.search);
@@ -316,18 +340,10 @@ export const App: React.FC = () => {
     );
   }
 
-  const activeLayoutVariant = getThemePreset(bootstrap.activeTheme?.themeKey).layoutVariant;
-
-  const activeCurrency =
-    bootstrap.currencies.find((c) => c.code === selectedCurrency) ||
-    bootstrap.currencies[0] || {
-      code: 'USD',
-      symbol: '$',
-      label: 'US Dollar',
-      exchangeRateFromUsd: 1,
-      regionHints: [],
-      isActive: true,
-    };
+  const activePreviewPreset =
+    previewVerticalId && previewVerticalId !== liveVerticalId
+      ? verticalPreviews.find((p) => p.id === previewVerticalId) || null
+      : null;
 
   // Route matching
   const [currentPath, currentSearch = ''] = locationKey.split('?');
@@ -337,12 +353,46 @@ export const App: React.FC = () => {
   const initialPreselectedSku = searchParams.get('sku') || '';
   const initialOrderQuery = searchParams.get('order') || '';
   const initialPaymentHint = searchParams.get('payment') || '';
-  const allBuilds = [...homeData.primaryHeroBuilds, ...homeData.secondaryBuilds];
+  const isAdminRoute = currentPath === '/admin' || currentPath === '/admin/demo';
+
+  // Apply non-destructive vertical preview only on storefront routes
+  const effectiveStore =
+    activePreviewPreset && !isAdminRoute
+      ? buildVerticalPreviewOverlay(bootstrap, homeData, activePreviewPreset)
+      : { bootstrap, homeData };
+  const activeBootstrap = effectiveStore.bootstrap;
+  const activeHomeData = effectiveStore.homeData;
+  const isPreviewingOtherVertical = Boolean(activePreviewPreset && !isAdminRoute);
+
+  const activeLayoutVariant = getThemePreset(activeBootstrap.activeTheme?.themeKey).layoutVariant;
+
+  const activeCurrency =
+    activeBootstrap.currencies.find((c) => c.code === selectedCurrency) ||
+    activeBootstrap.currencies[0] || {
+      code: 'USD',
+      symbol: '$',
+      label: 'US Dollar',
+      exchangeRateFromUsd: 1,
+      regionHints: [],
+      isActive: true,
+    };
+
+  const handleSelectPreviewVertical = (nextId: StoreVerticalPresetId | null) => {
+    const clean = nextId && nextId !== liveVerticalId ? nextId : null;
+    setPreviewVerticalId(clean);
+    if (typeof window !== 'undefined') {
+      savePreviewVerticalId(window.sessionStorage, clean);
+    }
+    if (clean && currentPath !== '/') {
+      navigate('/');
+    }
+  };
+
+  const allBuilds = [...activeHomeData.primaryHeroBuilds, ...activeHomeData.secondaryBuilds];
   const buildMatch = currentPath.match(/^\/builds\/([^/]+)$/);
   const productMatch = currentPath.match(/^\/products\/([^/]+)$/);
   const categoryMatch = currentPath.match(/^\/categories\/([^/]+)$/);
   const policyMatch = currentPath.match(/^\/policies\/([^/]+)$/);
-  const isAdminRoute = currentPath === '/admin' || currentPath === '/admin/demo';
   const isAdminDemo =
     currentPath === '/admin/demo' ||
     (currentPath === '/admin' && searchParams.get('demo') === '1');
@@ -394,16 +444,16 @@ export const App: React.FC = () => {
       ? `Admin Demo Preview | ${bootstrap.storeProfile.storeName}`
       : `Admin Console | ${bootstrap.storeProfile.storeName}`;
   }
-  const storefrontFaqs = bootstrap.storefrontFaqs || [];
+  const storefrontFaqs = activeBootstrap.storefrontFaqs || [];
   const showStorefrontFaq = !isAdminRoute && storefrontFaqs.length > 0;
   const faqDefaultOpenFirst = !buildMatch && !productMatch;
 
   return (
     <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <ClientSeoAndAnalytics
-        activeTheme={bootstrap.activeTheme}
-        brandColors={bootstrap.brandColors}
-        analytics={bootstrap.analytics}
+        activeTheme={activeBootstrap.activeTheme}
+        brandColors={activeBootstrap.brandColors}
+        analytics={activeBootstrap.analytics}
         pageTitle={pageTitle}
         pageDescription={pageDescription}
         canonicalPath={currentPath}
@@ -422,17 +472,27 @@ export const App: React.FC = () => {
       </a>
 
       <StoreHeader
-        storeProfile={bootstrap.storeProfile}
+        storeProfile={activeBootstrap.storeProfile}
         currentPath={currentPath}
         bagCount={totalBagCount}
-        categories={homeData.categories}
-        currencies={bootstrap.currencies}
+        categories={activeHomeData.categories}
+        currencies={activeBootstrap.currencies}
         selectedCurrency={selectedCurrency}
         onSelectCurrency={setSelectedCurrency}
         layoutVariant={activeLayoutVariant}
         onNavigate={navigate}
         onOpenCart={() => setCartOpen(true)}
       />
+
+      {!isAdminRoute && !isAccountOrAuthRoute && currentPath !== '/track' && verticalPreviews.length > 1 && (
+        <VerticalPreviewBar
+          previews={verticalPreviews}
+          liveVerticalId={liveVerticalId}
+          activePreviewId={previewVerticalId}
+          onSelectPreview={handleSelectPreviewVertical}
+          onOpenAdminDemo={() => navigate('/admin/demo')}
+        />
+      )}
 
       <main
         id="main-content"
@@ -528,6 +588,7 @@ export const App: React.FC = () => {
           <OrderTrackView
             currencies={bootstrap.currencies}
             initialOrderNumber={initialOrderQuery || trackOrderParam}
+            supportEmail={bootstrap.storeProfile.supportEmail}
             paymentCapabilities={bootstrap.paymentCapabilities}
             paymentRedirectHint={initialPaymentHint}
             onNavigate={navigate}
@@ -590,50 +651,128 @@ export const App: React.FC = () => {
         ) : (
           <>
             <HeroSection
-              builds={homeData.primaryHeroBuilds}
-              heroProductsBySku={homeData.heroProductsBySku || {}}
-              monthlyOrdersByBuild={homeData.monthlyOrdersByBuild || {}}
-              currencies={bootstrap.currencies}
+              builds={activeHomeData.primaryHeroBuilds}
+              heroProductsBySku={activeHomeData.heroProductsBySku || {}}
+              monthlyOrdersByBuild={activeHomeData.monthlyOrdersByBuild || {}}
+              currencies={activeBootstrap.currencies}
               selectedCurrency={selectedCurrency}
               layoutVariant={activeLayoutVariant}
+              verticalPreviewLabel={isPreviewingOtherVertical && activePreviewPreset ? activePreviewPreset.label : undefined}
               onLaunchBuild={(slug) => {
+                if (isPreviewingOtherVertical) {
+                  navigate('/admin/demo');
+                  return;
+                }
                 setResumeBuild(null);
                 navigate(`/builds/${slug}`);
               }}
               onOpenPolicy={(policySlug) => navigate(`/policies/${policySlug}`)}
             />
 
-            <DraftRecoveryBanner
-              builds={allBuilds}
-              onResumeBuild={(slug) => {
-                setResumeBuild(null);
-                navigate(`/builds/${slug}`);
-              }}
-            />
+            {!isPreviewingOtherVertical && (
+              <DraftRecoveryBanner
+                builds={allBuilds}
+                onResumeBuild={(slug) => {
+                  setResumeBuild(null);
+                  navigate(`/builds/${slug}`);
+                }}
+              />
+            )}
 
             <SecondaryEcosystemSection
-              builds={homeData.secondaryBuilds}
+              builds={activeHomeData.secondaryBuilds}
               layoutVariant={activeLayoutVariant}
               onLaunchBuild={(slug) => {
+                if (isPreviewingOtherVertical) {
+                  navigate('/admin/demo');
+                  return;
+                }
                 setResumeBuild(null);
                 navigate(`/builds/${slug}`);
               }}
             />
 
-            <CatalogView
-              currency={activeCurrency}
-              builds={allBuilds}
-              layoutVariant={activeLayoutVariant}
-              comparedSkus={comparedProducts.map((p) => p.sku)}
-              onToggleCompare={handleToggleCompare}
-              onNavigate={navigate}
-              onOpenProduct={(slug) => navigate(`/products/${slug}`)}
-              onAddStandaloneItem={handleAddStandaloneItem}
-              onLaunchBuildSlug={(buildSlug) => {
-                setResumeBuild(null);
-                navigate(`/builds/${buildSlug}`);
-              }}
-            />
+            {isPreviewingOtherVertical && activePreviewPreset ? (
+              <section className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8" aria-label="Vertical preset sample catalog">
+                <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-[0.08em] text-[var(--brand-primary-ink)]">
+                      {activePreviewPreset.label} Preset Sample Catalog
+                    </p>
+                    <h2 className="font-display mt-1 text-2xl font-bold text-[var(--text-primary)]">
+                      {activePreviewPreset.terminology?.catalogTitle || `${activePreviewPreset.label} Catalog`}
+                    </h2>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => navigate('/admin/demo')}
+                      className="inline-flex h-10 items-center justify-center px-4 text-xs font-semibold"
+                      style={{
+                        backgroundColor: 'var(--brand-primary)',
+                        color: 'var(--on-primary)',
+                        borderRadius: 'var(--radius-button)',
+                      }}
+                    >
+                      Try Setup Wizard in Admin
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectPreviewVertical(null)}
+                      className="inline-flex h-10 items-center justify-center border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 text-xs font-semibold text-[var(--text-primary)]"
+                      style={{ borderRadius: 'var(--radius-button)' }}
+                    >
+                      Return to Live Store
+                    </button>
+                  </div>
+                </div>
+
+                <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {activeHomeData.featuredProducts.map((item) => (
+                    <article
+                      key={item.sku}
+                      className="flex flex-col justify-between border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5"
+                      style={{ borderRadius: 'var(--radius-card)' }}
+                    >
+                      <div>
+                        <p className="font-mono-num text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--brand-primary-ink)]">
+                          {item.category} · {item.sku}
+                        </p>
+                        <h3 className="font-display mt-1.5 text-base font-bold text-[var(--text-primary)]">
+                          {item.name}
+                        </h3>
+                        <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                          {item.brand} · {item.subcategory}
+                        </p>
+                      </div>
+                      <div className="mt-4 flex items-center justify-between border-t border-[var(--border-hairline)] pt-3">
+                        <span className="font-mono-num text-sm font-bold text-[var(--text-primary)]">
+                          {formatMoney(item.salePriceUsd ?? item.priceUsd, activeCurrency)}
+                        </span>
+                        <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                          Sample SKU
+                        </span>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </section>
+            ) : (
+              <CatalogView
+                currency={activeCurrency}
+                builds={allBuilds}
+                layoutVariant={activeLayoutVariant}
+                comparedSkus={comparedProducts.map((p) => p.sku)}
+                onToggleCompare={handleToggleCompare}
+                onNavigate={navigate}
+                onOpenProduct={(slug) => navigate(`/products/${slug}`)}
+                onAddStandaloneItem={handleAddStandaloneItem}
+                onLaunchBuildSlug={(buildSlug) => {
+                  setResumeBuild(null);
+                  navigate(`/builds/${buildSlug}`);
+                }}
+              />
+            )}
           </>
         )}
         </React.Suspense>
@@ -649,12 +788,12 @@ export const App: React.FC = () => {
       )}
 
       <ConditionalFooter
-        storeProfile={bootstrap.storeProfile}
-        currencies={bootstrap.currencies}
+        storeProfile={activeBootstrap.storeProfile}
+        currencies={activeBootstrap.currencies}
         selectedCurrency={selectedCurrency}
         onSelectCurrency={setSelectedCurrency}
-        confirmedSocials={bootstrap.confirmedSocials}
-        legalDocs={bootstrap.legalDocs}
+        confirmedSocials={activeBootstrap.confirmedSocials}
+        legalDocs={activeBootstrap.legalDocs}
         onNavigate={navigate}
         noTopMargin={showStorefrontFaq}
       />

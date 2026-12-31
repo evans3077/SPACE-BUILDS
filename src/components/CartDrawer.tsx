@@ -15,6 +15,7 @@ import { apiRequest } from '../lib/api';
 import { copyToClipboard } from '../lib/clipboard';
 import { formatMoney } from '../lib/currency';
 import { loadCheckoutPrefs, saveCheckoutPrefs } from '../lib/draftRecovery';
+import { rememberRecentOrder } from '../lib/orderCancellation';
 import { useFocusTrap } from './AccessibleModal';
 import { trackEcommerceEvent } from './ClientSeoAndAnalytics';
 
@@ -263,6 +264,15 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           },
         },
       });
+
+      if (typeof window !== 'undefined') {
+        rememberRecentOrder(window.localStorage, {
+          orderNumber: res.order.orderNumber,
+          createdAt: res.order.createdAt || new Date().toISOString(),
+          grandTotalDisplay: res.order.grandTotalDisplay,
+          currencyCode: res.order.currencyCode,
+        });
+      }
 
       if (res.payment?.checkoutUrl) {
         trackEcommerceEvent('add_payment_info', {

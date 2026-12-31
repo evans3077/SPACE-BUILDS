@@ -260,18 +260,18 @@ export function getPersonaProfile(slug: string, fallbackName?: string): PersonaP
   const label = fallbackName?.trim() || 'Custom Workstation';
   return {
     slug: cleanSlug || 'custom-build',
-    whoItIsFor: `Built for professionals configuring a tailored ${label} hardware stack with guaranteed part compatibility.`,
-    tabTagline: 'Modular Stack',
+    whoItIsFor: `Built for customers configuring a tailored ${label} with verified compatibility across every included option.`,
+    tabTagline: 'Modular Bundle',
     outcomeBullets: [
-      'Strict category-locked slot compatibility across every component',
-      'Transparent tiered bundle savings that scale as your stack completes',
-      'Bench-tested assembly backed by a 3-year hardware warranty',
+      'Strict category-locked slot compatibility across every item',
+      'Transparent tiered bundle savings that scale as your kit completes',
+      'Backed by our store warranty and flexible return policy',
     ],
     curatedRationale:
-      'Each component slot in this build is pre-vetted to pair cleanly together and unlock progressive bundle discounts up to 100% stack completion.',
+      'Each slot in this bundle is pre-vetted to pair cleanly together and unlock progressive bundle discounts up to 100% completion.',
     accentColor: '#0284C7',
     iconKey: 'terminal',
-    popularityCue: 'Verified Custom Build · Guaranteed Slot Compatibility',
+    popularityCue: 'Verified Modular Bundle · Guaranteed Slot Compatibility',
     communityProof: {
       quote:
         'Category-locked swaps and clear tiered bundle pricing made it simple to tailor every component without compatibility headaches.',

@@ -11855,6 +11855,559 @@ function registerSetupRoutes(app, deps) {
   });
 }
 
+// server/diagnostics.ts
+var WEBHOOK_SIMULATION_SCENARIOS = [
+  {
+    id: "payment_succeeded",
+    label: "Payment Succeeded",
+    eventType: "checkout.session.completed",
+    description: "Verifies amount/currency match, confirms payment, commits reserved stock, and sends receipt."
+  },
+  {
+    id: "payment_failed",
+    label: "Payment Failed",
+    eventType: "payment_intent.payment_failed",
+    description: "Marks payment failed, keeps order recoverable for retry, and sends failure notice."
+  },
+  {
+    id: "charge_refunded",
+    label: "Full Refund Issued",
+    eventType: "charge.refunded",
+    description: "Records refund settlement, restores eligible stock, reverses pending referrals, and notifies buyer."
+  },
+  {
+    id: "amount_mismatch",
+    label: "Amount Mismatch Guard",
+    eventType: "checkout.session.completed",
+    description: "Tests fraud protection when provider amount differs from order total \u2014 holds order for review."
+  },
+  {
+    id: "duplicate_replay",
+    label: "Duplicate Replay (Idempotency)",
+    eventType: "checkout.session.completed",
+    description: "Simulates Stripe retrying an already-processed event ID to verify zero double-deductions."
+  }
+];
+function sanitizeCancellationReason(raw) {
+  if (typeof raw !== "string") return "";
+  return raw.replace(/[\u0000-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim().slice(0, 240);
+}
+function buildSampleEmailPreviews(storeProfile, primaryHex, products) {
+  const prefix = sanitizeOrderPrefix(storeProfile.orderNumberPrefix, "SB");
+  const year = (/* @__PURE__ */ new Date()).getFullYear();
+  const sampleOrderNumber = storeProfile.sampleOrderNumber || `${prefix}-${year}-1001`;
+  const sampleProduct = products.find((p) => p.isActive) || {
+    sku: "ITEM-001",
+    name: "Sample Catalog Item",
+    priceUsd: 299
+  };
+  const emailDomain = (storeProfile.supportEmail || "support@store.example").split("@")[1] || "store.example";
+  const sampleBaseUrl = `https://${emailDomain}`;
+  const sampleOrder = {
+    orderNumber: sampleOrderNumber,
+    customerEmail: "customer@example.com",
+    customerName: "Alex Buyer",
+    shippingAddress: storeProfile.physicalAddress || storeProfile.city || "123 Main St",
+    currencyCode: storeProfile.baseCurrency || "USD",
+    subtotalDisplay: sampleProduct.priceUsd,
+    storefrontSaleSavingsDisplay: 0,
+    buildTierDiscountDisplay: 0,
+    promoDiscountDisplay: 0,
+    grandTotalDisplay: sampleProduct.priceUsd,
+    status: "Confirmed",
+    fulfillmentStatus: "Shipped",
+    paymentStatus: "paid",
+    carrierName: "Express Courier",
+    trackingNumber: "TRK-1012345678",
+    estimatedDeliveryWindow: "3\u20135 business days",
+    itemsSummary: [
+      { sku: sampleProduct.sku, name: sampleProduct.name, qty: 1, unitDisplay: sampleProduct.priceUsd }
+    ],
+    trackingEvents: [],
+    createdAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  const branding = { storeProfile, primaryHex };
+  return EMAIL_TEMPLATE_KEYS.map((key) => {
+    switch (key) {
+      case "welcome":
+        return renderTransactionalEmail(key, branding, {
+          fullName: "Alex Buyer",
+          accountUrl: `${sampleBaseUrl}/account`
+        });
+      case "email_verification":
+        return renderTransactionalEmail(key, branding, {
+          fullName: "Alex Buyer",
+          verificationCode: "VERIFY-84A2"
+        });
+      case "password_reset":
+        return renderTransactionalEmail(key, branding, {
+          resetCode: "RESET-91K4",
+          expiresMinutes: 15
+        });
+      case "order_confirmation":
+        return renderTransactionalEmail(key, branding, {
+          order: sampleOrder,
+          trackingUrl: `${sampleBaseUrl}/track?order=${encodeURIComponent(sampleOrderNumber)}`
+        });
+      case "payment_receipt":
+        return renderTransactionalEmail(key, branding, {
+          order: sampleOrder,
+          paymentRef: "pi_sample_123"
+        });
+      case "payment_failure":
+        return renderTransactionalEmail(key, branding, {
+          order: sampleOrder,
+          reason: "Card declined by issuer"
+        });
+      case "order_dispatched":
+        return renderTransactionalEmail(key, branding, {
+          order: sampleOrder,
+          carrierName: "Express Courier",
+          trackingNumber: "TRK-1012345678"
+        });
+      case "order_delivered":
+        return renderTransactionalEmail(key, branding, { order: sampleOrder });
+      case "order_cancelled":
+        return renderTransactionalEmail(key, branding, {
+          order: sampleOrder,
+          reason: "Cancelled by request"
+        });
+      case "refund_confirmation":
+        return renderTransactionalEmail(key, branding, {
+          order: sampleOrder,
+          refundAmountDisplay: sampleProduct.priceUsd,
+          refundId: "re_sample_1",
+          isFullRefund: true
+        });
+      case "low_stock_alert":
+        return renderTransactionalEmail(key, branding, {
+          items: [
+            {
+              sku: sampleProduct.sku,
+              name: sampleProduct.name,
+              onHandQty: 2,
+              availableQty: 1,
+              lowStockThreshold: 5
+            }
+          ]
+        });
+    }
+  });
+}
+function simulateWebhookTransition(scenario, target, city) {
+  const eventId = `evt_sim_${scenario}_${Date.now().toString(36)}`;
+  const expectedAmountMinor = Math.max(0, Math.round(target.grandTotalDisplay * 100));
+  const currentPaymentStatus = target.paymentStatus || "pending_payment";
+  const currentFulfillmentStatus = target.fulfillmentStatus || target.status || "Pending Payment";
+  const currency = (target.currencyCode || "USD").toLowerCase();
+  if (scenario === "duplicate_replay") {
+    return {
+      dryRun: true,
+      scenario,
+      eventId,
+      eventType: "checkout.session.completed",
+      orderNumber: target.orderNumber,
+      wouldMutate: false,
+      idempotencyStatus: "duplicate_ignored",
+      verification: {
+        signatureCheck: "simulated_valid",
+        amountMatch: true,
+        currencyMatch: true
+      },
+      currentPaymentStatus,
+      nextPaymentStatus: currentPaymentStatus,
+      currentFulfillmentStatus,
+      nextFulfillmentStatus: currentFulfillmentStatus,
+      stockAction: "None \u2014 duplicate event skipped before transaction.",
+      referralAction: "None \u2014 already processed.",
+      emailsTriggered: [],
+      steps: [
+        { label: "HMAC Signature Check", status: "pass", detail: "Simulated Stripe-Signature header accepted." },
+        { label: "Idempotency Claim", status: "skip", detail: "Event ID already marked processed in sb_webhook_events; returned HTTP 200 duplicate: true." },
+        { label: "Order & Stock Mutation", status: "skip", detail: "Skipped cleanly to prevent double stock deduction or duplicate receipts." }
+      ],
+      samplePayload: {
+        id: eventId,
+        type: "checkout.session.completed",
+        data: {
+          object: {
+            metadata: { orderNumber: target.orderNumber },
+            currency,
+            amount_total: expectedAmountMinor,
+            payment_status: "paid"
+          }
+        }
+      }
+    };
+  }
+  if (scenario === "amount_mismatch") {
+    const tamperedAmount = Math.max(100, expectedAmountMinor - 5e3);
+    return {
+      dryRun: true,
+      scenario,
+      eventId,
+      eventType: "checkout.session.completed",
+      orderNumber: target.orderNumber,
+      wouldMutate: false,
+      idempotencyStatus: "claimed_new",
+      verification: {
+        signatureCheck: "simulated_valid",
+        amountMatch: false,
+        currencyMatch: true,
+        reason: `Expected ${expectedAmountMinor} minor units (${target.currencyCode}), received ${tamperedAmount}.`
+      },
+      currentPaymentStatus,
+      nextPaymentStatus: currentPaymentStatus,
+      currentFulfillmentStatus,
+      nextFulfillmentStatus: currentFulfillmentStatus,
+      stockAction: "None \u2014 stock remains held pending manual admin review.",
+      referralAction: "Blocked \u2014 pending referral not approved.",
+      emailsTriggered: [],
+      steps: [
+        { label: "HMAC Signature Check", status: "pass", detail: "Simulated Stripe-Signature header accepted." },
+        { label: "Idempotency Claim", status: "pass", detail: "Claimed event as received in sb_webhook_events." },
+        { label: "Amount & Currency Check", status: "warn", detail: `Mismatch detected (${tamperedAmount} != ${expectedAmountMinor}). Order flagged for manual review.` },
+        { label: "Webhook Completion", status: "warn", detail: "Event marked failed with diagnostic reason; zero funds/stock finalized." }
+      ],
+      samplePayload: {
+        id: eventId,
+        type: "checkout.session.completed",
+        data: {
+          object: {
+            metadata: { orderNumber: target.orderNumber },
+            currency,
+            amount_total: tamperedAmount,
+            payment_status: "paid"
+          }
+        }
+      }
+    };
+  }
+  if (scenario === "payment_failed") {
+    return {
+      dryRun: true,
+      scenario,
+      eventId,
+      eventType: "payment_intent.payment_failed",
+      orderNumber: target.orderNumber,
+      wouldMutate: false,
+      idempotencyStatus: "claimed_new",
+      verification: {
+        signatureCheck: "simulated_valid",
+        amountMatch: true,
+        currencyMatch: true
+      },
+      currentPaymentStatus,
+      nextPaymentStatus: "failed",
+      currentFulfillmentStatus,
+      nextFulfillmentStatus: "Payment Failed",
+      stockAction: "Retains temporary reservation until expiry window, then releases automatically.",
+      referralAction: "No referral reward settled.",
+      emailsTriggered: ["payment_failure"],
+      steps: [
+        { label: "HMAC Signature Check", status: "pass", detail: "Simulated Stripe-Signature header accepted." },
+        { label: "Idempotency Claim", status: "pass", detail: "Claimed event as received in sb_webhook_events." },
+        { label: "Order State Transition", status: "warn", detail: `Payment status -> failed; fulfillment -> Payment Failed at ${city} Hub.` },
+        { label: "Notification Dispatch", status: "pass", detail: "Queues branded payment_failure email with retry link." }
+      ],
+      samplePayload: {
+        id: eventId,
+        type: "payment_intent.payment_failed",
+        data: {
+          object: {
+            metadata: { orderNumber: target.orderNumber },
+            currency,
+            amount: expectedAmountMinor,
+            last_payment_error: { message: "Your card was declined." }
+          }
+        }
+      }
+    };
+  }
+  if (scenario === "charge_refunded") {
+    return {
+      dryRun: true,
+      scenario,
+      eventId,
+      eventType: "charge.refunded",
+      orderNumber: target.orderNumber,
+      wouldMutate: false,
+      idempotencyStatus: "claimed_new",
+      verification: {
+        signatureCheck: "simulated_valid",
+        amountMatch: true,
+        currencyMatch: true
+      },
+      currentPaymentStatus,
+      nextPaymentStatus: "refunded",
+      currentFulfillmentStatus,
+      nextFulfillmentStatus: "Refunded",
+      stockAction: "Restores deducted quantities to on-hand inventory inside DB transaction.",
+      referralAction: "Voids or reverses associated referral ledger entry.",
+      emailsTriggered: ["refund_confirmation"],
+      steps: [
+        { label: "HMAC Signature Check", status: "pass", detail: "Simulated Stripe-Signature header accepted." },
+        { label: "Idempotency Claim", status: "pass", detail: "Claimed event as received in sb_webhook_events." },
+        { label: "Refund Ledger Update", status: "pass", detail: `Sets refundedAmountMinor=${expectedAmountMinor} and paymentStatus=refunded.` },
+        { label: "Inventory Restoration", status: "pass", detail: "Writes inventory adjustment record with reason refund_restored." },
+        { label: "Notification Dispatch", status: "pass", detail: "Queues branded refund_confirmation email." }
+      ],
+      samplePayload: {
+        id: eventId,
+        type: "charge.refunded",
+        data: {
+          object: {
+            metadata: { orderNumber: target.orderNumber },
+            currency,
+            amount: expectedAmountMinor,
+            amount_refunded: expectedAmountMinor,
+            refunded: true
+          }
+        }
+      }
+    };
+  }
+  return {
+    dryRun: true,
+    scenario: "payment_succeeded",
+    eventId,
+    eventType: "checkout.session.completed",
+    orderNumber: target.orderNumber,
+    wouldMutate: false,
+    idempotencyStatus: "claimed_new",
+    verification: {
+      signatureCheck: "simulated_valid",
+      amountMatch: true,
+      currencyMatch: true
+    },
+    currentPaymentStatus,
+    nextPaymentStatus: "paid",
+    currentFulfillmentStatus,
+    nextFulfillmentStatus: currentFulfillmentStatus === "Pending Payment" || currentFulfillmentStatus === "Payment Failed" ? "Payment Confirmed" : currentFulfillmentStatus,
+    stockAction: target.stockState === "reserved" ? "Converts reserved stock hold to permanent on-hand deduction." : "Deducts sold SKUs and checks low-stock threshold alerts.",
+    referralAction: "Approves any pending referral commission linked to this order.",
+    emailsTriggered: ["payment_receipt", "low_stock_alert (if threshold crossed)"],
+    steps: [
+      { label: "HMAC Signature Check", status: "pass", detail: "Simulated Stripe-Signature header accepted." },
+      { label: "Idempotency Claim", status: "pass", detail: "Claimed event as received in sb_webhook_events." },
+      { label: "Amount & Currency Check", status: "pass", detail: `Verified exact match: ${expectedAmountMinor} minor units (${target.currencyCode}).` },
+      { label: "Atomic DB Transaction", status: "pass", detail: "Marks paymentStatus=paid, commits stock deduction, and completes webhook event." },
+      { label: "Notification Dispatch", status: "pass", detail: "Queues payment_receipt email (plus low_stock_alert if needed)." }
+    ],
+    samplePayload: {
+      id: eventId,
+      type: "checkout.session.completed",
+      data: {
+        object: {
+          metadata: { orderNumber: target.orderNumber },
+          currency,
+          amount_total: expectedAmountMinor,
+          payment_status: "paid"
+        }
+      }
+    }
+  };
+}
+
+// server/routes/diagnosticsRoutes.ts
+function registerDiagnosticsRoutes(app, deps) {
+  const { requireAdmin: requireAdmin2, requireAdminWith2fa, env, emailAdapter } = deps;
+  const testEmailLimiter = createRateLimiter({
+    windowMs: 60 * 1e3,
+    maxRequests: 5,
+    message: "Too many test emails sent. Wait a minute before retrying."
+  });
+  app.get("/api/storefront/vertical-previews", (_req, res) => {
+    const db = getDb();
+    res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+    res.json({
+      liveVerticalId: db.storeProfile.verticalId || "computer-hardware",
+      previews: VERTICAL_PRESET_LIST.map((p) => ({
+        id: p.id,
+        label: p.label,
+        description: p.description,
+        defaultStoreName: p.defaultStoreName,
+        defaultTagline: p.defaultTagline,
+        defaultAboutText: p.defaultAboutText,
+        defaultThemeKey: p.defaultThemeKey,
+        primaryHex: p.primaryHex,
+        accentHex: p.accentHex,
+        surfaceTintHex: p.surfaceTintHex,
+        orderNumberPrefix: p.orderNumberPrefix,
+        terminology: p.terminology,
+        categories: p.categories,
+        sampleProducts: p.sampleProducts,
+        sampleBuilds: p.sampleBuilds,
+        faqs: p.faqs
+      }))
+    });
+  });
+  app.get("/api/admin/demo/diagnostics", (_req, res) => {
+    if (!storeConfig.features.enableAdminDemo) {
+      res.status(404).json({ error: "Admin demo mode is disabled." });
+      return;
+    }
+    const db = getDb();
+    const prefix = sanitizeOrderPrefix(db.storeProfile.orderNumberPrefix, "SB");
+    const year = (/* @__PURE__ */ new Date()).getFullYear();
+    const sampleOrderNumber = db.storeProfile.sampleOrderNumber || `${prefix}-${year}-1001`;
+    const templates = buildSampleEmailPreviews(db.storeProfile, db.brandColors?.primaryHex, db.products);
+    res.json({
+      isDemo: true,
+      provider: emailAdapter.providerId,
+      mode: env.appMode,
+      templates,
+      scenarios: WEBHOOK_SIMULATION_SCENARIOS,
+      sampleOrders: [
+        {
+          orderNumber: sampleOrderNumber,
+          currencyCode: db.storeProfile.baseCurrency || "USD",
+          grandTotalDisplay: 849,
+          paymentStatus: "pending_payment",
+          fulfillmentStatus: "Pending Payment",
+          status: "Pending Payment",
+          stockState: "reserved"
+        },
+        {
+          orderNumber: `${prefix}-${year}-1002`,
+          currencyCode: db.storeProfile.baseCurrency || "USD",
+          grandTotalDisplay: 1299,
+          paymentStatus: "paid",
+          fulfillmentStatus: "Payment Confirmed",
+          status: "Confirmed",
+          stockState: "deducted"
+        }
+      ],
+      webhookEvents: [
+        {
+          eventId: "evt_demo_checkout_001",
+          provider: "stripe",
+          eventType: "checkout.session.completed",
+          orderNumber: `${prefix}-${year}-1002`,
+          status: "processed",
+          attempts: 1,
+          processedAt: new Date(Date.now() - 18 * 6e4).toISOString()
+        },
+        {
+          eventId: "evt_demo_failed_002",
+          provider: "stripe",
+          eventType: "payment_intent.payment_failed",
+          orderNumber: sampleOrderNumber,
+          status: "processed",
+          attempts: 1,
+          processedAt: new Date(Date.now() - 75 * 6e4).toISOString()
+        }
+      ]
+    });
+  });
+  app.post("/api/admin/demo/webhooks/simulate", (req, res) => {
+    if (!storeConfig.features.enableAdminDemo) {
+      res.status(404).json({ error: "Admin demo mode is disabled." });
+      return;
+    }
+    const scenario = String(req.body?.scenario || "payment_succeeded");
+    if (!WEBHOOK_SIMULATION_SCENARIOS.some((s) => s.id === scenario)) {
+      res.status(400).json({ error: `Unsupported simulation scenario "${scenario}".` });
+      return;
+    }
+    const db = getDb();
+    const prefix = sanitizeOrderPrefix(db.storeProfile.orderNumberPrefix, "SB");
+    const year = (/* @__PURE__ */ new Date()).getFullYear();
+    const orderNumber = typeof req.body?.orderNumber === "string" && req.body.orderNumber.trim() ? req.body.orderNumber.trim().slice(0, 48) : db.storeProfile.sampleOrderNumber || `${prefix}-${year}-1001`;
+    const isPaidSample = orderNumber.endsWith("1002");
+    const result = simulateWebhookTransition(
+      scenario,
+      {
+        orderNumber,
+        currencyCode: db.storeProfile.baseCurrency || "USD",
+        grandTotalDisplay: isPaidSample ? 1299 : 849,
+        paymentStatus: isPaidSample ? "paid" : "pending_payment",
+        fulfillmentStatus: isPaidSample ? "Payment Confirmed" : "Pending Payment",
+        status: isPaidSample ? "Confirmed" : "Pending Payment",
+        stockState: isPaidSample ? "deducted" : "reserved"
+      },
+      db.storeProfile.city || "Primary"
+    );
+    res.json({ simulation: result });
+  });
+  app.get("/api/admin/email-templates", requireAdmin2, (_req, res) => {
+    const db = getDb();
+    const templates = buildSampleEmailPreviews(db.storeProfile, db.brandColors?.primaryHex, db.products);
+    res.json({
+      provider: emailAdapter.providerId,
+      mode: env.appMode,
+      templates,
+      scenarios: WEBHOOK_SIMULATION_SCENARIOS
+    });
+  });
+  app.post(
+    "/api/admin/email-templates/send-test",
+    requireAdminWith2fa,
+    testEmailLimiter,
+    async (req, res) => {
+      const template = String(req.body?.template || "").trim();
+      const to = String(req.body?.to || "").trim();
+      if (!EMAIL_TEMPLATE_KEYS.includes(template)) {
+        res.status(400).json({ error: `Unknown email template "${template}".` });
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(to) || to.length > 180) {
+        res.status(400).json({ error: "Enter a valid recipient email address." });
+        return;
+      }
+      const db = getDb();
+      const previews = buildSampleEmailPreviews(db.storeProfile, db.brandColors?.primaryHex, db.products);
+      const rendered = previews.find((p) => p.template === template);
+      if (!rendered) {
+        res.status(404).json({ error: "Email template not found." });
+        return;
+      }
+      const dispatchResult = await emailAdapter.send({
+        to,
+        subject: `[TEST] ${rendered.subject}`,
+        text: rendered.text,
+        html: rendered.html
+      });
+      await logAdminAudit(req, "email.test_sent", "email_template", template, {
+        after: { to, provider: emailAdapter.providerId, delivered: dispatchResult.delivered }
+      });
+      res.json({
+        sent: dispatchResult.delivered,
+        provider: emailAdapter.providerId,
+        messageId: dispatchResult.messageId,
+        to,
+        template
+      });
+    }
+  );
+  app.post("/api/admin/webhooks/simulate", requireAdmin2, async (req, res) => {
+    const scenario = String(req.body?.scenario || "payment_succeeded");
+    if (!WEBHOOK_SIMULATION_SCENARIOS.some((s) => s.id === scenario)) {
+      res.status(400).json({ error: `Unsupported simulation scenario "${scenario}".` });
+      return;
+    }
+    const db = getDb();
+    const rawOrderNum = typeof req.body?.orderNumber === "string" ? req.body.orderNumber.trim() : "";
+    const existing = rawOrderNum ? await findOrderByNumber(rawOrderNum) : null;
+    const prefix = sanitizeOrderPrefix(db.storeProfile.orderNumberPrefix, "SB");
+    const year = (/* @__PURE__ */ new Date()).getFullYear();
+    const target = existing || {
+      orderNumber: rawOrderNum || db.storeProfile.sampleOrderNumber || `${prefix}-${year}-1001`,
+      currencyCode: db.storeProfile.baseCurrency || "USD",
+      grandTotalDisplay: 499,
+      paymentStatus: "pending_payment",
+      fulfillmentStatus: "Pending Payment",
+      status: "Pending Payment",
+      stockState: "reserved"
+    };
+    const simulation = simulateWebhookTransition(scenario, target, db.storeProfile.city || "Primary");
+    res.json({
+      usedExistingOrder: Boolean(existing),
+      simulation
+    });
+  });
+}
+
 // server/app.ts
 function createApiApp(options = {}) {
   const env = validateEnvConfig();
@@ -12688,7 +13241,9 @@ function createApiApp(options = {}) {
     res.json({ payment });
   });
   app.post("/api/orders/:orderNumber/cancel", async (req, res) => {
-    const email = String(req.body?.email || "").trim().toLowerCase();
+    const body = req.body || {};
+    const email = String(body.email || "").trim().toLowerCase();
+    const cancelReason = sanitizeCancellationReason(body.reason);
     try {
       const db = getDb();
       const targetOrderNumber = String(req.params.orderNumber || "").trim();
@@ -12720,14 +13275,14 @@ function createApiApp(options = {}) {
             reason: "order_cancelled",
             nowIso: nowCancel,
             actor: req.auth?.email || existingOrder.customerEmail,
-            note: "Customer cancelled order before payment settlement."
+            note: cancelReason ? `Customer cancelled order before payment settlement (${cancelReason}).` : "Customer cancelled order before payment settlement."
           });
           order.stockState = "released";
         }
         order.trackingEvents.push({
           statusLabel: "Order Cancelled",
           location: `${db.storeProfile.city} Hub`,
-          note: "Order cancelled prior to payment settlement. Stock reservation released.",
+          note: cancelReason ? `Order cancelled prior to payment settlement. Reason: ${cancelReason}. Stock reservation released.` : "Order cancelled prior to payment settlement. Stock reservation released.",
           timestamp: nowCancel
         });
         await tx.updateOrder(order);
@@ -12736,7 +13291,7 @@ function createApiApp(options = {}) {
       });
       sendBrandedEmail(updatedOrder.customerEmail, "order_cancelled", {
         order: updatedOrder,
-        reason: "Your order was cancelled prior to payment settlement and any stock hold has been released."
+        reason: cancelReason ? `Your order was cancelled prior to payment settlement (Reason: ${cancelReason}) and any stock hold has been released.` : "Your order was cancelled prior to payment settlement and any stock hold has been released."
       }).catch(() => {
       });
       res.json({ order: updatedOrder });
@@ -13981,70 +14536,6 @@ function createApiApp(options = {}) {
     });
     res.json({ inventory: updated });
   });
-  app.get("/api/admin/email-templates", requireAdmin, (_req, res) => {
-    const db = getDb();
-    const prefix = sanitizeOrderPrefix(db.storeProfile.orderNumberPrefix, "SB");
-    const year = (/* @__PURE__ */ new Date()).getFullYear();
-    const sampleOrderNumber = db.storeProfile.sampleOrderNumber || `${prefix}-${year}-1001`;
-    const sampleProduct = db.products.find((p) => p.isActive) || {
-      sku: "ITEM-001",
-      name: "Sample Catalog Item",
-      priceUsd: 299
-    };
-    const emailDomain = (db.storeProfile.supportEmail || "support@store.example").split("@")[1] || "store.example";
-    const sampleBaseUrl = `https://${emailDomain}`;
-    const sampleOrder = {
-      orderNumber: sampleOrderNumber,
-      customerEmail: "customer@example.com",
-      customerName: "Alex Buyer",
-      shippingAddress: db.storeProfile.physicalAddress || db.storeProfile.city || "123 Main St",
-      currencyCode: db.storeProfile.baseCurrency || "USD",
-      subtotalDisplay: sampleProduct.priceUsd,
-      storefrontSaleSavingsDisplay: 0,
-      buildTierDiscountDisplay: 0,
-      promoDiscountDisplay: 0,
-      grandTotalDisplay: sampleProduct.priceUsd,
-      status: "Confirmed",
-      fulfillmentStatus: "Shipped",
-      paymentStatus: "paid",
-      carrierName: "Express Courier",
-      trackingNumber: "TRK-1012345678",
-      estimatedDeliveryWindow: "3\u20135 business days",
-      itemsSummary: [
-        { sku: sampleProduct.sku, name: sampleProduct.name, qty: 1, unitDisplay: sampleProduct.priceUsd }
-      ],
-      trackingEvents: [],
-      createdAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-    const branding = { storeProfile: db.storeProfile, primaryHex: db.brandColors?.primaryHex };
-    const previews = EMAIL_TEMPLATE_KEYS.map((key) => {
-      switch (key) {
-        case "welcome":
-          return renderTransactionalEmail(key, branding, { fullName: "Alex Buyer", accountUrl: `${sampleBaseUrl}/account` });
-        case "email_verification":
-          return renderTransactionalEmail(key, branding, { fullName: "Alex Buyer", verificationCode: "VERIFY-84A2" });
-        case "password_reset":
-          return renderTransactionalEmail(key, branding, { resetCode: "RESET-91K4", expiresMinutes: 15 });
-        case "order_confirmation":
-          return renderTransactionalEmail(key, branding, { order: sampleOrder, trackingUrl: `${sampleBaseUrl}/track?order=${encodeURIComponent(sampleOrderNumber)}` });
-        case "payment_receipt":
-          return renderTransactionalEmail(key, branding, { order: sampleOrder, paymentRef: "pi_sample_123" });
-        case "payment_failure":
-          return renderTransactionalEmail(key, branding, { order: sampleOrder, reason: "Card declined by issuer" });
-        case "order_dispatched":
-          return renderTransactionalEmail(key, branding, { order: sampleOrder, carrierName: "Express Courier", trackingNumber: "TRK-1012345678" });
-        case "order_delivered":
-          return renderTransactionalEmail(key, branding, { order: sampleOrder });
-        case "order_cancelled":
-          return renderTransactionalEmail(key, branding, { order: sampleOrder, reason: "Cancelled by request" });
-        case "refund_confirmation":
-          return renderTransactionalEmail(key, branding, { order: sampleOrder, refundAmountDisplay: sampleProduct.priceUsd, refundId: "re_sample_1", isFullRefund: true });
-        case "low_stock_alert":
-          return renderTransactionalEmail(key, branding, { items: [{ sku: sampleProduct.sku, name: sampleProduct.name, onHandQty: 2, availableQty: 1, lowStockThreshold: 5 }] });
-      }
-    });
-    res.json({ provider: emailAdapter.providerId, mode: env.appMode, templates: previews });
-  });
   app.get("/api/admin/customers", requireAdmin, async (req, res) => {
     const result = await listCustomers({
       page: req.query.page ? Number(req.query.page) : void 0,
@@ -15087,6 +15578,7 @@ function createApiApp(options = {}) {
   registerMediaRoutes(app, { requireAdmin, requireAdminWith2fa });
   registerCsvRoutes(app, { requireAdmin, requireAdminWith2fa });
   registerSetupRoutes(app, { requireAdmin, requireAdminWith2fa, env, emailAdapter });
+  registerDiagnosticsRoutes(app, { requireAdmin, requireAdminWith2fa, env, emailAdapter });
   app.use("/api/{*splat}", (_req, res) => {
     res.status(404).json({ error: "API endpoint not found." });
   });

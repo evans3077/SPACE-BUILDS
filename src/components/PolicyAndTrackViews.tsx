@@ -1,9 +1,15 @@
 import React from 'react';
-import { CheckCircle2, FileText, PackageCheck, Search } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, FileText, PackageCheck, Search, ShieldCheck } from 'lucide-react';
 import { storeConfig } from '../config/store.config';
 import type { CurrencyConfig, LegalDocument, Order } from '../types';
 import { apiRequest } from '../lib/api';
 import { formatMoney } from '../lib/currency';
+import {
+  CANCELLATION_REASON_OPTIONS,
+  evaluateOrderCancellationEligibility,
+  loadRecentOrders,
+  type RecentOrderEntry,
+} from '../lib/orderCancellation';
 import { formatPaymentStatusLabel, getEffectiveFulfillmentStatus, isOrderPaymentVerified } from '../lib/orderStatus';
 import { resolveActiveSectionId } from '../lib/stickySubnav';
 import { Breadcrumbs } from './Breadcrumbs';
@@ -135,6 +141,7 @@ export const PolicyView: React.FC<PolicyViewProps> = ({
 interface OrderTrackViewProps {
   currencies: CurrencyConfig[];
   initialOrderNumber?: string;
+  supportEmail?: string;
   paymentCapabilities?: {
     provider: string;
     mode: 'demo_manual' | 'live_gateway';
@@ -148,6 +155,7 @@ interface OrderTrackViewProps {
 export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
   currencies,
   initialOrderNumber = '',
+  supportEmail = '',
   paymentCapabilities,
   paymentRedirectHint = '',
   onNavigate,
@@ -163,9 +171,17 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
   const [loading, setLoading] = React.useState(false);
   const [actionLoading, setActionLoading] = React.useState(false);
   const [error, setError] = React.useState('');
+  const [lookupValidationError, setLookupValidationError] = React.useState('');
   const [actionNotice, setActionNotice] = React.useState('');
+  const [cancelConfirmOpen, setCancelConfirmOpen] = React.useState(false);
+  const [cancelReason, setCancelReason] = React.useState(CANCELLATION_REASON_OPTIONS[0].label);
+  const [recentOrders, setRecentOrders] = React.useState<RecentOrderEntry[]>(() => {
+    if (typeof window === 'undefined') return [];
+    return loadRecentOrders(window.localStorage);
+  });
   const [activeTrackSection, setActiveTrackSection] = React.useState('track-lookup');
   const orderInputRef = React.useRef<HTMLInputElement | null>(null);
+  const emailInputRef = React.useRef<HTMLInputElement | null>(null);
 
   React.useEffect(() => {
     if (!order || typeof window === 'undefined') return;
@@ -194,20 +210,35 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
   ) => {
     if (e) e.preventDefault();
     const targetNum = (overrideOrderNum ?? orderNumber).trim();
-    if (!targetNum) return;
+    if (!targetNum) {
+      setLookupValidationError('Please enter your order number to look up delivery status.');
+      orderInputRef.current?.focus();
+      return;
+    }
+    const cleanEmail = email.trim();
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+      setLookupValidationError('Enter a valid email address matching your order receipt.');
+      emailInputRef.current?.focus();
+      return;
+    }
+    setLookupValidationError('');
     const activeToken = (overrideToken ?? trackingToken).trim();
     setLoading(true);
     setError('');
     setActionNotice('');
+    setCancelConfirmOpen(false);
     try {
       const params = new URLSearchParams();
-      if (email.trim()) params.set('email', email.trim());
+      if (cleanEmail) params.set('email', cleanEmail);
       if (activeToken) params.set('token', activeToken);
       const q = params.toString() ? `?${params.toString()}` : '';
       const res = await apiRequest<{ order: Order }>(
         `/api/orders/track/${encodeURIComponent(targetNum)}${q}`
       );
       setOrder(res.order);
+      if (typeof window !== 'undefined') {
+        setRecentOrders(loadRecentOrders(window.localStorage));
+      }
     } catch (err) {
       setOrder(null);
       setError((err as Error).message);
@@ -276,11 +307,15 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
           body: {
             email: email.trim() || undefined,
             trackingToken: trackingToken.trim() || undefined,
+            reason: cancelReason || undefined,
           },
         }
       );
       setOrder(res.order);
-      setActionNotice(`Order ${res.order.orderNumber} has been cancelled.`);
+      setCancelConfirmOpen(false);
+      setActionNotice(
+        `Order ${res.order.orderNumber} has been cancelled and any active stock hold has been released.`
+      );
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -292,7 +327,9 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
     setOrder(null);
     setTrackingToken('');
     setError('');
+    setLookupValidationError('');
     setActionNotice('');
+    setCancelConfirmOpen(false);
     if (typeof window !== 'undefined' && window.location.search) {
       onNavigate?.('/track');
     }
@@ -304,12 +341,8 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
     currencies[0] || { code: 'USD', symbol: '$', label: 'US Dollar', exchangeRateFromUsd: 1, regionHints: [], isActive: true };
 
   const isPaid = isOrderPaymentVerified(order?.paymentStatus);
-  const canCancel =
-    Boolean(order) &&
-    order?.paymentStatus !== 'paid' &&
-    order?.status !== 'Cancelled' &&
-    order?.status !== 'Shipped' &&
-    order?.status !== 'Delivered';
+  const cancellationEligibility = evaluateOrderCancellationEligibility(order);
+  const canCancel = Boolean(cancellationEligibility?.canCancel);
   const canRetryPayment =
     Boolean(order) &&
     Boolean(paymentCapabilities?.supportsRetry) &&
@@ -362,8 +395,9 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
 
         <form
           onSubmit={handleLookup}
+          noValidate
           toolname="track_customer_order"
-          tooldescription="Look up real-time Space Builds order fulfillment status, bench verification notes, and delivery milestones by order number."
+          tooldescription="Look up real-time order fulfillment status and delivery milestones by order number."
           className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-12"
         >
           <div className="sm:col-span-5">
@@ -376,9 +410,14 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
               name="orderNumber"
               type="text"
               value={orderNumber}
-              onChange={(e) => setOrderNumber(e.target.value)}
-              placeholder="SB-2026-1042"
-              toolparamdescription="Customer order reference number, for example SB-2026-1042."
+              aria-invalid={Boolean(lookupValidationError && !orderNumber.trim())}
+              aria-describedby={lookupValidationError ? 'track-lookup-error' : undefined}
+              onChange={(e) => {
+                setOrderNumber(e.target.value);
+                if (lookupValidationError) setLookupValidationError('');
+              }}
+              placeholder={storeConfig.seo.sampleOrderNumber || 'SB-2026-1042'}
+              toolparamdescription="Customer order reference number."
               className="mt-1 h-11 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-sm text-[var(--text-primary)]"
               style={{ borderRadius: 'var(--radius-button)' }}
               required
@@ -387,15 +426,21 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
 
           <div className="sm:col-span-5">
             <label htmlFor="track-order-email" className="block text-xs font-semibold text-[var(--text-primary)]">
-              Order Email (Required if signed out without a private link)
+              Order Email (Required if signed out without a link)
             </label>
             <input
+              ref={emailInputRef}
               id="track-order-email"
               name="email"
               type="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="alex.creator@example.com"
+              aria-invalid={Boolean(lookupValidationError && email.trim())}
+              aria-describedby={lookupValidationError ? 'track-lookup-error' : undefined}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (lookupValidationError) setLookupValidationError('');
+              }}
+              placeholder="alex.buyer@example.com"
               toolparamdescription="Optional customer email address associated with the order for verification."
               className="mt-1 h-11 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-sm text-[var(--text-primary)]"
               style={{ borderRadius: 'var(--radius-button)' }}
@@ -413,17 +458,44 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
                 borderRadius: 'var(--radius-button)',
               }}
             >
-              <Search className="h-4 w-4" />
+              <Search className="h-4 w-4" aria-hidden="true" />
               {loading ? '...' : 'Track'}
             </button>
           </div>
         </form>
 
+        {recentOrders.length > 0 && (
+          <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-semibold text-[var(--text-secondary)]">Recent orders on this browser:</span>
+            {recentOrders.map((entry) => (
+              <button
+                key={entry.orderNumber}
+                type="button"
+                onClick={() => {
+                  setOrderNumber(entry.orderNumber);
+                  setLookupValidationError('');
+                  setError('');
+                  emailInputRef.current?.focus();
+                }}
+                className="font-mono-num min-h-7 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
+                style={{ borderRadius: 'var(--radius-button)' }}
+              >
+                {entry.orderNumber}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {lookupValidationError && (
+          <p id="track-lookup-error" role="alert" className="mt-3 text-sm font-medium text-[var(--status-danger-ink)]">
+            {lookupValidationError}
+          </p>
+        )}
         {error && (
-          <p className="mt-4 text-sm font-medium text-[var(--status-danger-ink)]">{error}</p>
+          <p role="alert" className="mt-4 text-sm font-medium text-[var(--status-danger-ink)]">{error}</p>
         )}
         {actionNotice && (
-          <p className="mt-4 text-sm font-medium text-[var(--status-success-ink)]">{actionNotice}</p>
+          <p role="status" className="mt-4 text-sm font-medium text-[var(--status-success-ink)]">{actionNotice}</p>
         )}
       </div>
       </div>
@@ -512,33 +584,121 @@ export const OrderTrackView: React.FC<OrderTrackViewProps> = ({
               </div>
             </div>
 
-            {(canRetryPayment || canCancel) && (
-              <div className="mt-4 flex flex-wrap gap-2.5">
-                {canRetryPayment && (
-                  <button
-                    type="button"
-                    disabled={actionLoading}
-                    onClick={handleRetryPayment}
-                    className="inline-flex h-10 items-center justify-center px-4 text-xs font-semibold"
-                    style={{
-                      backgroundColor: 'var(--brand-primary)',
-                      color: 'var(--on-primary)',
-                      borderRadius: 'var(--radius-button)',
-                    }}
-                  >
-                    {actionLoading ? 'Please wait...' : 'Retry Secure Payment'}
-                  </button>
-                )}
-                {canCancel && (
-                  <button
-                    type="button"
-                    disabled={actionLoading}
-                    onClick={handleCancelOrder}
-                    className="inline-flex h-10 items-center justify-center border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-4 text-xs font-semibold text-[var(--status-danger-ink)] hover:border-red-500"
-                    style={{ borderRadius: 'var(--radius-button)' }}
-                  >
-                    Cancel Unpaid Order
-                  </button>
+            {cancellationEligibility && (
+              <div
+                className={`mt-5 border p-4 ${
+                  cancellationEligibility.tone === 'eligible'
+                    ? 'border-[var(--brand-primary)]/40 bg-[var(--bg-surface-muted)]'
+                    : cancellationEligibility.tone === 'cancelled'
+                      ? 'border-red-500/30 bg-red-500/5'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]'
+                }`}
+                style={{ borderRadius: 'var(--radius-card)' }}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    {cancellationEligibility.tone === 'eligible' ? (
+                      <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-primary-ink)]" aria-hidden="true" />
+                    ) : (
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                    )}
+                    <div>
+                      <p className="text-xs font-bold text-[var(--text-primary)]">
+                        {cancellationEligibility.badgeLabel}
+                      </p>
+                      <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                        {cancellationEligibility.explanation}
+                        {cancellationEligibility.tone === 'contact_support' && supportEmail && (
+                          <>
+                            {' '}
+                            <a
+                              href={`mailto:${supportEmail}?subject=${encodeURIComponent(`Order Support: ${order.orderNumber}`)}`}
+                              className="font-semibold text-[var(--brand-primary-ink)] underline"
+                            >
+                              Email {supportEmail}
+                            </a>
+                          </>
+                        )}
+                      </p>
+                    </div>
+                  </div>
+
+                  {(canRetryPayment || (canCancel && !cancelConfirmOpen)) && (
+                    <div className="flex flex-wrap gap-2">
+                      {canRetryPayment && (
+                        <button
+                          type="button"
+                          disabled={actionLoading}
+                          onClick={handleRetryPayment}
+                          className="inline-flex h-9 items-center justify-center px-3.5 text-xs font-semibold"
+                          style={{
+                            backgroundColor: 'var(--brand-primary)',
+                            color: 'var(--on-primary)',
+                            borderRadius: 'var(--radius-button)',
+                          }}
+                        >
+                          {actionLoading ? 'Please wait...' : 'Retry Secure Payment'}
+                        </button>
+                      )}
+                      {canCancel && !cancelConfirmOpen && (
+                        <button
+                          type="button"
+                          disabled={actionLoading}
+                          onClick={() => setCancelConfirmOpen(true)}
+                          className="inline-flex h-9 items-center justify-center border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--status-danger-ink)] hover:border-red-500"
+                          style={{ borderRadius: 'var(--radius-button)' }}
+                        >
+                          Cancel Order
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {canCancel && cancelConfirmOpen && (
+                  <div className="mt-4 border-t border-[var(--border-hairline)] pt-4">
+                    <p className="text-xs font-bold text-[var(--text-primary)]">
+                      Confirm Self-Serve Cancellation for {order.orderNumber}
+                    </p>
+                    <div className="mt-2.5 flex flex-wrap items-end gap-3">
+                      <div className="min-w-[220px] flex-1">
+                        <label htmlFor="cancel-order-reason" className="block text-[11px] font-semibold text-[var(--text-secondary)]">
+                          Reason for cancelling (optional)
+                        </label>
+                        <select
+                          id="cancel-order-reason"
+                          value={cancelReason}
+                          onChange={(e) => setCancelReason(e.target.value)}
+                          className="mt-1 h-9 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)]"
+                          style={{ borderRadius: 'var(--radius-button)' }}
+                        >
+                          {CANCELLATION_REASON_OPTIONS.map((opt) => (
+                            <option key={opt.id} value={opt.label}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={actionLoading}
+                        onClick={() => setCancelConfirmOpen(false)}
+                        className="inline-flex h-9 items-center justify-center border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)]"
+                        style={{ borderRadius: 'var(--radius-button)' }}
+                      >
+                        Keep Order
+                      </button>
+                      <button
+                        type="button"
+                        disabled={actionLoading}
+                        onClick={handleCancelOrder}
+                        className="inline-flex h-9 items-center justify-center bg-red-600 px-3.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                        style={{ borderRadius: 'var(--radius-button)' }}
+                      >
+                        {actionLoading ? 'Cancelling...' : 'Confirm Cancellation'}
+                      </button>
+                    </div>
+                  </div>
                 )}
               </div>
             )}
