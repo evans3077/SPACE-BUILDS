@@ -1,22 +1,4 @@
 import React from 'react';
-import {
-  AlertCircle,
-  BookOpen,
-  Check,
-  Eye,
-  FileText,
-  HelpCircle,
-  Image as ImageIcon,
-  Layers,
-  Mail,
-  Package,
-  Palette,
-  Rocket,
-  Share2,
-  Sliders,
-  Store,
-  X,
-} from 'lucide-react';
 import { useAdminAuthState } from '../hooks/useAdminAuthState';
 import type {
   AnalyticsIntegration,
@@ -39,6 +21,7 @@ import { getEffectiveFulfillmentStatus } from '../lib/orderStatus';
 import { getTopicLabelForFaqTopic } from '../lib/storefrontFaqs';
 import { applyThemeToDocument } from '../theme/applyTheme';
 import { buildValidatedColorSchemeFromPalette } from '../lib/colorPreview';
+import { computeAdminDashboardMetrics } from '../lib/adminAnalytics';
 import { AdminBuildsTab } from './admin/AdminBuildsTab';
 import { AdminCatalogTab } from './admin/AdminCatalogTab';
 import { AdminFaqsTab } from './admin/AdminFaqsTab';
@@ -49,11 +32,11 @@ import { AdminMarketingTab } from './admin/AdminMarketingTab';
 import { AdminMediaLibraryTab } from './admin/AdminMediaLibraryTab';
 import { AdminOrdersTab, type ReconciliationReport } from './admin/AdminOrdersTab';
 import { AdminDiagnosticsTab } from './admin/AdminDiagnosticsTab';
+import { AdminOverviewTab } from './admin/AdminOverviewTab';
 import { AdminSetupWizardTab } from './admin/AdminSetupWizardTab';
+import { AdminShell } from './admin/AdminShell';
 import { AdminStoreSetupTab } from './admin/AdminStoreSetupTab';
 import { AdminThemeColorsTab } from './admin/AdminThemeColorsTab';
-import { Breadcrumbs } from './Breadcrumbs';
-import { StickySubnav } from './StickySubnav';
 import type {
   AdminAuthStatus,
   AdminOverviewPayload,
@@ -108,7 +91,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const isDemoMode = Boolean(isDemoRoute && !adminAuthenticated && storeConfig.features.enableAdminDemo);
 
   const [data, setData] = React.useState<AdminOverviewPayload | null>(null);
-  const [activeTab, setActiveTab] = React.useState<AdminTab>('colors');
+  const [activeTab, setActiveTab] = React.useState<AdminTab>('overview');
   const [toast, setToast] = React.useState('');
   const [errorBanner, setErrorBanner] = React.useState('');
 
@@ -317,6 +300,25 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       setAuthLoading(false);
     }
   };
+
+  const dashboardMetrics = React.useMemo(() => {
+    if (!data) return null;
+    const baseCurrency =
+      data.currencies.find((c) => c.exchangeRateFromUsd === 1)?.code ||
+      data.currencies.find((c) => c.code === 'USD')?.code ||
+      data.currencies[0]?.code ||
+      'USD';
+    return computeAdminDashboardMetrics({
+      orders: data.orders,
+      products: data.products,
+      builds: data.builds,
+      promotions: data.promotions,
+      referralLedger: data.referralLedger,
+      legalDocuments: data.legalDocuments,
+      currencies: data.currencies,
+      baseCurrencyCode: baseCurrency,
+    });
+  }, [data]);
 
   if (!adminAuthenticated && !isDemoMode) {
     return (
@@ -987,154 +989,51 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       g.section.toLowerCase().includes(guideSearch.toLowerCase())
   );
 
-  const tabs: Array<{ id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-    { id: 'setup', label: 'Setup', icon: Rocket },
-    { id: 'colors', label: 'Themes', icon: Palette },
-    { id: 'store', label: 'Store & Socials', icon: Store },
-    { id: 'builds', label: 'Builds & Rules', icon: Layers },
-    { id: 'catalog', label: 'Catalog & CSV', icon: Sliders },
-    { id: 'media', label: 'Media', icon: ImageIcon },
-    { id: 'orders', label: `Orders (${data.orders.length})`, icon: Package },
-    { id: 'diagnostics', label: 'Emails & Webhooks', icon: Mail },
-    { id: 'marketing', label: 'Promos & Refs', icon: Share2 },
-    { id: 'faqs', label: `FAQs (${data.storefrontFaqs?.length || 0})`, icon: HelpCircle },
-    { id: 'legal', label: 'Legal', icon: FileText },
-    { id: 'guide', label: 'Guide', icon: BookOpen },
-  ];
-
-  const activeTabLabel = tabs.find((t) => t.id === activeTab)?.label || 'Overview';
-
-  const subnavItems = [
-    { id: 'setup', label: 'Setup', icon: Rocket, onSelect: () => setActiveTab('setup') },
-    { id: 'colors', label: 'Themes', icon: Palette, onSelect: () => setActiveTab('colors') },
-    { id: 'store', label: 'Store & Socials', icon: Store, onSelect: () => setActiveTab('store') },
-    { id: 'builds', label: 'Builds & Rules', icon: Layers, onSelect: () => setActiveTab('builds') },
-    { id: 'catalog', label: 'Catalog & CSV', icon: Sliders, onSelect: () => setActiveTab('catalog') },
-    { id: 'media', label: 'Media', icon: ImageIcon, onSelect: () => setActiveTab('media') },
-    { id: 'orders', label: 'Orders', badge: data.orders.length, icon: Package, onSelect: () => setActiveTab('orders') },
-    { id: 'diagnostics', label: 'Emails & Webhooks', icon: Mail, onSelect: () => setActiveTab('diagnostics') },
-    { id: 'marketing', label: 'Promos & Refs', icon: Share2, onSelect: () => setActiveTab('marketing') },
-    { id: 'faqs', label: 'FAQs', badge: data.storefrontFaqs?.length || 0, icon: HelpCircle, onSelect: () => setActiveTab('faqs') },
-    { id: 'legal', label: 'Legal', icon: FileText, onSelect: () => setActiveTab('legal') },
-    { id: 'guide', label: 'Guide', icon: BookOpen, onSelect: () => setActiveTab('guide') },
-  ];
+  const handleSelectShellTab = (tab: AdminTab, options?: { productSearch?: string }) => {
+    if (options?.productSearch !== undefined) {
+      setProductSearch(options.productSearch);
+    }
+    setActiveTab(tab);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
 
   return (
-    <div className="w-full">
-      <div className="mx-auto max-w-7xl px-4 pb-5 pt-8 sm:px-6 lg:px-8">
-        <Breadcrumbs
-        className="mb-4"
-        items={[
-          { label: 'Home', href: '/', onClick: () => onNavigate?.('/') },
-          {
-            label: isDemoMode ? 'Admin Demo Preview' : 'Admin Console',
-            href: isDemoMode ? '/admin/demo' : '/admin',
-            onClick: () => setActiveTab('colors'),
-          },
-          { label: activeTabLabel },
-        ]}
-      />
-
-      {isDemoMode && (
-        <div
-          className="mb-5 flex flex-wrap items-center justify-between gap-3 border border-[var(--brand-primary)] bg-[var(--surface-tint)] px-4 py-3 text-xs text-[var(--on-surface-tint)]"
-          style={{ borderRadius: 'var(--radius-card)' }}
-          role="region"
-          aria-label="Read-only admin demo notice"
-        >
-          <span className="inline-flex items-center gap-2 font-semibold">
-            <Eye className="h-4 w-4 shrink-0" />
-            Preview mode — changes are not saved. You can test theme &amp; brand color previews locally.
-          </span>
-          {onNavigateAdminMode && (
-            <button
-              type="button"
-              onClick={() => {
-                void onRefreshStorefront();
-                onNavigateAdminMode(false);
-              }}
-              className="inline-flex h-9 items-center px-3.5 text-xs font-semibold"
-              style={{
-                backgroundColor: 'var(--brand-primary)',
-                color: 'var(--on-primary)',
-                borderRadius: 'var(--radius-button)',
-              }}
-            >
-              Sign In as Store Owner
-            </button>
-          )}
-        </div>
+    <AdminShell
+      storeProfile={data.storeProfile}
+      activeTab={activeTab}
+      isDemoMode={isDemoMode}
+      orders={data.orders}
+      products={data.products}
+      faqsCount={data.storefrontFaqs?.length || 0}
+      alerts={dashboardMetrics?.alerts || []}
+      onSelectTab={handleSelectShellTab}
+      onNavigateStorefront={() => onNavigate?.('/')}
+      onSignOut={() => {
+        void apiRequest('/api/admin/auth/logout', { method: 'POST' }).catch(() => {});
+        onAdminLogout();
+      }}
+      onEnterOwnerLogin={
+        onNavigateAdminMode
+          ? () => {
+              void onRefreshStorefront();
+              onNavigateAdminMode(false);
+            }
+          : undefined
+      }
+      toast={toast}
+      errorBanner={errorBanner}
+      onDismissError={() => setErrorBanner('')}
+    >
+      {activeTab === 'overview' && dashboardMetrics && (
+        <AdminOverviewTab
+          metrics={dashboardMetrics}
+          storeName={data.storeProfile.storeName}
+          onOpenTab={handleSelectShellTab}
+        />
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-hairline)] pb-5">
-        <div>
-          <p className="text-xs font-semibold text-[var(--brand-primary-ink)]">
-            Commercial Store Template Control Center
-          </p>
-          <h1 className="font-display mt-1 text-2xl font-bold text-[var(--text-primary)]">
-            {data.storeProfile.storeName} Admin Dashboard
-          </h1>
-        </div>
-
-        {!isDemoMode && (
-          <button
-            type="button"
-            onClick={() => {
-              void apiRequest('/api/admin/auth/logout', { method: 'POST' }).catch(() => {});
-              onAdminLogout();
-            }}
-            className="h-10 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] hover:border-red-500"
-            style={{ borderRadius: 'var(--radius-button)' }}
-          >
-            Lock Admin Session
-          </button>
-        )}
-      </div>
-
-      {toast && (
-        <div
-          className="mt-4 flex items-center gap-2 border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs font-semibold text-[var(--status-success-ink)]"
-          style={{ borderRadius: 'var(--radius-card)' }}
-          role="status"
-        >
-          <Check className="h-4 w-4 shrink-0" />
-          <span>{toast}</span>
-        </div>
-      )}
-
-      {errorBanner && (
-        <div
-          className="mt-4 flex items-center justify-between gap-2 border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs font-semibold text-[var(--status-danger-ink)]"
-          style={{ borderRadius: 'var(--radius-card)' }}
-          role="alert"
-        >
-          <span className="inline-flex items-center gap-2">
-            <AlertCircle className="h-4 w-4 shrink-0" />
-            {errorBanner}
-          </span>
-          <button
-            type="button"
-            onClick={() => setErrorBanner('')}
-            aria-label="Dismiss error"
-            className="inline-flex h-8 w-8 items-center justify-center"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      )}
-
-      </div>
-
-      {/* Predictable Single-Row Sticky Admin Workspace Navigation */}
-      <StickySubnav
-        ariaLabel="Admin workspace sections"
-        sectionLabel="Admin"
-        items={subnavItems}
-        activeId={activeTab}
-        scrollToContentOnSelect
-      />
-
-      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
       {activeTab === 'setup' && storeDraft && (
         <AdminSetupWizardTab
           storeDraft={storeDraft}
@@ -1352,7 +1251,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           onGuideSearchChange={setGuideSearch}
         />
       )}
-      </div>
-    </div>
+    </AdminShell>
   );
 };

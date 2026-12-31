@@ -447,6 +447,7 @@ export const App: React.FC = () => {
   const storefrontFaqs = activeBootstrap.storefrontFaqs || [];
   const showStorefrontFaq = !isAdminRoute && storefrontFaqs.length > 0;
   const faqDefaultOpenFirst = !buildMatch && !productMatch;
+  const isFullScreenAdminShell = isAdminRoute && (adminAuthenticated || isAdminDemo);
 
   return (
     <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -471,18 +472,20 @@ export const App: React.FC = () => {
         Skip to main content
       </a>
 
-      <StoreHeader
-        storeProfile={activeBootstrap.storeProfile}
-        currentPath={currentPath}
-        bagCount={totalBagCount}
-        categories={activeHomeData.categories}
-        currencies={activeBootstrap.currencies}
-        selectedCurrency={selectedCurrency}
-        onSelectCurrency={setSelectedCurrency}
-        layoutVariant={activeLayoutVariant}
-        onNavigate={navigate}
-        onOpenCart={() => setCartOpen(true)}
-      />
+      {!isFullScreenAdminShell && (
+        <StoreHeader
+          storeProfile={activeBootstrap.storeProfile}
+          currentPath={currentPath}
+          bagCount={totalBagCount}
+          categories={activeHomeData.categories}
+          currencies={activeBootstrap.currencies}
+          selectedCurrency={selectedCurrency}
+          onSelectCurrency={setSelectedCurrency}
+          layoutVariant={activeLayoutVariant}
+          onNavigate={navigate}
+          onOpenCart={() => setCartOpen(true)}
+        />
+      )}
 
       {!isAdminRoute && !isAccountOrAuthRoute && currentPath !== '/track' && verticalPreviews.length > 1 && (
         <VerticalPreviewBar
@@ -494,12 +497,16 @@ export const App: React.FC = () => {
         />
       )}
 
-      <main
-        id="main-content"
-        tabIndex={-1}
-        key={locationKey}
-        className={hasNavigatedRef.current ? 'sb-view-enter flex-1 focus:outline-none' : 'flex-1 focus:outline-none'}
-      >
+      {React.createElement(
+        isFullScreenAdminShell ? 'div' : 'main',
+        {
+          id: 'main-content',
+          tabIndex: -1,
+          key: locationKey,
+          className: hasNavigatedRef.current
+            ? 'sb-view-enter flex-1 focus:outline-none'
+            : 'flex-1 focus:outline-none',
+        },
         <React.Suspense
           fallback={
             <div className="mx-auto max-w-7xl px-4 py-16 text-sm text-[var(--text-secondary)] sm:px-6 lg:px-8">
@@ -776,7 +783,7 @@ export const App: React.FC = () => {
           </>
         )}
         </React.Suspense>
-      </main>
+      )}
 
       {showStorefrontFaq && (
         <StorefrontFaqSection
@@ -787,16 +794,18 @@ export const App: React.FC = () => {
         />
       )}
 
-      <ConditionalFooter
-        storeProfile={activeBootstrap.storeProfile}
-        currencies={activeBootstrap.currencies}
-        selectedCurrency={selectedCurrency}
-        onSelectCurrency={setSelectedCurrency}
-        confirmedSocials={activeBootstrap.confirmedSocials}
-        legalDocs={activeBootstrap.legalDocs}
-        onNavigate={navigate}
-        noTopMargin={showStorefrontFaq}
-      />
+      {!isFullScreenAdminShell && (
+        <ConditionalFooter
+          storeProfile={activeBootstrap.storeProfile}
+          currencies={activeBootstrap.currencies}
+          selectedCurrency={selectedCurrency}
+          onSelectCurrency={setSelectedCurrency}
+          confirmedSocials={activeBootstrap.confirmedSocials}
+          legalDocs={activeBootstrap.legalDocs}
+          onNavigate={navigate}
+          noTopMargin={showStorefrontFaq}
+        />
+      )}
 
       {(cartOpen || totalBagCount > 0) && (
         <React.Suspense fallback={null}>

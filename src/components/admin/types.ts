@@ -41,6 +41,7 @@ export interface AdminOverviewPayload {
 }
 
 export type AdminTab =
+  | 'overview'
   | 'setup'
   | 'colors'
   | 'store'
