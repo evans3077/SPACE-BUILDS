@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle2, Layers, Minus, Plus, ShieldCheck, Tag, Trash2, X } from 'lucide-react';
+import { Check, CheckCircle2, Copy, Layers, Minus, Plus, ShieldCheck, Tag, Trash2, X } from 'lucide-react';
 import { storeConfig } from '../config/store.config';
 import type {
   CartQuoteBuildGroupInput,
@@ -12,7 +12,9 @@ import type {
   StorefrontBootstrap,
 } from '../types';
 import { apiRequest } from '../lib/api';
+import { copyToClipboard } from '../lib/clipboard';
 import { formatMoney } from '../lib/currency';
+import { loadCheckoutPrefs, saveCheckoutPrefs } from '../lib/draftRecovery';
 import { useFocusTrap } from './AccessibleModal';
 import { trackEcommerceEvent } from './ClientSeoAndAnalytics';
 
@@ -74,12 +76,43 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [referralCodeUsed, setReferralCodeUsed] = React.useState(capturedReferralCode);
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState('');
+  const [fieldErrors, setFieldErrors] = React.useState<{
+    buyerName?: string;
+    buyerEmail?: string;
+    shippingAddress?: string;
+  }>({});
+  const [copiedOrderNum, setCopiedOrderNum] = React.useState(false);
+  const [copiedTrackUrl, setCopiedTrackUrl] = React.useState(false);
   const [confirmedOrder, setConfirmedOrder] = React.useState<Order | null>(null);
   const [confirmedTrackingToken, setConfirmedTrackingToken] = React.useState('');
   const [confirmedTrackingUrl, setConfirmedTrackingUrl] = React.useState('');
   const [isClosing, setIsClosing] = React.useState(false);
   const drawerRef = React.useRef<HTMLDivElement | null>(null);
   const closeTimerRef = React.useRef<number | null>(null);
+
+  // Restore saved non-sensitive checkout prefs once on mount
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const prefs = loadCheckoutPrefs(window.localStorage);
+    if (!prefs) return;
+    if (prefs.buyerName && !buyerName) setBuyerName(prefs.buyerName);
+    if (prefs.buyerEmail && !buyerEmail) setBuyerEmail(prefs.buyerEmail);
+    if (prefs.shippingAddress && !shippingAddress) setShippingAddress(prefs.shippingAddress);
+    if (prefs.shippingCountry) setShippingCountry(prefs.shippingCountry);
+    if (prefs.shippingMethodId) setShippingMethodId(prefs.shippingMethodId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    saveCheckoutPrefs(window.localStorage, {
+      buyerName: buyerName || undefined,
+      buyerEmail: buyerEmail || undefined,
+      shippingAddress: shippingAddress || undefined,
+      shippingCountry,
+      shippingMethodId: shippingMethodId || undefined,
+    });
+  }, [buyerName, buyerEmail, shippingAddress, shippingCountry, shippingMethodId]);
 
   const finishAnimatedClose = React.useCallback(() => {
     if (closeTimerRef.current) {
@@ -186,6 +219,22 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
   const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
+    const nextFieldErrors: { buyerName?: string; buyerEmail?: string; shippingAddress?: string } = {};
+    if (buyerName.trim().length < 2) {
+      nextFieldErrors.buyerName = 'Please enter your full name.';
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail.trim())) {
+      nextFieldErrors.buyerEmail = 'Please enter a valid email address for receipts and tracking.';
+    }
+    if (shippingAddress.trim().length < 5) {
+      nextFieldErrors.shippingAddress = 'Please enter a street address, city, and postal code.';
+    }
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors);
+      setError('Please check the highlighted delivery details below.');
+      return;
+    }
+    setFieldErrors({});
     setSubmitting(true);
     setError('');
     try {
@@ -314,10 +363,27 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         : 'Order Recorded — Awaiting Payment Verification'}
                   </span>
                 </div>
-                <p className="mt-2 text-sm text-[var(--text-primary)]">
-                  Order Number:{' '}
-                  <span className="font-mono-num font-bold">{confirmedOrder.orderNumber}</span>
-                </p>
+                <div className="mt-2 flex items-center justify-between gap-2">
+                  <p className="text-sm text-[var(--text-primary)]">
+                    Order Number:{' '}
+                    <span className="font-mono-num font-bold">{confirmedOrder.orderNumber}</span>
+                  </p>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const ok = await copyToClipboard(confirmedOrder.orderNumber);
+                      if (ok) {
+                        setCopiedOrderNum(true);
+                        window.setTimeout(() => setCopiedOrderNum(false), 1800);
+                      }
+                    }}
+                    className="inline-flex h-8 items-center gap-1 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-[11px] font-semibold text-[var(--text-primary)]"
+                    style={{ borderRadius: 'var(--radius-button)' }}
+                  >
+                    {copiedOrderNum ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                    {copiedOrderNum ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
                 <p className="mt-1 text-xs text-[var(--text-secondary)]">
                   {confirmedOrder.paymentStatus === 'paid'
                     ? `Total charged: ${formatMoney(confirmedOrder.grandTotalDisplay, currency)}`
@@ -330,15 +396,32 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     <p className="text-[11px] font-semibold text-[var(--text-primary)]">
                       Private Order Tracking Link (Save this link)
                     </p>
-                    <input
-                      type="text"
-                      readOnly
-                      value={confirmedTrackingUrl}
-                      aria-label="Private order tracking URL"
-                      onFocus={(e) => e.currentTarget.select()}
-                      className="font-mono-num mt-1 h-9 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-[11px] text-[var(--text-primary)]"
-                      style={{ borderRadius: 'var(--radius-button)' }}
-                    />
+                    <div className="mt-1 flex gap-2">
+                      <input
+                        type="text"
+                        readOnly
+                        value={confirmedTrackingUrl}
+                        aria-label="Private order tracking URL"
+                        onFocus={(e) => e.currentTarget.select()}
+                        className="font-mono-num h-9 min-w-0 flex-1 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-[11px] text-[var(--text-primary)]"
+                        style={{ borderRadius: 'var(--radius-button)' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const ok = await copyToClipboard(confirmedTrackingUrl);
+                          if (ok) {
+                            setCopiedTrackUrl(true);
+                            window.setTimeout(() => setCopiedTrackUrl(false), 1800);
+                          }
+                        }}
+                        className="inline-flex h-9 shrink-0 items-center gap-1 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-[11px] font-semibold text-[var(--text-primary)]"
+                        style={{ borderRadius: 'var(--radius-button)' }}
+                      >
+                        {copiedTrackUrl ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                        {copiedTrackUrl ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -552,6 +635,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     type="text"
                     value={promoCode}
                     onChange={(e) => setPromoCode(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        setAppliedPromoInput(promoCode.trim());
+                      }
+                    }}
                     placeholder={storeConfig.trust.promoSampleCode}
                     className="h-11 flex-1 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs"
                     style={{ borderRadius: 'var(--radius-button)' }}
@@ -592,44 +681,83 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
               {/* Checkout Form when toggled */}
               {checkoutMode && (
-                <form onSubmit={handleCheckout} className="space-y-3 border border-[var(--brand-primary)] bg-[var(--bg-surface-muted)] p-4" style={{ borderRadius: 'var(--radius-card)' }}>
-                  <h3 className="font-display text-sm font-bold">Express Delivery Details</h3>
+                <form noValidate onSubmit={handleCheckout} className="space-y-3 border border-[var(--brand-primary)] bg-[var(--bg-surface-muted)] p-4" style={{ borderRadius: 'var(--radius-card)' }}>
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-display text-sm font-bold">Express Delivery Details</h3>
+                    <button
+                      type="button"
+                      onClick={() => setCheckoutMode(false)}
+                      className="text-xs font-semibold text-[var(--text-secondary)] underline underline-offset-4 hover:text-[var(--text-primary)]"
+                    >
+                      Back to Bag
+                    </button>
+                  </div>
                   <div>
                     <label htmlFor="co-name" className="block text-xs font-semibold">Full Name</label>
                     <input
                       id="co-name"
                       type="text"
-                      required
+                      autoComplete="name"
+                      aria-invalid={Boolean(fieldErrors.buyerName)}
+                      aria-describedby={fieldErrors.buyerName ? 'co-name-err' : undefined}
                       value={buyerName}
-                      onChange={(e) => setBuyerName(e.target.value)}
+                      onChange={(e) => {
+                        setBuyerName(e.target.value);
+                        if (fieldErrors.buyerName) setFieldErrors((p) => ({ ...p, buyerName: undefined }));
+                      }}
                       className="mt-1 h-10 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-sm"
                       style={{ borderRadius: 'var(--radius-button)' }}
                     />
+                    {fieldErrors.buyerName && (
+                      <p id="co-name-err" role="alert" className="mt-1 text-[11px] font-medium text-[var(--status-danger-ink)]">
+                        {fieldErrors.buyerName}
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label htmlFor="co-email" className="block text-xs font-semibold">Email Address</label>
                     <input
                       id="co-email"
                       type="email"
-                      required
+                      autoComplete="email"
+                      aria-invalid={Boolean(fieldErrors.buyerEmail)}
+                      aria-describedby={fieldErrors.buyerEmail ? 'co-email-err' : undefined}
                       value={buyerEmail}
-                      onChange={(e) => setBuyerEmail(e.target.value)}
+                      onChange={(e) => {
+                        setBuyerEmail(e.target.value);
+                        if (fieldErrors.buyerEmail) setFieldErrors((p) => ({ ...p, buyerEmail: undefined }));
+                      }}
                       className="mt-1 h-10 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-sm"
                       style={{ borderRadius: 'var(--radius-button)' }}
                     />
+                    {fieldErrors.buyerEmail && (
+                      <p id="co-email-err" role="alert" className="mt-1 text-[11px] font-medium text-[var(--status-danger-ink)]">
+                        {fieldErrors.buyerEmail}
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label htmlFor="co-address" className="block text-xs font-semibold">Shipping Address</label>
                     <input
                       id="co-address"
                       type="text"
-                      required
+                      autoComplete="street-address"
+                      aria-invalid={Boolean(fieldErrors.shippingAddress)}
+                      aria-describedby={fieldErrors.shippingAddress ? 'co-address-err' : undefined}
                       value={shippingAddress}
-                      onChange={(e) => setShippingAddress(e.target.value)}
+                      onChange={(e) => {
+                        setShippingAddress(e.target.value);
+                        if (fieldErrors.shippingAddress) setFieldErrors((p) => ({ ...p, shippingAddress: undefined }));
+                      }}
                       placeholder="Suite / Street, City, Postal Code"
                       className="mt-1 h-10 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-sm"
                       style={{ borderRadius: 'var(--radius-button)' }}
                     />
+                    {fieldErrors.shippingAddress && (
+                      <p id="co-address-err" role="alert" className="mt-1 text-[11px] font-medium text-[var(--status-danger-ink)]">
+                        {fieldErrors.shippingAddress}
+                      </p>
+                    )}
                   </div>
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                     <div>
@@ -742,7 +870,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             )}
             <dl className="space-y-1.5 text-xs">
               <div className="flex flex-wrap justify-between gap-2">
-                <dt className="text-[var(--text-secondary)]">Hardware Subtotal</dt>
+                <dt className="text-[var(--text-secondary)]">Items Subtotal</dt>
                 <dd className="font-mono-num font-medium">{formatMoney(quote.subtotalDisplay, currency)}</dd>
               </div>
               {quote.storefrontSaleSavingsDisplay > 0 && (
@@ -781,11 +909,33 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               </div>
               {quote.shippingQuote?.selectedMethod?.freeShippingThresholdDisplay &&
                 (quote.shippingCostDisplay ?? 0) > 0 &&
-                !quote.shippingQuote.selectedMethod.isLocalPickup && (
-                  <p className="text-[11px] text-[var(--status-success-ink)]">
-                    Free shipping threshold: {formatMoney(quote.shippingQuote.selectedMethod.freeShippingThresholdDisplay, currency)}
-                  </p>
-                )}
+                !quote.shippingQuote.selectedMethod.isLocalPickup && (() => {
+                  const threshold = quote.shippingQuote.selectedMethod.freeShippingThresholdDisplay;
+                  const netMerchandise = Math.max(
+                    0,
+                    quote.subtotalDisplay -
+                      quote.storefrontSaleSavingsDisplay -
+                      quote.buildTierDiscountDisplay -
+                      quote.promoDiscountDisplay
+                  );
+                  const remaining = Math.max(0, threshold - netMerchandise);
+                  const pct = Math.min(100, Math.round((netMerchandise / threshold) * 100));
+                  return (
+                    <div className="pt-1">
+                      <p className="text-[11px] font-medium text-[var(--status-success-ink)]">
+                        {remaining > 0
+                          ? `Add ${formatMoney(remaining, currency)} more to unlock free shipping`
+                          : 'Free shipping unlocked!'}
+                      </p>
+                      <div className="mt-1 h-1.5 w-full overflow-hidden bg-[var(--bg-surface-muted)]" style={{ borderRadius: '999px' }}>
+                        <div
+                          className="h-full transition-all"
+                          style={{ width: `${pct}%`, backgroundColor: 'var(--status-success-ink)' }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })()}
               <div className="flex flex-wrap justify-between gap-2 border-t border-[var(--border-hairline)] pt-2 text-base font-bold">
                 <dt>Total</dt>
                 <dd className="font-mono-num">{formatMoney(quote.grandTotalDisplay, currency)}</dd>

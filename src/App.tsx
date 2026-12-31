@@ -12,6 +12,7 @@ import type {
 } from './types';
 import { apiRequest } from './lib/api';
 import { detectDefaultCurrency } from './lib/currency';
+import { loadPersistedCart, savePersistedCart } from './lib/draftRecovery';
 import { getThemePreset } from './theme';
 import { useBrowserNavigation } from './hooks/useBrowserNavigation';
 import { useProductComparison } from './hooks/useProductComparison';
@@ -20,6 +21,7 @@ import { ClientSeoAndAnalytics, trackEcommerceEvent } from './components/ClientS
 import { ComparisonTray } from './components/ComparisonTray';
 import { ConditionalFooter } from './components/ConditionalFooter';
 import type { CustomerAuthMode } from './components/CustomerPortalView';
+import { DraftRecoveryBanner } from './components/DraftRecoveryBanner';
 import { HeroSection } from './components/HeroSection';
 import { SecondaryEcosystemSection } from './components/SecondaryEcosystemSection';
 import { StorefrontFaqSection } from './components/StorefrontFaqSection';
@@ -75,10 +77,21 @@ export const App: React.FC = () => {
   const [customerSavedBuilds, setCustomerSavedBuilds] = React.useState<SavedBuild[]>([]);
   const [adminAuthenticated, setAdminAuthenticated] = React.useState(false);
 
-  // Shopping bag state
-  const [standaloneItems, setStandaloneItems] = React.useState<CartQuoteLineInput[]>([]);
-  const [buildGroups, setBuildGroups] = React.useState<CartQuoteBuildGroupInput[]>([]);
+  // Shopping bag state (persisted locally so page reloads never drop a configured build)
+  const [standaloneItems, setStandaloneItems] = React.useState<CartQuoteLineInput[]>(() => {
+    if (typeof window === 'undefined') return [];
+    return loadPersistedCart(window.localStorage)?.standaloneItems || [];
+  });
+  const [buildGroups, setBuildGroups] = React.useState<CartQuoteBuildGroupInput[]>(() => {
+    if (typeof window === 'undefined') return [];
+    return loadPersistedCart(window.localStorage)?.buildGroups || [];
+  });
   const [cartOpen, setCartOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    savePersistedCart(window.localStorage, standaloneItems, buildGroups);
+  }, [standaloneItems, buildGroups]);
 
   // Resume saved/shared build & referral code capture
   const [resumeBuild, setResumeBuild] = React.useState<SavedBuild | null>(null);
@@ -588,6 +601,14 @@ export const App: React.FC = () => {
                 navigate(`/builds/${slug}`);
               }}
               onOpenPolicy={(policySlug) => navigate(`/policies/${policySlug}`)}
+            />
+
+            <DraftRecoveryBanner
+              builds={allBuilds}
+              onResumeBuild={(slug) => {
+                setResumeBuild(null);
+                navigate(`/builds/${slug}`);
+              }}
             />
 
             <SecondaryEcosystemSection

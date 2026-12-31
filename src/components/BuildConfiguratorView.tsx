@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import { useScrollSpy } from '../hooks/useScrollSpy';
+import { formatRelativeDraftAge } from '../lib/draftRecovery';
 import { storeConfig } from '../config/store.config';
 import type {
   BuildSlot,
@@ -179,6 +180,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
   const [saveMessage, setSaveMessage] = React.useState('');
   const [savedWasPublic, setSavedWasPublic] = React.useState(false);
   const [preloadedNotice, setPreloadedNotice] = React.useState('');
+  const [restoredDraftNotice, setRestoredDraftNotice] = React.useState('');
   const [shareUrl, setShareUrl] = React.useState('');
   const [copiedShare, setCopiedShare] = React.useState(false);
   const [copyShareFailed, setCopyShareFailed] = React.useState(false);
@@ -258,6 +260,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                 customName?: string;
                 slotStates?: WorkingBuildSlotState[];
                 extraItems?: Array<{ sku: string; qty: number }>;
+                updatedAt?: string;
               };
               const validSlotIds = new Set(res.build.slots.map((s) => s.id));
               if (
@@ -268,7 +271,20 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
                 workingName = parsed.customName || `My ${res.build.name}`;
                 workingSlotStates = parsed.slotStates;
                 workingExtraItems = Array.isArray(parsed.extraItems) ? parsed.extraItems : [];
+                const defaultMap = new Map(defaultStates.map((d) => [d.slotId, `${d.sku}:${d.qty}`]));
+                const modified =
+                  workingExtraItems.length > 0 ||
+                  workingSlotStates.some((st) => defaultMap.get(st.slotId) !== `${st.sku}:${st.qty}`);
+                if (modified) {
+                  setRestoredDraftNotice(
+                    `Restored your saved draft (${formatRelativeDraftAge(parsed.updatedAt)}).`
+                  );
+                } else {
+                  setRestoredDraftNotice('');
+                }
               }
+            } else {
+              setRestoredDraftNotice('');
             }
           } catch {
             // Ignore malformed local draft
@@ -330,7 +346,7 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
     try {
       window.localStorage.setItem(
         `sb_draft_${build.slug}`,
-        JSON.stringify({ customName, slotStates, extraItems })
+        JSON.stringify({ customName, slotStates, extraItems, updatedAt: new Date().toISOString() })
       );
     } catch {
       // Ignore storage quota errors
@@ -681,6 +697,34 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
             {monthlyOrderCount > 0 ? ` · ${monthlyOrderCount} ordered this month` : ''}
             {' '}· Strict Same-Category Swap Protection · Multi-Unit Stacking
           </p>
+          {restoredDraftNotice && (
+            <div
+              className="mt-2 inline-flex flex-wrap items-center gap-2 border border-[var(--brand-primary)]/35 bg-[var(--bg-surface-muted)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)]"
+              style={{ borderRadius: 'var(--radius-button)' }}
+              role="status"
+            >
+              <Bookmark className="h-3 w-3 text-[var(--brand-primary-ink)]" />
+              <span>{restoredDraftNotice}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setRestoredDraftNotice('');
+                  handleResetDefaults();
+                }}
+                className="font-semibold text-[var(--brand-primary-ink)] underline underline-offset-2"
+              >
+                Reset to Default
+              </button>
+              <button
+                type="button"
+                aria-label="Dismiss draft notice"
+                onClick={() => setRestoredDraftNotice('')}
+                className="text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Custom Build Naming + Reset + Save */}
