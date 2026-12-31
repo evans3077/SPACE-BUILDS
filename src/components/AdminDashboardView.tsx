@@ -16,6 +16,7 @@ import {
   Store,
   X,
 } from 'lucide-react';
+import { useAdminAuthState } from '../hooks/useAdminAuthState';
 import type {
   AnalyticsIntegration,
   CurrencyConfig,
@@ -83,14 +84,24 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   onAdminLogout,
   onRefreshStorefront,
 }) => {
-  const [authStatus, setAuthStatus] = React.useState<AdminAuthStatus | null>(null);
-  const [passcode, setPasscode] = React.useState('');
-  const [setupToken, setSetupToken] = React.useState('');
-  const [totpChallenge, setTotpChallenge] = React.useState(false);
-  const [totpCode, setTotpCode] = React.useState('');
-  const [recoveryCode, setRecoveryCode] = React.useState('');
-  const [authError, setAuthError] = React.useState('');
-  const [authLoading, setAuthLoading] = React.useState(false);
+  const {
+    authStatus,
+    setAuthStatus,
+    passcode,
+    setPasscode,
+    setupToken,
+    setSetupToken,
+    totpChallenge,
+    setTotpChallenge,
+    totpCode,
+    setTotpCode,
+    recoveryCode,
+    setRecoveryCode,
+    authError,
+    setAuthError,
+    authLoading,
+    setAuthLoading,
+  } = useAdminAuthState();
 
   const isDemoMode = Boolean(isDemoRoute && !adminAuthenticated && storeConfig.features.enableAdminDemo);
 
@@ -163,12 +174,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
   const [guideSearch, setGuideSearch] = React.useState('');
   const [productSearch, setProductSearch] = React.useState('');
-
-  React.useEffect(() => {
-    apiRequest<AdminAuthStatus>('/api/admin/auth/status')
-      .then((res) => setAuthStatus(res))
-      .catch(() => {});
-  }, []);
 
   const hydrateFromOverview = React.useCallback((res: AdminOverviewPayload) => {
     setData(res);

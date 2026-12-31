@@ -2,6 +2,8 @@
 
 **Space Builds** is a commercial white-label e-commerce storefront and modular bundle configurator built with **React 19, TypeScript, Tailwind CSS v4, Vite 8, and Express 5**. It supports custom multi-slot bundle kits with strict compatibility-group swap locks, tiered completion discounts, multi-currency formatting (`USD`, `GBP`, `KES`), 6 switchable WCAG AA–checked visual themes, server-side SEO/JSON-LD injection, a customer portal with password reset and saved/shared builds, Stripe Checkout + webhook verification, and a modular Admin Dashboard.
 
+> **Documentation Index:** See **[`docs/README.md`](./docs/README.md)** for full guides tailored to **[Merchants](./docs/merchants/getting-started.md)** and **[Developers & Agencies](./docs/developers/architecture.md)** (deployment, Docker, backups, API reference, theming, and release packaging).
+
 ---
 
 ## 1. Quick Start (Local Development)

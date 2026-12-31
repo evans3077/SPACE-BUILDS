@@ -77,7 +77,11 @@ function resolveAbsoluteAssetUrl(baseUrl: string, assetPath: string): string {
   return `${baseUrl}${assetPath.startsWith('/') ? '' : '/'}${assetPath}`;
 }
 
-function buildRouteHeadModel(req: Request, db: SpaceBuildsDatabase) {
+function buildRouteHeadModel(
+  req: Request,
+  db: SpaceBuildsDatabase,
+  inventoryMap?: Map<string, { onHandQty: number; reservedQty: number }>
+) {
   const baseUrl = getBaseUrl(req);
   const reqPath = (req.originalUrl || req.path || '/').split('?')[0] || '/';
   const storeName = db.storeProfile.storeName || storeConfig.identity.storeName;
@@ -91,6 +95,16 @@ function buildRouteHeadModel(req: Request, db: SpaceBuildsDatabase) {
     storeConfig.seo.defaultDescription
   ).slice(0, 158);
   let canonical = `${baseUrl}${reqPath === '/' ? '' : reqPath}`;
+  let ogType: 'website' | 'product' = 'website';
+  let httpStatus: 200 | 404 = 200;
+  let isNoIndex =
+    reqPath === '/admin' ||
+    reqPath.startsWith('/admin/') ||
+    reqPath === '/account' ||
+    reqPath.startsWith('/account/') ||
+    reqPath === '/track' ||
+    reqPath.startsWith('/track/') ||
+    reqPath === '/cart';
   const effectiveLogo = db.storeProfile.logoUrl || storeConfig.identity.logoUrl;
   let ogImage = resolveAbsoluteAssetUrl(baseUrl, db.storeProfile.logoUrl || storeConfig.seo.defaultOgImagePath);
   const confirmedSocialUrls = (db.socialAccounts || [])
@@ -163,18 +177,28 @@ function buildRouteHeadModel(req: Request, db: SpaceBuildsDatabase) {
           })),
         });
       }
+    } else {
+      httpStatus = 404;
+      isNoIndex = true;
+      title = `Bundle Not Found | ${storeName}`;
+      description = `The requested configuration does not exist or is no longer active at ${storeName}.`;
     }
   } else if (prodMatch) {
     const prod = db.products.find(
       (p) => (p.slug === prodMatch[1] || p.sku === prodMatch[1]) && p.isActive
     );
     if (prod) {
+      ogType = 'product';
       title = prod.seo.title;
       description = prod.seo.description;
       canonical = `${baseUrl}${prod.seo.canonicalPath}`;
       if (prod.imageUrl) {
         ogImage = resolveAbsoluteAssetUrl(baseUrl, prod.imageUrl);
       }
+      const inv = inventoryMap?.get(prod.sku.toUpperCase());
+      const availableQty = inv
+        ? Math.max(0, inv.onHandQty - inv.reservedQty)
+        : Math.max(0, prod.stockQty);
       jsonLdBlocks.push(
         {
           '@context': 'https://schema.org',
@@ -203,7 +227,8 @@ function buildRouteHeadModel(req: Request, db: SpaceBuildsDatabase) {
             '@type': 'Offer',
             priceCurrency: 'USD',
             price: String(prod.salePriceUsd ?? prod.priceUsd),
-            availability: prod.stockQty > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+            itemCondition: 'https://schema.org/NewCondition',
+            availability: availableQty > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
             url: canonical,
           },
         }
@@ -219,6 +244,11 @@ function buildRouteHeadModel(req: Request, db: SpaceBuildsDatabase) {
           })),
         });
       }
+    } else {
+      httpStatus = 404;
+      isNoIndex = true;
+      title = `Product Not Found | ${storeName}`;
+      description = `The requested product does not exist or is no longer available at ${storeName}.`;
     }
   } else if (catMatch) {
     const categories = getCategorySummaries(db);
@@ -235,6 +265,11 @@ function buildRouteHeadModel(req: Request, db: SpaceBuildsDatabase) {
           { '@type': 'ListItem', position: 2, name: cat.name, item: canonical },
         ],
       });
+    } else {
+      httpStatus = 404;
+      isNoIndex = true;
+      title = `Category Not Found | ${storeName}`;
+      description = `The requested category does not exist at ${storeName}.`;
     }
   } else if (policyMatch) {
     const doc = db.legalDocuments.find((d) => d.slug === policyMatch[1]);
@@ -242,6 +277,11 @@ function buildRouteHeadModel(req: Request, db: SpaceBuildsDatabase) {
       title = `${doc.title} | ${storeName}`;
       description = `${doc.title} for ${storeName}.`;
       canonical = `${baseUrl}/policies/${doc.slug}`;
+    } else {
+      httpStatus = 404;
+      isNoIndex = true;
+      title = `Policy Not Found | ${storeName}`;
+      description = `The requested policy page does not exist at ${storeName}.`;
     }
   } else if (reqPath === '/shop') {
     title = `${terms.catalogTitle} | ${storeName}`;
@@ -249,6 +289,21 @@ function buildRouteHeadModel(req: Request, db: SpaceBuildsDatabase) {
   } else if (reqPath === '/community') {
     title = `${terms.communityTitle} | ${storeName}`;
     description = `Browse verified ${terms.bundlePlural.toLowerCase()} on ${storeName} and clone any configuration.`;
+  } else if (
+    reqPath !== '/' &&
+    reqPath !== '/cart' &&
+    reqPath !== '/track' &&
+    !reqPath.startsWith('/track/') &&
+    reqPath !== '/account' &&
+    !reqPath.startsWith('/account/') &&
+    reqPath !== '/admin' &&
+    !reqPath.startsWith('/admin/') &&
+    reqPath !== '/builds'
+  ) {
+    httpStatus = 404;
+    isNoIndex = true;
+    title = `Page Not Found | ${storeName}`;
+    description = `The requested page could not be found on ${storeName}.`;
   }
 
   const activeStorefrontFaqs = sortActiveStorefrontFaqs(db.storefrontFaqs || []);
@@ -265,6 +320,7 @@ function buildRouteHeadModel(req: Request, db: SpaceBuildsDatabase) {
   }
 
   const tags: string[] = [
+    ...(isNoIndex ? [`<meta name="robots" content="noindex, nofollow" />`] : []),
     `<link rel="canonical" href="${escapeHtml(canonical)}" />`,
     `<link rel="ard" type="application/json" href="/.well-known/ard.json" />`,
     `<link rel="llms-txt" type="text/plain" href="/llms.txt" />`,
@@ -304,6 +360,9 @@ function buildRouteHeadModel(req: Request, db: SpaceBuildsDatabase) {
     title,
     description,
     canonical,
+    ogType,
+    httpStatus,
+    isNoIndex,
     themeKey: resolvedTheme.themeKey,
     themeMode: resolvedTheme.mode,
     heroMode: resolvedTheme.heroMode,
@@ -316,12 +375,27 @@ export function buildSsrHeadTags(req: Request, db: SpaceBuildsDatabase): string 
   return buildRouteHeadModel(req, db).extraHeadTags;
 }
 
-export function applySsrHeadToHtml(template: string, req: Request, db: SpaceBuildsDatabase): string {
-  const { title, description, themeKey, themeMode, heroMode, layoutVariant, extraHeadTags } = buildRouteHeadModel(req, db);
+export function applySsrHeadToHtmlWithStatus(
+  template: string,
+  req: Request,
+  db: SpaceBuildsDatabase,
+  inventoryMap?: Map<string, { onHandQty: number; reservedQty: number }>
+): { html: string; status: 200 | 404 } {
+  const {
+    title,
+    description,
+    ogType,
+    httpStatus,
+    themeKey,
+    themeMode,
+    heroMode,
+    layoutVariant,
+    extraHeadTags,
+  } = buildRouteHeadModel(req, db, inventoryMap);
   const safeTitle = escapeHtml(title);
   const safeDesc = escapeHtml(description);
 
-  return template
+  const html = template
     .replace(/<link\s+rel="(?:ard|llms-txt)"[^>]*>\s*/gi, '')
     .replace(
       /<html\s+lang="([^"]*)"(?![^>]*data-theme=)/i,
@@ -331,6 +405,10 @@ export function applySsrHeadToHtml(template: string, req: Request, db: SpaceBuil
     .replace(
       /<meta\s+name="description"[\s\S]*?\/>/i,
       `<meta name="description" content="${safeDesc}" />`
+    )
+    .replace(
+      /<meta\s+property="og:type"[\s\S]*?\/>/i,
+      `<meta property="og:type" content="${ogType}" />`
     )
     .replace(
       /<meta\s+property="og:title"[\s\S]*?\/>/i,
@@ -349,23 +427,41 @@ export function applySsrHeadToHtml(template: string, req: Request, db: SpaceBuil
       `<meta name="twitter:description" content="${safeDesc}" />`
     )
     .replace('<!--SSR_HEAD-->', extraHeadTags);
+
+  return { html, status: httpStatus };
+}
+
+export function applySsrHeadToHtml(template: string, req: Request, db: SpaceBuildsDatabase): string {
+  return applySsrHeadToHtmlWithStatus(template, req, db).html;
 }
 
 export function buildSitemapXml(req: Request, db: SpaceBuildsDatabase): string {
   const baseUrl = getBaseUrl(req);
   const categories = getCategorySummaries(db);
-  const urls: string[] = [
-    `${baseUrl}/`,
-    `${baseUrl}/shop`,
-    `${baseUrl}/community`,
-    ...categories.map((c) => `${baseUrl}/categories/${c.slug}`),
-    ...db.builds.filter((b) => b.isActive).map((b) => `${baseUrl}/builds/${b.slug}`),
-    ...db.products.filter((p) => p.isActive).map((p) => `${baseUrl}/products/${p.slug}`),
-    ...db.legalDocuments.map((l) => `${baseUrl}/policies/${l.slug}`),
+  const today = new Date().toISOString().slice(0, 10);
+  const entries: Array<{ loc: string; lastmod?: string; priority: string }> = [
+    { loc: `${baseUrl}/`, lastmod: today, priority: '1.0' },
+    { loc: `${baseUrl}/shop`, lastmod: today, priority: '0.9' },
+    { loc: `${baseUrl}/community`, lastmod: today, priority: '0.7' },
+    ...categories.map((c) => ({ loc: `${baseUrl}/categories/${c.slug}`, lastmod: today, priority: '0.8' })),
+    ...db.builds
+      .filter((b) => b.isActive)
+      .map((b) => ({ loc: `${baseUrl}/builds/${b.slug}`, lastmod: today, priority: '0.9' })),
+    ...db.products
+      .filter((p) => p.isActive)
+      .map((p) => ({ loc: `${baseUrl}/products/${p.slug}`, lastmod: today, priority: '0.8' })),
+    ...db.legalDocuments.map((l) => ({
+      loc: `${baseUrl}/policies/${l.slug}`,
+      lastmod: (l.updatedAt || today).slice(0, 10),
+      priority: '0.4',
+    })),
   ];
 
-  const items = urls
-    .map((u) => `  <url><loc>${escapeHtml(u)}</loc><changefreq>weekly</changefreq></url>`)
+  const items = entries
+    .map(
+      (e) =>
+        `  <url><loc>${escapeHtml(e.loc)}</loc>${e.lastmod ? `<lastmod>${escapeHtml(e.lastmod)}</lastmod>` : ''}<changefreq>weekly</changefreq><priority>${e.priority}</priority></url>`
+    )
     .join('\n');
 
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${items}\n</urlset>`;
@@ -373,7 +469,21 @@ export function buildSitemapXml(req: Request, db: SpaceBuildsDatabase): string {
 
 export function buildRobotsTxt(req: Request): string {
   const baseUrl = getBaseUrl(req);
-  return `User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/admin\n\nSitemap: ${baseUrl}/sitemap.xml\n`;
+  return [
+    'User-agent: *',
+    'Allow: /',
+    'Disallow: /admin',
+    'Disallow: /account',
+    'Disallow: /track',
+    'Disallow: /cart',
+    'Disallow: /api/admin',
+    'Disallow: /api/account',
+    'Disallow: /api/auth',
+    'Disallow: /api/orders',
+    '',
+    `Sitemap: ${baseUrl}/sitemap.xml`,
+    '',
+  ].join('\n');
 }
 
 export function buildLlmsTxt(req: Request, db: SpaceBuildsDatabase): string {

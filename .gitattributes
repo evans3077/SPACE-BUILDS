@@ -1,0 +1,18 @@
+# Exclude internal planning docs, scratch files, and container artifacts from buyer-facing `git archive` packages
+plan.md export-ignore
+progress.md export-ignore
+project_overview.md export-ignore
+requirements.md export-ignore
+rules.md export-ignore
+scope.md export-ignore
+backend.md export-ignore
+frontend.md export-ignore
+design.md export-ignore
+categories_and_builds.md export-ignore
+MARKETPLACE_IMPLEMENTATION_REPORT.md export-ignore
+
+# Exclude internal screenshots / chat uploads and automation caches
+public/assets/aistudio export-ignore
+.aistudio export-ignore
+.playwright-cli export-ignore
+bun.lock export-ignore

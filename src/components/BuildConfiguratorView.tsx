@@ -28,6 +28,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
+import { useScrollSpy } from '../hooks/useScrollSpy';
 import { storeConfig } from '../config/store.config';
 import type {
   BuildSlot,
@@ -183,40 +184,24 @@ export const BuildConfiguratorView: React.FC<BuildConfiguratorViewProps> = ({
   const [copyShareFailed, setCopyShareFailed] = React.useState(false);
   const [slotDefaultsMap, setSlotDefaultsMap] = React.useState<Record<string, Product | undefined>>({});
   const [liveAnnouncement, setLiveAnnouncement] = React.useState('');
-  const [activeSectionId, setActiveSectionId] = React.useState('configurator-overview');
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState('');
-  const prevAppliedTierRef = React.useRef<number | null>(null);
-  const milestonesLoggedRef = React.useRef<Set<number>>(new Set());
-  const draftHydratedRef = React.useRef(false);
-  const swapDrawerRef = React.useRef<HTMLDivElement | null>(null);
-
-  React.useEffect(() => {
-    if (typeof window === 'undefined') return;
-    setActiveSectionId('configurator-overview');
-    const sectionIds = [
+  const [activeSectionId, setActiveSectionId] = useScrollSpy(
+    [
       'configurator-overview',
       'configurator-topology',
       'configurator-slots',
       'configurator-extras',
       'configurator-faq',
-    ];
-    const onScroll = () => {
-      const entries = sectionIds
-        .map((id) => {
-          const el = document.getElementById(id);
-          return el ? { id, top: el.getBoundingClientRect().top } : null;
-        })
-        .filter((x): x is { id: string; top: number } => Boolean(x));
-      if (entries.length > 0) {
-        const nextId = resolveActiveSectionId(entries, 148);
-        setActiveSectionId((prev) => (prev === nextId ? prev : nextId));
-      }
-    };
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, [slug, loading]);
+    ],
+    'configurator-overview',
+    [slug, loading],
+    148
+  );
+  const prevAppliedTierRef = React.useRef<number | null>(null);
+  const milestonesLoggedRef = React.useRef<Set<number>>(new Set());
+  const draftHydratedRef = React.useRef(false);
+  const swapDrawerRef = React.useRef<HTMLDivElement | null>(null);
 
   // Fetch build details from server & restore draft / preselected catalog SKU
   React.useEffect(() => {

@@ -10,7 +10,7 @@ import {
   inferSafeAppMode,
   renderMaintenanceHtml,
 } from './server/httpMaintenance';
-import { applySsrHeadToHtml } from './server/seo';
+import { applySsrHeadToHtmlWithStatus } from './server/seo';
 import { getDb, initStoreRepository } from './server/store';
 
 const PORT = Number(process.env.PORT || 3000);
@@ -68,8 +68,8 @@ async function startServer(): Promise<void> {
         const db = getDb();
         let template = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8');
         template = await vite.transformIndexHtml(req.originalUrl, template);
-        const html = applySsrHeadToHtml(template, req, db);
-        res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(html);
+        const { html, status } = applySsrHeadToHtmlWithStatus(template, req, db);
+        res.status(status).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(html);
       } catch (err) {
         vite.ssrFixStacktrace(err as Error);
         next(err);
@@ -85,7 +85,8 @@ async function startServer(): Promise<void> {
       }
       const db = getDb();
       const template = fs.readFileSync(path.join(distDir, 'index.html'), 'utf-8');
-      res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(applySsrHeadToHtml(template, req, db));
+      const { html, status } = applySsrHeadToHtmlWithStatus(template, req, db);
+      res.status(status).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(html);
     });
   }
 

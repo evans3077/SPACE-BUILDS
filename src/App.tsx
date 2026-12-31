@@ -13,6 +13,8 @@ import type {
 import { apiRequest } from './lib/api';
 import { detectDefaultCurrency } from './lib/currency';
 import { getThemePreset } from './theme';
+import { useBrowserNavigation } from './hooks/useBrowserNavigation';
+import { useProductComparison } from './hooks/useProductComparison';
 import { CatalogView } from './components/CatalogView';
 import { ClientSeoAndAnalytics, trackEcommerceEvent } from './components/ClientSeoAndAnalytics';
 import { ComparisonTray } from './components/ComparisonTray';
@@ -61,14 +63,10 @@ interface HomePayload {
   monthlyOrdersByBuild?: Record<string, number>;
 }
 
-function getLocationKey(): string {
-  return `${window.location.pathname || '/'}${window.location.search || ''}`;
-}
-
 export const App: React.FC = () => {
   const [bootstrap, setBootstrap] = React.useState<StorefrontBootstrap | null>(null);
   const [homeData, setHomeData] = React.useState<HomePayload | null>(null);
-  const [locationKey, setLocationKey] = React.useState<string>(getLocationKey);
+  const { locationKey, navigate, hasNavigatedRef } = useBrowserNavigation();
   const [selectedCurrency, setSelectedCurrency] = React.useState<CurrencyCode>('USD');
 
   // Auth state is restored from the HttpOnly session cookie on load; no token is
@@ -88,33 +86,15 @@ export const App: React.FC = () => {
   const [trackOrderParam, setTrackOrderParam] = React.useState<string>('SB-2026-1042');
   const [loadedProduct, setLoadedProduct] = React.useState<Product | null>(null);
   const [loadError, setLoadError] = React.useState<string>('');
-  const [comparedProducts, setComparedProducts] = React.useState<Product[]>([]);
-  const [compareLimitNotice, setCompareLimitNotice] = React.useState<string>('');
-  const [compareModalOpen, setCompareModalOpen] = React.useState<boolean>(false);
-
-  const handleToggleCompare = React.useCallback((product: Product) => {
-    setCompareLimitNotice('');
-    setComparedProducts((prev) => {
-      if (prev.some((p) => p.sku === product.sku)) {
-        return prev.filter((p) => p.sku !== product.sku);
-      }
-      if (prev.length >= 4) {
-        setCompareLimitNotice('Max 4 items in comparison. Remove one to add another.');
-        return prev;
-      }
-      return [...prev, product];
-    });
-  }, []);
-
-  const handleRemoveCompare = React.useCallback((sku: string) => {
-    setCompareLimitNotice('');
-    setComparedProducts((prev) => prev.filter((p) => p.sku !== sku));
-  }, []);
-
-  const handleClearCompare = React.useCallback(() => {
-    setCompareLimitNotice('');
-    setComparedProducts([]);
-  }, []);
+  const {
+    comparedProducts,
+    compareLimitNotice,
+    compareModalOpen,
+    setCompareModalOpen,
+    handleToggleCompare,
+    handleRemoveCompare,
+    handleClearCompare,
+  } = useProductComparison(4);
 
   const upsertCustomerSavedBuild = React.useCallback((saved: SavedBuild) => {
     setCustomerSavedBuilds((prev) => {
@@ -193,12 +173,6 @@ export const App: React.FC = () => {
     const ref = params.get('ref');
     if (ref) setCapturedReferralCode(ref.trim().toUpperCase());
 
-    const onPopState = () => {
-      setLocationKey(getLocationKey());
-      window.scrollTo({ top: 0, behavior: 'auto' });
-    };
-    window.addEventListener('popstate', onPopState);
-
     let cancelled = false;
     const registerTools = () => {
       if (cancelled) return;
@@ -217,7 +191,6 @@ export const App: React.FC = () => {
 
     return () => {
       cancelled = true;
-      window.removeEventListener('popstate', onPopState);
       if (typeof w.requestIdleCallback === 'function' && typeof w.cancelIdleCallback === 'function') {
         w.cancelIdleCallback(idleId);
       } else {
@@ -225,17 +198,6 @@ export const App: React.FC = () => {
       }
     };
   }, [fetchBootstrapAndHome]);
-
-  const hasNavigatedRef = React.useRef(false);
-
-  const navigate = React.useCallback((path: string) => {
-    if (path !== locationKey) {
-      hasNavigatedRef.current = true;
-      window.history.pushState({}, '', path);
-      setLocationKey(path);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  }, [locationKey]);
 
   React.useEffect(() => {
     const [pathOnly, searchOnly = ''] = locationKey.split('?');
