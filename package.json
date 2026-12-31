@@ -3,12 +3,20 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=20.19.0 <25",
+    "npm": ">=10.0.0"
+  },
   "scripts": {
     "dev": "tsx server.ts",
     "start": "NODE_ENV=production tsx server.ts",
     "build": "vite build && node server/build-vercel.mjs",
+    "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "test": "tsx --test src/lib/*.test.ts server/*.test.ts",
+    "test:unit": "tsx --test src/lib/*.test.ts",
+    "test:integration": "tsx --test server/*.test.ts",
+    "audit:deps": "npm audit --omit=dev --audit-level=high",
     "seed": "tsx server/seed.ts",
     "migrate": "tsx server/db/migrator.ts",
     "migrate:status": "tsx server/db/migrator.ts --status"

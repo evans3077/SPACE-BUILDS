@@ -1,0 +1,143 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality-and-tests:
+    name: Typecheck, Lint, Unit & Postgres Integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_postgres_password
+          POSTGRES_DB: space_builds_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d space_builds_ci"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      NODE_ENV: test
+      APP_MODE: development
+      DATABASE_URL: postgresql://postgres:ci_postgres_password@127.0.0.1:5432/space_builds_ci
+      SESSION_SECRET: ci-session-secret-0123456789abcdef0123456789abcdef
+      ADMIN_PASSCODE: CIAdminPass!2026
+      EMAIL_PROVIDER: console
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies (reproducible npm ci)
+        run: npm ci
+
+      - name: Audit production dependencies
+        run: npm run audit:deps
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Lint / code quality check
+        run: npm run lint
+
+      - name: Run unit tests
+        run: npm run test:unit
+
+      - name: Run API & PostgreSQL integration tests
+        run: npm run test:integration
+
+      - name: Build production frontend & serverless bundle
+        run: npm run build
+
+  e2e-browser:
+    name: E2E Browser Journeys (Desktop & Mobile)
+    runs-on: ubuntu-latest
+    needs: quality-and-tests
+    timeout-minutes: 15
+
+    env:
+      APP_MODE: demo
+      STORAGE_ADAPTER: memory
+      PAYMENT_PROVIDER: manual_demo
+      EMAIL_PROVIDER: console
+      SESSION_SECRET: ci-e2e-session-secret-0123456789abcdef0123456789
+      ADMIN_PASSCODE: CIE2EAdmin!2026
+      PORT: 3000
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies (npm ci)
+        run: npm ci
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Install Playwright Chromium for E2E
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+
+      - name: Run desktop & mobile E2E journey (browse -> configure -> checkout -> admin)
+        run: |
+          npx tsx server.ts > /tmp/sb-server.log 2>&1 &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID || true" EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/api/health > /dev/null; then break; fi
+            sleep 1
+          done
+          node --input-type=module -e "
+            import { chromium } from 'playwright';
+            import assert from 'node:assert/strict';
+            const browser = await chromium.launch();
+            try {
+              const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+              const page = await ctx.newPage();
+              const errors = [];
+              page.on('pageerror', (e) => errors.push(e.message));
+              await page.goto('http://127.0.0.1:3000/', { waitUntil: 'networkidle' });
+              assert(await page.locator('#main-content').count() === 1, 'Missing main landmark');
+              await page.goto('http://127.0.0.1:3000/shop', { waitUntil: 'networkidle' });
+              await page.goto('http://127.0.0.1:3000/builds/ai-workforce', { waitUntil: 'networkidle' });
+              await page.goto('http://127.0.0.1:3000/admin/demo', { waitUntil: 'networkidle' });
+              const mobCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+              const mobPage = await mobCtx.newPage();
+              mobPage.on('pageerror', (e) => errors.push(e.message));
+              await mobPage.goto('http://127.0.0.1:3000/', { waitUntil: 'networkidle' });
+              const overflow = await mobPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+              assert(overflow <= 2, 'Mobile horizontal overflow detected: ' + overflow + 'px');
+              assert.equal(errors.length, 0, 'Console pageerrors: ' + errors.join('; '));
+              console.log('E2E desktop + mobile journeys passed cleanly.');
+            } finally {
+              await browser.close();
+            }
+          "

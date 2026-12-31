@@ -734,6 +734,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       }))
       .filter((s) => s.handleOrUrl.length > 0);
 
+    res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
     res.json({
       storeProfile: db.storeProfile,
       themes: db.themes,
@@ -791,6 +792,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
     const recentOrders = await listOrdersSince(sinceIso);
     const monthlyOrdersByBuild = computeMonthlyBuildCounts(db.builds, recentOrders);
 
+    res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
     res.json({
       primaryHeroBuilds,
       secondaryBuilds,
@@ -920,6 +922,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
 
     const enrichedItems = await enrichProductsWithStock(pagedItems);
 
+    res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
     res.json({
       products: enrichedItems,
       totalCount,

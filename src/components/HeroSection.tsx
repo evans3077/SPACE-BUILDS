@@ -832,7 +832,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                             type="button"
                             tabIndex={isCardVisible ? 0 : -1}
                             onClick={() => onOpenPolicy('return-policy')}
-                            className="inline-flex items-center gap-1 text-[var(--text-hero)]/85 underline decoration-[var(--border-hero)] underline-offset-4 transition-colors hover:text-[var(--text-hero)]"
+                            className="inline-flex min-h-6 items-center gap-1 py-1 text-[var(--text-hero)]/85 underline decoration-[var(--border-hero)] underline-offset-4 transition-colors hover:text-[var(--text-hero)]"
                           >
                             <RotateCcw className="h-3 w-3" />
                             <span>{storeConfig.trust.shortReturnLabel}</span>

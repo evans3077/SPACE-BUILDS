@@ -434,6 +434,18 @@ export const App: React.FC = () => {
         canonicalPath={currentPath}
       />
 
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:shadow-lg"
+        style={{
+          backgroundColor: 'var(--brand-primary)',
+          color: 'var(--on-primary)',
+          borderRadius: 'var(--radius-button)',
+        }}
+      >
+        Skip to main content
+      </a>
+
       <StoreHeader
         storeProfile={bootstrap.storeProfile}
         currentPath={currentPath}
@@ -447,7 +459,12 @@ export const App: React.FC = () => {
         onOpenCart={() => setCartOpen(true)}
       />
 
-      <main key={locationKey} className={hasNavigatedRef.current ? 'sb-view-enter flex-1' : 'flex-1'}>
+      <main
+        id="main-content"
+        tabIndex={-1}
+        key={locationKey}
+        className={hasNavigatedRef.current ? 'sb-view-enter flex-1 focus:outline-none' : 'flex-1 focus:outline-none'}
+      >
         <React.Suspense
           fallback={
             <div className="mx-auto max-w-7xl px-4 py-16 text-sm text-[var(--text-secondary)] sm:px-6 lg:px-8">

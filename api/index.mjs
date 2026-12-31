@@ -11502,6 +11502,7 @@ function createApiApp(options = {}) {
       ...s,
       handleOrUrl: sanitizeExternalUrl(s.handleOrUrl, s.platform)
     })).filter((s) => s.handleOrUrl.length > 0);
+    res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=120");
     res.json({
       storeProfile: db.storeProfile,
       themes: db.themes,
@@ -11552,6 +11553,7 @@ function createApiApp(options = {}) {
     const sinceIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1e3).toISOString();
     const recentOrders = await listOrdersSince(sinceIso);
     const monthlyOrdersByBuild = computeMonthlyBuildCounts(db.builds, recentOrders);
+    res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=120");
     res.json({
       primaryHeroBuilds,
       secondaryBuilds,
@@ -11647,6 +11649,7 @@ function createApiApp(options = {}) {
     const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.min(totalPages, Math.floor(rawPage)) : 1;
     const pagedItems = limit > 0 ? items.slice((page - 1) * limit, page * limit) : items;
     const enrichedItems = await enrichProductsWithStock(pagedItems);
+    res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=60");
     res.json({
       products: enrichedItems,
       totalCount,

@@ -6,8 +6,10 @@
 
 ## 1. Quick Start (Local Development)
 
+Requires **Node.js `>=20.19.0 <25`** and **npm `>=10.0.0`** (standardized on `npm` + `package-lock.json` as the single package-manager source of truth).
+
 ```bash
-npm install
+npm ci
 cp .env.example .env
 npm run dev
 ```
@@ -123,10 +125,16 @@ Tracking tags (GA4, Google Ads, Meta Pixel, TikTok Pixel) configured in Admin **
 ## 8. Building, Testing & Deploying
 
 ```bash
-# Type-check strict TypeScript
-npm run lint
+# Type-check strict TypeScript (also aliased to npm run lint)
+npm run typecheck
 
-# Run unit & integration tests (security, pricing, catalog pagination, SSR, webhooks, themes)
+# Run pure unit tests (pricing, filters, themes, status, personas, FAQs, rules)
+npm run test:unit
+
+# Run API, DB, Stripe, session, security & optional real-Postgres integration tests
+npm run test:integration
+
+# Run the entire test suite (unit + integration)
 npm test
 
 # Build frontend + Vercel serverless bundle (api/index.mjs + api/ssr-template.html)

@@ -16,6 +16,7 @@ import {
   getEffectiveFulfillmentStatus,
   toLegacyStatusFromFulfillment,
 } from '../../lib/orderStatus';
+import { useFocusTrap } from '../AccessibleModal';
 import type { OrderStatusDraft } from './types';
 
 export interface ReconciliationResultItem {
@@ -99,6 +100,12 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
   const [noteDrafts, setNoteDrafts] = React.useState<Record<string, string>>({});
   const [expandedTimeline, setExpandedTimeline] = React.useState<Record<string, boolean>>({});
   const [invoiceOrder, setInvoiceOrder] = React.useState<Order | null>(null);
+  const invoiceModalRef = React.useRef<HTMLDivElement | null>(null);
+  useFocusTrap({
+    isOpen: Boolean(invoiceOrder),
+    containerRef: invoiceModalRef,
+    onClose: () => setInvoiceOrder(null),
+  });
   const [shippingPanelOpen, setShippingPanelOpen] = React.useState(false);
   const [shippingDraft, setShippingDraft] = React.useState<ShippingRuleConfig | null>(
     shippingRules || null
@@ -853,6 +860,7 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
           }}
         >
           <div
+            ref={invoiceModalRef}
             className="max-h-[90vh] w-full max-w-2xl overflow-y-auto border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 text-[var(--text-primary)] shadow-2xl"
             style={{ borderRadius: 'var(--radius-card)' }}
           >
