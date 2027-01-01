@@ -1321,3 +1321,39 @@ html[data-theme="warm-creator"] .sb-setup-pill {
   display: none;
 }
 
+/* Scoped Admin light/dark mode toggle — preserves active theme brand hues & radii without affecting the storefront */
+[data-admin-mode="light"] {
+  --bg-canvas: #F4F6F9;
+  --bg-surface: #FFFFFF;
+  --bg-surface-raised: #FFFFFF;
+  --bg-surface-muted: #F1F5F9;
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --border-hairline: #E2E8F0;
+  --surface-tint: color-mix(in srgb, var(--brand-primary) 10%, #FFFFFF);
+  --on-surface-tint: #0F172A;
+  --brand-primary-ink: color-mix(in srgb, var(--brand-primary) 82%, #0F172A);
+  --status-success-ink: #047857;
+  --status-sale-ink: #9A450A;
+  --status-danger-ink: #B91C1C;
+  color-scheme: light;
+}
+
+[data-admin-mode="dark"] {
+  --bg-canvas: #0B1120;
+  --bg-surface: #111827;
+  --bg-surface-raised: #162032;
+  --bg-surface-muted: #1E293B;
+  --text-primary: #F1F5F9;
+  --text-secondary: #94A3B8;
+  --border-hairline: #273449;
+  --surface-tint: color-mix(in srgb, var(--brand-primary) 22%, #111827);
+  --on-surface-tint: #F1F5F9;
+  --brand-primary-ink: color-mix(in srgb, var(--brand-accent) 70%, #FFFFFF);
+  --status-success-ink: #34D399;
+  --status-sale-ink: #FBBF24;
+  --status-danger-ink: #F87171;
+  color-scheme: dark;
+}
+
+

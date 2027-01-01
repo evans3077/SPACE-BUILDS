@@ -101,8 +101,19 @@ export function computeAdminDashboardMetrics(input: {
     referralLedger,
     legalDocuments,
     baseCurrencyCode = 'USD',
-    referenceYear = new Date().getFullYear(),
+    referenceYear,
   } = input;
+
+  const currentYear = new Date().getUTCFullYear();
+  let latestOrderYear = 0;
+  for (const o of orders) {
+    const ts = Date.parse(o.createdAt || '');
+    if (Number.isFinite(ts)) {
+      const y = new Date(ts).getUTCFullYear();
+      if (y > latestOrderYear) latestOrderYear = y;
+    }
+  }
+  const resolvedYear = referenceYear ?? (latestOrderYear > 0 ? latestOrderYear : currentYear);
 
   const totalProducts = products.length;
   const activeProducts = products.filter((p) => p.isActive).length;
@@ -155,7 +166,7 @@ export function computeAdminDashboardMetrics(input: {
     const parsedTs = Date.parse(order.createdAt || '');
     if (Number.isFinite(parsedTs)) {
       const dt = new Date(parsedTs);
-      if (dt.getUTCFullYear() === referenceYear) {
+      if (dt.getUTCFullYear() === resolvedYear) {
         const pt = monthlySeries[dt.getUTCMonth()];
         pt.orderCount += 1;
         if (!isCancelled && !isRefunded) {
@@ -277,10 +288,97 @@ export function computeAdminDashboardMetrics(input: {
     activeBuilds: builds.filter((b) => b.isActive).length,
     activePromos: promotions.length,
     pendingReferrals: referralLedger.filter((r) => r.status === 'pending_hold').length,
-    year: referenceYear,
+    year: resolvedYear,
     monthlySeries,
     categoryBreakdown,
     recentOrders,
     alerts,
   };
 }
+
+export type OverviewDateRange = 'year' | '90d' | '30d' | '7d' | 'all';
+
+export const OVERVIEW_DATE_RANGE_OPTIONS: Array<{ id: OverviewDateRange; label: string }> = [
+  { id: 'year', label: 'This Year' },
+  { id: '90d', label: 'Last 90 Days' },
+  { id: '30d', label: 'Last 30 Days' },
+  { id: '7d', label: 'Last 7 Days' },
+  { id: 'all', label: 'All Time' },
+];
+
+export function filterOrdersByDateRange(
+  orders: Order[],
+  range: OverviewDateRange,
+  nowMs: number = Date.now(),
+  referenceYear: number = new Date(nowMs).getUTCFullYear()
+): Order[] {
+  if (range === 'all') return orders;
+  const dayMs = 24 * 60 * 60 * 1000;
+  return orders.filter((order) => {
+    const ts = Date.parse(order.createdAt || '');
+    if (!Number.isFinite(ts)) return false;
+    if (range === 'year') {
+      return new Date(ts).getUTCFullYear() === referenceYear;
+    }
+    const days = range === '90d' ? 90 : range === '30d' ? 30 : 7;
+    return ts >= nowMs - days * dayMs && ts <= nowMs + dayMs;
+  });
+}
+
+function escapeCsvCell(value: unknown): string {
+  const raw = String(value ?? '');
+  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  if (/[",\r\n]/.test(neutralized)) {
+    return `"${neutralized.replace(/"/g, '""')}"`;
+  }
+  return neutralized;
+}
+
+export function buildOverviewMetricsCsv(
+  metrics: AdminDashboardMetrics,
+  rangeLabel: string
+): string {
+  const lines: string[] = [];
+  const pushRow = (cols: unknown[]) => {
+    lines.push(cols.map(escapeCsvCell).join(','));
+  };
+
+  pushRow(['Section', 'Metric', 'Value', 'Notes']);
+  pushRow(['Summary', 'Date Range', rangeLabel, `Reference Year ${metrics.year}`]);
+  pushRow(['Summary', 'Active Catalog SKUs', metrics.activeProducts, `${metrics.totalProducts} total`]);
+  pushRow(['Summary', 'Total Orders', metrics.totalOrders, `${metrics.paidOrDemoOrders} settled / recorded`]);
+  pushRow(['Summary', 'Pending Payment Orders', metrics.pendingPaymentOrders, '']);
+  pushRow(['Summary', 'Cancelled Orders', metrics.cancelledOrders, '']);
+  pushRow(['Summary', `Gross Revenue (${metrics.baseCurrencyCode})`, metrics.grossRevenue.toFixed(2), 'Excludes cancelled & refunded']);
+  pushRow(['Summary', `Average Order Value (${metrics.baseCurrencyCode})`, metrics.averageOrderValue.toFixed(2), '']);
+  pushRow(['Summary', 'Inventory Health (%)', metrics.inStockHealthPercent.toFixed(2), `${metrics.outOfStockProducts} out of stock, ${metrics.lowStockProducts} low stock`]);
+  pushRow(['Summary', 'Order Completion (%)', metrics.fulfillmentCompletionPercent.toFixed(2), '']);
+  lines.push('');
+  pushRow(['Monthly Series', 'Month', 'Orders', 'Settled Orders', `Revenue (${metrics.baseCurrencyCode})`, `Settled Revenue (${metrics.baseCurrencyCode})`]);
+  for (const pt of metrics.monthlySeries) {
+    pushRow([
+      'Monthly',
+      `${pt.label} ${metrics.year}`,
+      pt.orderCount,
+      pt.paidCount,
+      pt.revenue.toFixed(2),
+      pt.paidRevenue.toFixed(2),
+    ]);
+  }
+  lines.push('');
+  pushRow(['Recent Orders', 'Order Number', 'Customer', 'Primary Item', 'Items', 'Total', 'Currency', 'Status']);
+  for (const row of metrics.recentOrders) {
+    pushRow([
+      'Order',
+      row.orderNumber,
+      row.customerName,
+      row.primaryItemLabel,
+      row.itemCount,
+      row.totalDisplay.toFixed(2),
+      row.currencyCode,
+      row.statusLabel,
+    ]);
+  }
+  return lines.join('\r\n');
+}
+

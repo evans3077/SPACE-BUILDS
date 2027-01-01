@@ -14,6 +14,7 @@ import {
   LogOut,
   Mail,
   Menu,
+  Moon,
   Package,
   Palette,
   PanelLeftClose,
@@ -24,6 +25,7 @@ import {
   Share2,
   Sliders,
   Store,
+  Sun,
   X,
 } from 'lucide-react';
 import type { Order, Product, StoreProfile } from '../../types';
@@ -82,6 +84,28 @@ export const AdminShell: React.FC<AdminShellProps> = ({
   const [searchOpen, setSearchOpen] = React.useState(false);
   const [alertsOpen, setAlertsOpen] = React.useState(false);
   const [profileOpen, setProfileOpen] = React.useState(false);
+  const [adminMode, setAdminMode] = React.useState<'auto' | 'light' | 'dark'>(() => {
+    if (typeof window === 'undefined') return 'auto';
+    const saved = window.localStorage.getItem('sb_admin_color_mode');
+    return saved === 'light' || saved === 'dark' ? saved : 'auto';
+  });
+
+  const handleToggleAdminMode = () => {
+    setAdminMode((prev) => {
+      const resolvedDark =
+        prev === 'dark' ||
+        (prev === 'auto' &&
+          typeof document !== 'undefined' &&
+          document.documentElement.classList.contains('dark'));
+      const next = resolvedDark ? 'light' : 'dark';
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('sb_admin_color_mode', next);
+      }
+      return next;
+    });
+  };
+
+  const isExplicitDark = adminMode === 'dark';
 
   const searchInputRef = React.useRef<HTMLInputElement | null>(null);
   const searchBoxRef = React.useRef<HTMLDivElement | null>(null);
@@ -329,7 +353,12 @@ export const AdminShell: React.FC<AdminShellProps> = ({
   );
 
   return (
-    <div className="flex min-h-screen w-full bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <div
+      data-admin-mode={adminMode === 'auto' ? undefined : adminMode}
+      className={`flex min-h-screen w-full bg-[var(--bg-canvas)] text-[var(--text-primary)] ${
+        isExplicitDark ? 'dark' : ''
+      }`}
+    >
       {/* Desktop persistent collapsible sidebar */}
       <aside
         className={`hidden shrink-0 border-r border-[var(--border-hairline)] bg-[var(--bg-surface)] transition-[width] duration-200 lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col ${
@@ -511,6 +540,17 @@ export const AdminShell: React.FC<AdminShellProps> = ({
 
           {/* Right utility icons + Profile dropdown */}
           <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={handleToggleAdminMode}
+              title={isExplicitDark ? 'Switch admin to light mode' : 'Switch admin to dark mode'}
+              aria-label={isExplicitDark ? 'Switch admin to light mode' : 'Switch admin to dark mode'}
+              aria-pressed={isExplicitDark}
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]"
+            >
+              {isExplicitDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+
             <button
               type="button"
               onClick={onNavigateStorefront}

@@ -1,11 +1,14 @@
 import React from 'react';
 import {
   AlertTriangle,
+  ChevronRight,
   Download,
   MessageSquarePlus,
+  Package,
   Printer,
   RefreshCw,
   RotateCcw,
+  Search,
   Truck,
   X,
 } from 'lucide-react';
@@ -71,6 +74,32 @@ interface AdminOrdersTabProps {
   onSyncReconcileOrder?: (orderNumber: string) => Promise<void> | void;
 }
 
+function getFulfillmentBadgeClass(status: string): string {
+  const s = status.toLowerCase();
+  if (s === 'delivered' || s === 'payment confirmed') {
+    return 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300';
+  }
+  if (s === 'cancelled' || s === 'payment failed') {
+    return 'bg-rose-500/12 text-rose-700 dark:text-rose-300';
+  }
+  if (s === 'shipped' || s === 'ready for dispatch' || s === 'processing') {
+    return 'bg-sky-500/12 text-sky-700 dark:text-sky-300';
+  }
+  return 'bg-amber-500/12 text-amber-700 dark:text-amber-300';
+}
+
+function getPaymentBadgeClass(status?: string): string {
+  const s = (status || '').toLowerCase();
+  if (s === 'paid') return 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300';
+  if (s === 'failed' || s === 'cancelled' || s === 'disputed' || s === 'refunded') {
+    return 'bg-rose-500/12 text-rose-700 dark:text-rose-300';
+  }
+  if (s === 'partially_refunded' || s === 'manual_demo') {
+    return 'bg-sky-500/12 text-sky-700 dark:text-sky-300';
+  }
+  return 'bg-amber-500/12 text-amber-700 dark:text-amber-300';
+}
+
 export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
   orders,
   city,
@@ -93,19 +122,13 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
   const [searchQuery, setSearchQuery] = React.useState('');
   const [fulfillmentFilter, setFulfillmentFilter] = React.useState('');
   const [paymentFilter, setPaymentFilter] = React.useState('');
+  const [selectedOrderNumber, setSelectedOrderNumber] = React.useState<string | null>(null);
   const [refundAmounts, setRefundAmounts] = React.useState<Record<string, string>>({});
   const [refundReasons, setRefundReasons] = React.useState<
     Record<string, 'duplicate' | 'fraudulent' | 'requested_by_customer'>
   >({});
   const [noteDrafts, setNoteDrafts] = React.useState<Record<string, string>>({});
-  const [expandedTimeline, setExpandedTimeline] = React.useState<Record<string, boolean>>({});
   const [invoiceOrder, setInvoiceOrder] = React.useState<Order | null>(null);
-  const invoiceModalRef = React.useRef<HTMLDivElement | null>(null);
-  useFocusTrap({
-    isOpen: Boolean(invoiceOrder),
-    containerRef: invoiceModalRef,
-    onClose: () => setInvoiceOrder(null),
-  });
   const [shippingPanelOpen, setShippingPanelOpen] = React.useState(false);
   const [shippingDraft, setShippingDraft] = React.useState<ShippingRuleConfig | null>(
     shippingRules || null
@@ -113,6 +136,21 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
   const [restrictedInput, setRestrictedInput] = React.useState(
     (shippingRules?.restrictedCountries || []).join(', ')
   );
+
+  const drawerRef = React.useRef<HTMLDivElement | null>(null);
+  const invoiceModalRef = React.useRef<HTMLDivElement | null>(null);
+
+  useFocusTrap({
+    isOpen: Boolean(selectedOrderNumber) && !invoiceOrder,
+    containerRef: drawerRef,
+    onClose: () => setSelectedOrderNumber(null),
+  });
+
+  useFocusTrap({
+    isOpen: Boolean(invoiceOrder),
+    containerRef: invoiceModalRef,
+    onClose: () => setInvoiceOrder(null),
+  });
 
   React.useEffect(() => {
     if (shippingRules) {
@@ -126,6 +164,23 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
     reconciliation?.results.forEach((r) => map.set(r.orderNumber, r));
     return map;
   }, [reconciliation]);
+
+  const orderStats = React.useMemo(() => {
+    let awaitingPayment = 0;
+    let inFulfillment = 0;
+    let cancelledOrRefunded = 0;
+    for (const o of orders) {
+      const f = getEffectiveFulfillmentStatus(o);
+      if (f === 'Cancelled' || o.paymentStatus === 'cancelled' || o.paymentStatus === 'refunded') {
+        cancelledOrRefunded += 1;
+      } else if (o.paymentStatus === 'pending_payment' || f === 'Pending Payment') {
+        awaitingPayment += 1;
+      } else {
+        inFulfillment += 1;
+      }
+    }
+    return { total: orders.length, awaitingPayment, inFulfillment, cancelledOrRefunded };
+  }, [orders]);
 
   const filteredOrders = React.useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -144,6 +199,11 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
     });
   }, [orders, searchQuery, fulfillmentFilter, paymentFilter]);
 
+  const selectedOrder = React.useMemo(
+    () => (selectedOrderNumber ? orders.find((o) => o.orderNumber === selectedOrderNumber) || null : null),
+    [orders, selectedOrderNumber]
+  );
+
   const handleSaveRulesSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!shippingDraft || !onSaveShippingRules) return;
@@ -157,107 +217,65 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
     });
   };
 
+  const activeDraft = selectedOrder
+    ? orderStatusDrafts[selectedOrder.orderNumber] || {
+        status: selectedOrder.status,
+        fulfillmentStatus: getEffectiveFulfillmentStatus(selectedOrder),
+        carrierName: selectedOrder.carrierName || '',
+        trackingNumber: selectedOrder.trackingNumber || '',
+        notifyCustomer: true,
+        note: '',
+        location: `${city} Hub`,
+      }
+    : null;
+
+  const activeRec = selectedOrder ? reconcileByOrder.get(selectedOrder.orderNumber) : undefined;
+  const activeCanRefund =
+    selectedOrder &&
+    !isDemoMode &&
+    Boolean(onRefundOrder) &&
+    selectedOrder.paymentProvider === 'stripe' &&
+    (selectedOrder.paymentStatus === 'paid' || selectedOrder.paymentStatus === 'partially_refunded');
+  const activeRefunded = selectedOrder?.refundedAmountDisplay ?? 0;
+  const activeRemaining = selectedOrder
+    ? Math.max(0, Math.round((selectedOrder.grandTotalDisplay - activeRefunded) * 100) / 100)
+    : 0;
+
   return (
-    <div className="mt-6 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
-          Orders &amp; Fulfillment Lifecycle ({filteredOrders.length} / {orders.length})
-        </h2>
-        <div className="flex flex-wrap items-center gap-2">
-          {shippingDraft && onSaveShippingRules && (
-            <button
-              type="button"
-              onClick={() => setShippingPanelOpen((prev) => !prev)}
-              className="inline-flex h-9 items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
-              style={{ borderRadius: 'var(--radius-button)' }}
-            >
-              <Truck className="h-3.5 w-3.5" />
-              {shippingPanelOpen ? 'Hide Shipping Rules' : 'Shipping Rules'}
-            </button>
-          )}
-          {onExportOrdersCsv && (
-            <button
-              type="button"
-              disabled={isDemoMode}
-              onClick={() =>
-                void onExportOrdersCsv({
-                  search: searchQuery.trim() || undefined,
-                  fulfillmentStatus: fulfillmentFilter || undefined,
-                  paymentStatus: paymentFilter || undefined,
-                })
-              }
-              className="inline-flex h-9 items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)] disabled:cursor-not-allowed disabled:opacity-55"
-              style={{ borderRadius: 'var(--radius-button)' }}
-            >
-              <Download className="h-3.5 w-3.5" />
-              Export CSV
-            </button>
-          )}
-          {onRunReconciliation && (
-            <button
-              type="button"
-              disabled={isDemoMode || reconcileLoading}
-              onClick={() => void onRunReconciliation()}
-              className="inline-flex h-9 items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)] disabled:cursor-not-allowed disabled:opacity-55"
-              style={{ borderRadius: 'var(--radius-button)' }}
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${reconcileLoading ? 'animate-spin' : ''}`} />
-              {reconcileLoading ? 'Reconciling...' : 'Reconcile with Stripe'}
-            </button>
-          )}
+    <div className="space-y-6">
+      {/* Compact TailAdmin Stats Row */}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
+          <p className="text-xs font-medium text-[var(--text-secondary)]">Total Orders</p>
+          <p className="font-display tabular-nums mt-2 text-2xl font-bold text-[var(--text-primary)]">
+            {orderStats.total}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
+          <p className="text-xs font-medium text-[var(--text-secondary)]">Awaiting Payment</p>
+          <p className="font-display tabular-nums mt-2 text-2xl font-bold text-amber-600 dark:text-amber-300">
+            {orderStats.awaitingPayment}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
+          <p className="text-xs font-medium text-[var(--text-secondary)]">Active / Fulfilled</p>
+          <p className="font-display tabular-nums mt-2 text-2xl font-bold text-emerald-600 dark:text-emerald-300">
+            {orderStats.inFulfillment}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
+          <p className="text-xs font-medium text-[var(--text-secondary)]">Cancelled / Refunded</p>
+          <p className="font-display tabular-nums mt-2 text-2xl font-bold text-rose-600 dark:text-rose-300">
+            {orderStats.cancelledOrRefunded}
+          </p>
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
-        <input
-          type="search"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search order #, buyer, email, tracking #..."
-          aria-label="Search orders"
-          className="h-9 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs sm:col-span-6"
-          style={{ borderRadius: 'var(--radius-button)' }}
-        />
-        <select
-          value={fulfillmentFilter}
-          onChange={(e) => setFulfillmentFilter(e.target.value)}
-          aria-label="Filter by fulfillment status"
-          className="h-9 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs sm:col-span-3"
-          style={{ borderRadius: 'var(--radius-button)' }}
-        >
-          <option value="">All Fulfillment Statuses</option>
-          {FULFILLMENT_STATUS_OPTIONS.map((st) => (
-            <option key={st} value={st}>
-              {st}
-            </option>
-          ))}
-        </select>
-        <select
-          value={paymentFilter}
-          onChange={(e) => setPaymentFilter(e.target.value)}
-          aria-label="Filter by payment status"
-          className="h-9 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs sm:col-span-3"
-          style={{ borderRadius: 'var(--radius-button)' }}
-        >
-          <option value="">All Payment Statuses</option>
-          <option value="pending_payment">Awaiting Payment</option>
-          <option value="paid">Paid (Verified)</option>
-          <option value="manual_demo">Manual / Demo</option>
-          <option value="partially_refunded">Partially Refunded</option>
-          <option value="refunded">Refunded</option>
-          <option value="failed">Payment Failed</option>
-          <option value="cancelled">Cancelled</option>
-          <option value="disputed">Disputed</option>
-        </select>
-      </div>
-
-      {/* Collapsible Shipping Rules Editor */}
+      {/* Collapsible Shipping Rules Panel */}
       {shippingPanelOpen && shippingDraft && (
         <form
           onSubmit={handleSaveRulesSubmit}
-          className="space-y-4 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 text-xs"
-          style={{ borderRadius: 'var(--radius-card)' }}
+          className="space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 text-xs"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -268,7 +286,7 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                 Applies across cart quotes, checkout validation, and delivery windows.
               </p>
             </div>
-            <label className="inline-flex items-center gap-1.5 font-semibold">
+            <label className="inline-flex items-center gap-2 font-semibold text-[var(--text-primary)]">
               <input
                 type="checkbox"
                 checked={shippingDraft.enabled}
@@ -282,18 +300,17 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block">
-              <span className="font-semibold">Restricted Country Codes (comma-separated ISO-2)</span>
+              <span className="font-semibold text-[var(--text-primary)]">Restricted Country Codes (ISO-2)</span>
               <input
                 type="text"
                 value={restrictedInput}
                 onChange={(e) => setRestrictedInput(e.target.value)}
                 placeholder="e.g. KP, SY"
-                className="mt-1 h-9 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-xs"
-                style={{ borderRadius: 'var(--radius-button)' }}
+                className="mt-1 h-10 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]/60 px-3 text-xs focus:border-[var(--brand-primary)] focus:outline-none"
               />
             </label>
             <label className="block">
-              <span className="font-semibold">Checkout Reservation TTL (minutes)</span>
+              <span className="font-semibold text-[var(--text-primary)]">Checkout Reservation TTL (minutes)</span>
               <input
                 type="number"
                 min={5}
@@ -304,8 +321,7 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                     prev ? { ...prev, reservationTtlMinutes: Math.max(5, Number(e.target.value) || 30) } : prev
                   )
                 }
-                className="font-mono-num mt-1 h-9 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-xs"
-                style={{ borderRadius: 'var(--radius-button)' }}
+                className="tabular-nums mt-1 h-10 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]/60 px-3 text-xs focus:border-[var(--brand-primary)] focus:outline-none"
               />
             </label>
           </div>
@@ -314,8 +330,7 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
             {shippingDraft.zones.map((zone, idx) => (
               <div
                 key={zone.id}
-                className="grid grid-cols-1 gap-2 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] p-3 sm:grid-cols-12"
-                style={{ borderRadius: 'var(--radius-button)' }}
+                className="grid grid-cols-1 gap-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]/50 p-3 sm:grid-cols-12"
               >
                 <div className="sm:col-span-3">
                   <p className="font-semibold text-[var(--text-primary)]">{zone.name}</p>
@@ -324,7 +339,7 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                   </p>
                 </div>
                 <label className="sm:col-span-2">
-                  <span className="block text-[10px] text-[var(--text-secondary)]">Flat Rate ($)</span>
+                  <span className="block text-[10px] font-medium text-[var(--text-secondary)]">Flat Rate ($)</span>
                   <input
                     type="number"
                     min={0}
@@ -341,12 +356,11 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                           : prev
                       );
                     }}
-                    className="font-mono-num mt-0.5 h-8 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2"
-                    style={{ borderRadius: 'var(--radius-button)' }}
+                    className="tabular-nums mt-0.5 h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5"
                   />
                 </label>
                 <label className="sm:col-span-2">
-                  <span className="block text-[10px] text-[var(--text-secondary)]">Free Over ($)</span>
+                  <span className="block text-[10px] font-medium text-[var(--text-secondary)]">Free Over ($)</span>
                   <input
                     type="number"
                     min={0}
@@ -367,12 +381,11 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                           : prev
                       );
                     }}
-                    className="font-mono-num mt-0.5 h-8 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2"
-                    style={{ borderRadius: 'var(--radius-button)' }}
+                    className="tabular-nums mt-0.5 h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5"
                   />
                 </label>
                 <label className="sm:col-span-3">
-                  <span className="block text-[10px] text-[var(--text-secondary)]">Delivery Window</span>
+                  <span className="block text-[10px] font-medium text-[var(--text-secondary)]">Delivery Window</span>
                   <input
                     type="text"
                     value={zone.estimatedDeliveryWindow}
@@ -389,11 +402,10 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                           : prev
                       );
                     }}
-                    className="mt-0.5 h-8 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2"
-                    style={{ borderRadius: 'var(--radius-button)' }}
+                    className="mt-0.5 h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5"
                   />
                 </label>
-                <label className="flex items-end pb-1.5 font-semibold sm:col-span-2">
+                <label className="flex items-end pb-2 font-semibold sm:col-span-2">
                   <input
                     type="checkbox"
                     checked={zone.isActive}
@@ -422,11 +434,10 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
             <button
               type="submit"
               disabled={isDemoMode}
-              className="h-9 px-4 text-xs font-semibold disabled:opacity-50"
+              className="h-9 rounded-xl px-4 text-xs font-semibold disabled:opacity-50"
               style={{
                 backgroundColor: 'var(--brand-primary)',
                 color: 'var(--on-primary)',
-                borderRadius: 'var(--radius-button)',
               }}
             >
               {isDemoMode ? 'Demo View' : 'Save Shipping Rules'}
@@ -436,15 +447,12 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
       )}
 
       {reconciliation && (
-        <div
-          className="border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] p-4 text-xs"
-          style={{ borderRadius: 'var(--radius-card)' }}
-        >
+        <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold text-[var(--text-primary)]">
               Payment Reconciliation ({reconciliation.mode === 'demo_manual' ? 'Manual / Demo Mode' : 'Stripe Live'})
             </span>
-            <div className="font-mono-num flex flex-wrap gap-3 text-[11px] text-[var(--text-secondary)]">
+            <div className="tabular-nums flex flex-wrap gap-3 text-[11px] text-[var(--text-secondary)]">
               <span>Checked: {reconciliation.summary.checked}</span>
               <span className="text-[var(--status-success-ink)]">In Sync: {reconciliation.summary.inSync}</span>
               <span className={reconciliation.summary.mismatches > 0 ? 'font-bold text-[var(--status-danger-ink)]' : ''}>
@@ -463,137 +471,326 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
         </div>
       )}
 
-      {filteredOrders.length === 0 ? (
-        <p className="text-sm text-[var(--text-secondary)]">No orders match the current filters.</p>
-      ) : (
-        filteredOrders.map((order) => {
-          const effectiveFulfillment = getEffectiveFulfillmentStatus(order);
-          const draft = orderStatusDrafts[order.orderNumber] || {
-            status: order.status,
-            fulfillmentStatus: effectiveFulfillment,
-            carrierName: order.carrierName || '',
-            trackingNumber: order.trackingNumber || '',
-            notifyCustomer: true,
-            note: '',
-            location: `${city} Hub`,
-          };
-          const rec = reconcileByOrder.get(order.orderNumber);
-          const canRefund =
-            !isDemoMode &&
-            Boolean(onRefundOrder) &&
-            order.paymentProvider === 'stripe' &&
-            (order.paymentStatus === 'paid' || order.paymentStatus === 'partially_refunded');
-          const refundedAmount = order.refundedAmountDisplay ?? 0;
-          const remainingDisplay = Math.max(0, Math.round((order.grandTotalDisplay - refundedAmount) * 100) / 100);
-          const isDisputed = order.paymentStatus === 'disputed';
-          const hasMismatch = Boolean(order.paymentMismatchNote) || rec?.state === 'mismatch';
-          const timelineOpen = Boolean(expandedTimeline[order.orderNumber]);
+      {/* Main TailAdmin Data Table Card */}
+      <section
+        aria-label="Orders table"
+        className="overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+      >
+        {/* Header & Action Toolbar */}
+        <div className="flex flex-col gap-3 border-b border-[var(--border-hairline)] p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
+              Orders &amp; Fulfillment
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Showing {filteredOrders.length} of {orders.length} orders · Click any row to manage fulfillment, tracking, notes, or refunds
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {shippingDraft && onSaveShippingRules && (
+              <button
+                type="button"
+                onClick={() => setShippingPanelOpen((prev) => !prev)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
+              >
+                <Truck className="h-3.5 w-3.5" />
+                {shippingPanelOpen ? 'Hide Shipping' : 'Shipping Rules'}
+              </button>
+            )}
+            {onExportOrdersCsv && (
+              <button
+                type="button"
+                disabled={isDemoMode}
+                onClick={() =>
+                  void onExportOrdersCsv({
+                    search: searchQuery.trim() || undefined,
+                    fulfillmentStatus: fulfillmentFilter || undefined,
+                    paymentStatus: paymentFilter || undefined,
+                  })
+                }
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)] disabled:cursor-not-allowed disabled:opacity-55"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Export CSV
+              </button>
+            )}
+            {onRunReconciliation && (
+              <button
+                type="button"
+                disabled={isDemoMode || reconcileLoading}
+                onClick={() => void onRunReconciliation()}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)] disabled:cursor-not-allowed disabled:opacity-55"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${reconcileLoading ? 'animate-spin' : ''}`} />
+                {reconcileLoading ? 'Reconciling...' : 'Reconcile Stripe'}
+              </button>
+            )}
+          </div>
+        </div>
 
-          return (
-            <div
-              key={order.orderNumber}
-              className={`border bg-[var(--bg-surface)] p-5 text-xs ${
-                isDisputed || hasMismatch
-                  ? 'border-red-500/60'
-                  : 'border-[var(--border-hairline)]'
-              }`}
-              style={{ borderRadius: 'var(--radius-card)' }}
-            >
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <p className="font-mono-num text-sm font-bold text-[var(--text-primary)]">
-                    {order.orderNumber} · {effectiveFulfillment}
-                  </p>
-                  <p className="mt-0.5 text-[var(--text-secondary)]">
-                    {order.customerName} ({order.customerEmail}) · Ship to: {order.shippingAddress}
-                  </p>
-                  <p className="mt-1 text-[11px] font-medium text-[var(--text-primary)]">
-                    Payment: {formatPaymentStatusLabel(order.paymentStatus)}
-                    {order.paymentProvider === 'stripe' ? ' · Stripe' : order.paymentProvider === 'manual_demo' ? ' · Demo' : ''}
-                    {order.stockState ? ` · Stock: ${order.stockState}` : ''}
-                    {refundedAmount > 0 && (
-                      <span className="ml-2 font-mono-num text-[var(--status-danger-ink)]">
-                        Refunded: {order.currencyCode} {refundedAmount.toLocaleString()}
-                      </span>
-                    )}
-                  </p>
-                  {(order.shippingMethodName || order.carrierName || order.trackingNumber) && (
-                    <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-                      {order.shippingMethodName ? `Shipping: ${order.shippingMethodName}` : ''}
-                      {order.estimatedDeliveryWindow ? ` (${order.estimatedDeliveryWindow})` : ''}
-                      {order.carrierName || order.trackingNumber
-                        ? ` · Tracking: ${order.carrierName || 'Carrier'} ${order.trackingNumber || ''}`
-                        : ''}
-                    </p>
-                  )}
-                </div>
-                <div className="text-right">
-                  <p className="font-mono-num text-base font-bold text-[var(--text-primary)]">
-                    {order.currencyCode} {order.grandTotalDisplay.toLocaleString()}
-                  </p>
-                  <p className="text-[11px] text-[var(--text-secondary)]">
-                    {order.itemsSummary.length} line items · {new Date(order.createdAt).toLocaleDateString()}
-                  </p>
-                  <div className="mt-1.5 flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedTimeline((prev) => ({
-                          ...prev,
-                          [order.orderNumber]: !timelineOpen,
-                        }))
-                      }
-                      className="text-[11px] font-semibold text-[var(--brand-primary-ink)] hover:underline"
+        {/* Compact Filter Row */}
+        <div className="grid grid-cols-1 gap-2.5 border-b border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]/35 p-4 sm:grid-cols-12">
+          <div className="relative sm:col-span-6">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-secondary)]" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search order #, buyer, email, tracking #..."
+              aria-label="Search orders"
+              className="h-9 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-9 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--brand-primary)] focus:outline-none"
+            />
+          </div>
+          <select
+            value={fulfillmentFilter}
+            onChange={(e) => setFulfillmentFilter(e.target.value)}
+            aria-label="Filter by fulfillment status"
+            className="h-9 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs text-[var(--text-primary)] focus:border-[var(--brand-primary)] focus:outline-none sm:col-span-3"
+          >
+            <option value="">All Fulfillment Statuses</option>
+            {FULFILLMENT_STATUS_OPTIONS.map((st) => (
+              <option key={st} value={st}>
+                {st}
+              </option>
+            ))}
+          </select>
+          <select
+            value={paymentFilter}
+            onChange={(e) => setPaymentFilter(e.target.value)}
+            aria-label="Filter by payment status"
+            className="h-9 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs text-[var(--text-primary)] focus:border-[var(--brand-primary)] focus:outline-none sm:col-span-3"
+          >
+            <option value="">All Payment Statuses</option>
+            <option value="pending_payment">Awaiting Payment</option>
+            <option value="paid">Paid (Verified)</option>
+            <option value="manual_demo">Manual / Demo</option>
+            <option value="partially_refunded">Partially Refunded</option>
+            <option value="refunded">Refunded</option>
+            <option value="failed">Payment Failed</option>
+            <option value="cancelled">Cancelled</option>
+            <option value="disputed">Disputed</option>
+          </select>
+        </div>
+
+        {/* Orders Table */}
+        {filteredOrders.length === 0 ? (
+          <div className="px-6 py-12 text-center text-sm text-[var(--text-secondary)]">
+            No orders match the current filters.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[780px] table-fixed text-left text-xs">
+              <colgroup>
+                <col className="w-[24%]" />
+                <col className="w-[20%]" />
+                <col className="w-[10%]" />
+                <col className="w-[12%]" />
+                <col className="w-[14%]" />
+                <col className="w-[13%]" />
+                <col className="w-[7%]" />
+              </colgroup>
+              <thead>
+                <tr className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]/20 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-secondary)]">
+                  <th className="px-5 py-3">Order &amp; Date</th>
+                  <th className="px-3 py-3">Customer</th>
+                  <th className="px-3 py-3">Items</th>
+                  <th className="px-3 py-3">Total</th>
+                  <th className="px-3 py-3">Payment</th>
+                  <th className="px-3 py-3">Fulfillment</th>
+                  <th className="px-4 py-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-hairline)]">
+                {filteredOrders.map((order) => {
+                  const effectiveFulfillment = getEffectiveFulfillmentStatus(order);
+                  const rec = reconcileByOrder.get(order.orderNumber);
+                  const hasAlert =
+                    order.paymentStatus === 'disputed' ||
+                    Boolean(order.paymentMismatchNote) ||
+                    rec?.state === 'mismatch';
+                  const isSelected = selectedOrderNumber === order.orderNumber;
+                  const itemCount = order.itemsSummary.reduce(
+                    (sum, item) => sum + Math.max(1, item.qty || 1),
+                    0
+                  );
+
+                  return (
+                    <tr
+                      key={order.orderNumber}
+                      onClick={() => setSelectedOrderNumber(order.orderNumber)}
+                      className={`cursor-pointer transition-colors ${
+                        isSelected
+                          ? 'bg-[var(--surface-tint)]/65'
+                          : 'hover:bg-[var(--bg-surface-muted)]/45'
+                      }`}
                     >
-                      {timelineOpen ? 'Hide Timeline' : `Timeline (${order.trackingEvents.length})`}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setInvoiceOrder(order)}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--text-primary)] hover:text-[var(--brand-primary-ink)]"
-                    >
-                      <Printer className="h-3 w-3" />
-                      Invoice
-                    </button>
-                  </div>
+                      <td className="px-5 py-3.5">
+                        <div className="flex items-center gap-3">
+                          <span
+                            className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${
+                              hasAlert
+                                ? 'border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-300'
+                                : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            {hasAlert ? (
+                              <AlertTriangle className="h-4 w-4" />
+                            ) : (
+                              <Package className="h-4 w-4" />
+                            )}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="font-mono-num truncate font-bold text-[var(--text-primary)]">
+                              {order.orderNumber}
+                            </p>
+                            <p className="truncate text-[11px] text-[var(--text-secondary)]">
+                              {new Date(order.createdAt).toLocaleDateString()}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-3 py-3.5">
+                        <p className="truncate font-semibold text-[var(--text-primary)]">
+                          {order.customerName}
+                        </p>
+                        <p className="truncate text-[11px] text-[var(--text-secondary)]">
+                          {order.customerEmail}
+                        </p>
+                      </td>
+                      <td className="tabular-nums px-3 py-3.5 text-[var(--text-secondary)]">
+                        {itemCount} item{itemCount === 1 ? '' : 's'}
+                      </td>
+                      <td className="tabular-nums px-3 py-3.5 font-bold text-[var(--text-primary)]">
+                        {order.currencyCode} {order.grandTotalDisplay.toLocaleString()}
+                      </td>
+                      <td className="px-3 py-3.5">
+                        <span
+                          className={`inline-flex max-w-full truncate whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold ${getPaymentBadgeClass(
+                            order.paymentStatus
+                          )}`}
+                        >
+                          {order.paymentStatus === 'manual_demo'
+                            ? 'Demo'
+                            : formatPaymentStatusLabel(order.paymentStatus).split(' ')[0]}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3.5">
+                        <span
+                          className={`inline-flex max-w-full truncate whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold ${getFulfillmentBadgeClass(
+                            effectiveFulfillment
+                          )}`}
+                        >
+                          {effectiveFulfillment}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3.5 text-right">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedOrderNumber(order.orderNumber);
+                          }}
+                          aria-label={`Manage order ${order.orderNumber}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--text-primary)]"
+                        >
+                          <ChevronRight className="h-4 w-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Slide-Over Order Detail Drawer */}
+      {selectedOrder && activeDraft && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-slate-950/50 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Order details for ${selectedOrder.orderNumber}`}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSelectedOrderNumber(null);
+          }}
+        >
+          <div
+            ref={drawerRef}
+            className="flex h-full w-full max-w-xl flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl"
+          >
+            {/* Drawer Header */}
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--border-hairline)] px-6 py-4">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="font-mono-num text-lg font-bold text-[var(--text-primary)]">
+                    {selectedOrder.orderNumber}
+                  </h3>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${getFulfillmentBadgeClass(
+                      getEffectiveFulfillmentStatus(selectedOrder)
+                    )}`}
+                  >
+                    {getEffectiveFulfillmentStatus(selectedOrder)}
+                  </span>
                 </div>
+                <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                  Placed {new Date(selectedOrder.createdAt).toLocaleString()}
+                </p>
               </div>
-
-              {(isDisputed || order.paymentMismatchNote) && (
-                <div
-                  className="mt-3 flex items-start gap-2 border border-red-500/40 bg-red-500/10 p-2.5 text-[11px] text-[var(--status-danger-ink)]"
-                  style={{ borderRadius: 'var(--radius-button)' }}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setInvoiceOrder(selectedOrder)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)]"
                 >
-                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <div>
-                    {isDisputed && (
+                  <Printer className="h-3.5 w-3.5" />
+                  Invoice
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedOrderNumber(null)}
+                  aria-label="Close order details drawer"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Scrollable Drawer Body */}
+            <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5 text-xs">
+              {(selectedOrder.paymentStatus === 'disputed' || selectedOrder.paymentMismatchNote) && (
+                <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-[var(--status-danger-ink)]">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <div className="space-y-1">
+                    {selectedOrder.paymentStatus === 'disputed' && (
                       <p>
-                        <strong>Dispute / Chargeback:</strong> {order.disputeReason || 'Under review'} (status: {order.disputeStatus || 'open'}).
+                        <strong>Dispute / Chargeback:</strong>{' '}
+                        {selectedOrder.disputeReason || 'Under review'} (status:{' '}
+                        {selectedOrder.disputeStatus || 'open'}).
                       </p>
                     )}
-                    {order.paymentMismatchNote && (
+                    {selectedOrder.paymentMismatchNote && (
                       <p>
-                        <strong>Verification Hold:</strong> {order.paymentMismatchNote}
+                        <strong>Verification Hold:</strong> {selectedOrder.paymentMismatchNote}
                       </p>
                     )}
                   </div>
                 </div>
               )}
 
-              {rec && rec.state === 'mismatch' && (
-                <div
-                  className="mt-3 flex flex-wrap items-center justify-between gap-2 border border-amber-500/40 bg-amber-500/10 p-2.5 text-[11px] text-[var(--text-primary)]"
-                  style={{ borderRadius: 'var(--radius-button)' }}
-                >
+              {activeRec && activeRec.state === 'mismatch' && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-[var(--text-primary)]">
                   <span>
-                    <strong>Stripe Reconciliation Mismatch:</strong> {rec.issues.join(' · ')}
+                    <strong>Stripe Mismatch:</strong> {activeRec.issues.join(' · ')}
                   </span>
                   {onSyncReconcileOrder && !isDemoMode && (
                     <button
                       type="button"
-                      onClick={() => void onSyncReconcileOrder(order.orderNumber)}
-                      className="inline-flex h-8 items-center border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 font-semibold hover:border-[var(--brand-primary)]"
-                      style={{ borderRadius: 'var(--radius-button)' }}
+                      onClick={() => void onSyncReconcileOrder(selectedOrder.orderNumber)}
+                      className="inline-flex h-8 items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 font-semibold"
                     >
                       Sync from Stripe
                     </button>
@@ -601,108 +798,171 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                 </div>
               )}
 
-              {/* Fulfillment & Dispatch Controls */}
-              <div className="mt-4 space-y-2 border-t border-[var(--border-hairline)] pt-3">
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
-                  <select
-                    value={draft.fulfillmentStatus}
-                    onChange={(e) => {
-                      const nextFulfillment = e.target.value as FulfillmentStatus;
-                      onOrderStatusDraftsChange((prev) => ({
-                        ...prev,
-                        [order.orderNumber]: {
-                          ...draft,
-                          fulfillmentStatus: nextFulfillment,
-                          status: toLegacyStatusFromFulfillment(nextFulfillment),
-                        },
-                      }));
-                    }}
-                    aria-label={`Fulfillment status for ${order.orderNumber}`}
-                    className="h-9 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2 font-semibold sm:col-span-3"
-                    style={{ borderRadius: 'var(--radius-button)' }}
-                  >
-                    {FULFILLMENT_STATUS_OPTIONS.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    placeholder="Carrier (e.g. DHL, UPS)"
-                    value={draft.carrierName}
-                    onChange={(e) =>
-                      onOrderStatusDraftsChange((prev) => ({
-                        ...prev,
-                        [order.orderNumber]: { ...draft, carrierName: e.target.value },
-                      }))
-                    }
-                    className="h-9 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 sm:col-span-3"
-                    style={{ borderRadius: 'var(--radius-button)' }}
-                  />
-                  <input
-                    type="text"
-                    placeholder="Tracking Number"
-                    value={draft.trackingNumber}
-                    onChange={(e) =>
-                      onOrderStatusDraftsChange((prev) => ({
-                        ...prev,
-                        [order.orderNumber]: { ...draft, trackingNumber: e.target.value },
-                      }))
-                    }
-                    className="font-mono-num h-9 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 sm:col-span-3"
-                    style={{ borderRadius: 'var(--radius-button)' }}
-                  />
-                  <input
-                    type="text"
-                    placeholder="Location (e.g. Austin Dispatch)"
-                    value={draft.location}
-                    onChange={(e) =>
-                      onOrderStatusDraftsChange((prev) => ({
-                        ...prev,
-                        [order.orderNumber]: { ...draft, location: e.target.value },
-                      }))
-                    }
-                    className="h-9 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 sm:col-span-3"
-                    style={{ borderRadius: 'var(--radius-button)' }}
-                  />
+              {/* Customer & Summary Grid */}
+              <div className="grid grid-cols-1 gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]/45 p-4 sm:grid-cols-2">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-secondary)]">
+                    Customer
+                  </p>
+                  <p className="mt-1 font-bold text-[var(--text-primary)]">{selectedOrder.customerName}</p>
+                  <p className="text-[var(--text-secondary)]">{selectedOrder.customerEmail}</p>
+                  <p className="mt-1 text-[var(--text-secondary)]">{selectedOrder.shippingAddress}</p>
                 </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
-                  <input
-                    type="text"
-                    placeholder="Optional tracking milestone note (e.g. Dispatched with courier)"
-                    value={draft.note}
-                    onChange={(e) =>
-                      onOrderStatusDraftsChange((prev) => ({
-                        ...prev,
-                        [order.orderNumber]: { ...draft, note: e.target.value },
-                      }))
-                    }
-                    className="h-9 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 sm:col-span-7"
-                    style={{ borderRadius: 'var(--radius-button)' }}
-                  />
-                  <label className="inline-flex items-center gap-1.5 px-1 text-[11px] font-semibold sm:col-span-3">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-secondary)]">
+                    Payment &amp; Total
+                  </p>
+                  <p className="tabular-nums mt-1 text-base font-bold text-[var(--text-primary)]">
+                    {selectedOrder.currencyCode} {selectedOrder.grandTotalDisplay.toLocaleString()}
+                  </p>
+                  <p className="mt-0.5 text-[var(--text-secondary)]">
+                    {formatPaymentStatusLabel(selectedOrder.paymentStatus)}
+                    {selectedOrder.stockState ? ` · Stock: ${selectedOrder.stockState}` : ''}
+                  </p>
+                  {activeRefunded > 0 && (
+                    <p className="tabular-nums mt-0.5 font-semibold text-[var(--status-danger-ink)]">
+                      Refunded: {selectedOrder.currencyCode} {activeRefunded.toLocaleString()}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Line Items */}
+              <div>
+                <h4 className="font-display text-xs font-bold uppercase tracking-[0.04em] text-[var(--text-secondary)]">
+                  Order Items ({selectedOrder.itemsSummary.length})
+                </h4>
+                <ul className="mt-2 divide-y divide-[var(--border-hairline)] rounded-2xl border border-[var(--border-hairline)]">
+                  {selectedOrder.itemsSummary.map((line, idx) => (
+                    <li key={`${line.sku}-${idx}`} className="flex items-center justify-between gap-3 px-4 py-3">
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-[var(--text-primary)]">{line.name}</p>
+                        <p className="font-mono-num text-[11px] text-[var(--text-secondary)]">
+                          {line.sku} · Qty {line.qty}
+                        </p>
+                      </div>
+                      <span className="tabular-nums shrink-0 font-semibold text-[var(--text-primary)]">
+                        {selectedOrder.currencyCode} {(line.unitDisplay * line.qty).toLocaleString()}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* Fulfillment & Dispatch Form */}
+              <div className="space-y-3 rounded-2xl border border-[var(--border-hairline)] p-4">
+                <h4 className="font-display text-sm font-bold text-[var(--text-primary)]">
+                  Fulfillment &amp; Tracking
+                </h4>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <label className="block">
+                    <span className="text-[11px] font-medium text-[var(--text-secondary)]">Fulfillment Status</span>
+                    <select
+                      value={activeDraft.fulfillmentStatus}
+                      onChange={(e) => {
+                        const nextFulfillment = e.target.value as FulfillmentStatus;
+                        onOrderStatusDraftsChange((prev) => ({
+                          ...prev,
+                          [selectedOrder.orderNumber]: {
+                            ...activeDraft,
+                            fulfillmentStatus: nextFulfillment,
+                            status: toLegacyStatusFromFulfillment(nextFulfillment),
+                          },
+                        }));
+                      }}
+                      aria-label={`Fulfillment status for ${selectedOrder.orderNumber}`}
+                      className="mt-1 h-9 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]/60 px-2.5 font-semibold"
+                    >
+                      {FULFILLMENT_STATUS_OPTIONS.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="text-[11px] font-medium text-[var(--text-secondary)]">Location</span>
                     <input
-                      type="checkbox"
-                      checked={draft.notifyCustomer}
+                      type="text"
+                      placeholder="e.g. Austin Dispatch"
+                      value={activeDraft.location}
                       onChange={(e) =>
                         onOrderStatusDraftsChange((prev) => ({
                           ...prev,
-                          [order.orderNumber]: { ...draft, notifyCustomer: e.target.checked },
+                          [selectedOrder.orderNumber]: { ...activeDraft, location: e.target.value },
+                        }))
+                      }
+                      className="mt-1 h-9 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]/60 px-3"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-[11px] font-medium text-[var(--text-secondary)]">Carrier</span>
+                    <input
+                      type="text"
+                      placeholder="e.g. DHL, UPS"
+                      value={activeDraft.carrierName}
+                      onChange={(e) =>
+                        onOrderStatusDraftsChange((prev) => ({
+                          ...prev,
+                          [selectedOrder.orderNumber]: { ...activeDraft, carrierName: e.target.value },
+                        }))
+                      }
+                      className="mt-1 h-9 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]/60 px-3"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-[11px] font-medium text-[var(--text-secondary)]">Tracking #</span>
+                    <input
+                      type="text"
+                      placeholder="Tracking Number"
+                      value={activeDraft.trackingNumber}
+                      onChange={(e) =>
+                        onOrderStatusDraftsChange((prev) => ({
+                          ...prev,
+                          [selectedOrder.orderNumber]: { ...activeDraft, trackingNumber: e.target.value },
+                        }))
+                      }
+                      className="font-mono-num mt-1 h-9 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]/60 px-3"
+                    />
+                  </label>
+                </div>
+                <label className="block">
+                  <span className="text-[11px] font-medium text-[var(--text-secondary)]">Tracking Milestone Note</span>
+                  <input
+                    type="text"
+                    placeholder="Optional note (e.g. Dispatched with courier)"
+                    value={activeDraft.note}
+                    onChange={(e) =>
+                      onOrderStatusDraftsChange((prev) => ({
+                        ...prev,
+                        [selectedOrder.orderNumber]: { ...activeDraft, note: e.target.value },
+                      }))
+                    }
+                    className="mt-1 h-9 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]/60 px-3"
+                  />
+                </label>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <label className="inline-flex items-center gap-2 text-[11px] font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={activeDraft.notifyCustomer}
+                      onChange={(e) =>
+                        onOrderStatusDraftsChange((prev) => ({
+                          ...prev,
+                          [selectedOrder.orderNumber]: { ...activeDraft, notifyCustomer: e.target.checked },
                         }))
                       }
                     />
-                    Email customer on dispatch/update
+                    Email customer on update
                   </label>
                   <button
                     type="button"
                     disabled={isDemoMode}
-                    onClick={() => onUpdateOrder(order.orderNumber)}
-                    className="h-9 font-semibold disabled:cursor-not-allowed disabled:opacity-55 sm:col-span-2"
+                    onClick={() => onUpdateOrder(selectedOrder.orderNumber)}
+                    className="h-9 rounded-xl px-4 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-55"
                     style={{
                       backgroundColor: 'var(--brand-primary)',
                       color: 'var(--on-primary)',
-                      borderRadius: 'var(--radius-button)',
                     }}
                   >
                     {isDemoMode ? 'Demo View' : 'Update Order'}
@@ -710,25 +970,87 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                 </div>
               </div>
 
-              {/* Internal Notes */}
+              {/* Refund Panel (Stripe Live Eligible) */}
+              {activeCanRefund && (
+                <div className="space-y-3 rounded-2xl border border-rose-500/30 bg-rose-500/5 p-4">
+                  <h4 className="font-display text-sm font-bold text-[var(--status-danger-ink)]">
+                    Issue Stripe Refund
+                  </h4>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <input
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      max={String(activeRemaining)}
+                      placeholder={`Blank = full (${activeRemaining})`}
+                      value={refundAmounts[selectedOrder.orderNumber] || ''}
+                      onChange={(e) =>
+                        setRefundAmounts((prev) => ({ ...prev, [selectedOrder.orderNumber]: e.target.value }))
+                      }
+                      aria-label={`Refund amount for ${selectedOrder.orderNumber}`}
+                      className="tabular-nums h-9 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3"
+                    />
+                    <select
+                      value={refundReasons[selectedOrder.orderNumber] || 'requested_by_customer'}
+                      onChange={(e) =>
+                        setRefundReasons((prev) => ({
+                          ...prev,
+                          [selectedOrder.orderNumber]: e.target.value as
+                            | 'duplicate'
+                            | 'fraudulent'
+                            | 'requested_by_customer',
+                        }))
+                      }
+                      aria-label={`Refund reason for ${selectedOrder.orderNumber}`}
+                      className="h-9 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5"
+                    >
+                      <option value="requested_by_customer">Requested by Customer</option>
+                      <option value="duplicate">Duplicate Charge</option>
+                      <option value="fraudulent">Fraudulent</option>
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={refundingOrder === selectedOrder.orderNumber}
+                    onClick={() => {
+                      const rawAmt = (refundAmounts[selectedOrder.orderNumber] || '').trim();
+                      const parsed = rawAmt ? Number(rawAmt) : undefined;
+                      void onRefundOrder?.(selectedOrder.orderNumber, {
+                        amountDisplay:
+                          typeof parsed === 'number' && Number.isFinite(parsed) && parsed > 0
+                            ? parsed
+                            : undefined,
+                        reason: refundReasons[selectedOrder.orderNumber] || 'requested_by_customer',
+                      });
+                    }}
+                    className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-rose-500/40 bg-[var(--bg-surface)] font-semibold text-[var(--status-danger-ink)] hover:border-rose-500 disabled:opacity-55"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    {refundingOrder === selectedOrder.orderNumber ? 'Refunding...' : 'Issue Stripe Refund'}
+                  </button>
+                </div>
+              )}
+
+              {/* Internal Staff Notes */}
               {onAddOrderNote && (
-                <div className="mt-3 space-y-2 border-t border-[var(--border-hairline)] pt-3">
-                  {order.internalNotes && order.internalNotes.length > 0 && (
-                    <div className="space-y-1">
-                      <p className="text-[11px] font-semibold text-[var(--text-secondary)]">
-                        Internal Notes ({order.internalNotes.length})
-                      </p>
-                      {order.internalNotes.map((n) => (
+                <div className="space-y-2.5 rounded-2xl border border-[var(--border-hairline)] p-4">
+                  <h4 className="font-display text-sm font-bold text-[var(--text-primary)]">
+                    Internal Notes ({selectedOrder.internalNotes?.length || 0})
+                  </h4>
+                  {selectedOrder.internalNotes && selectedOrder.internalNotes.length > 0 && (
+                    <div className="space-y-1.5">
+                      {selectedOrder.internalNotes.map((n) => (
                         <div
                           key={n.id}
-                          className="border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2.5 py-1.5 text-[11px]"
-                          style={{ borderRadius: 'var(--radius-button)' }}
+                          className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]/50 px-3 py-2 text-[11px]"
                         >
-                          <span className="font-semibold text-[var(--text-primary)]">{n.author}:</span>{' '}
-                          <span className="text-[var(--text-secondary)]">{n.text}</span>
-                          <span className="ml-2 font-mono-num text-[10px] text-[var(--text-secondary)]">
+                          <p>
+                            <span className="font-semibold text-[var(--text-primary)]">{n.author}:</span>{' '}
+                            <span className="text-[var(--text-secondary)]">{n.text}</span>
+                          </p>
+                          <p className="mt-0.5 text-[10px] text-[var(--text-secondary)]">
                             {new Date(n.createdAt).toLocaleString()}
-                          </span>
+                          </p>
                         </div>
                       ))}
                     </div>
@@ -736,116 +1058,58 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                   <div className="flex gap-2">
                     <input
                       type="text"
-                      placeholder="Add internal staff note (not visible to customer)..."
-                      value={noteDrafts[order.orderNumber] || ''}
+                      placeholder="Add internal staff note..."
+                      value={noteDrafts[selectedOrder.orderNumber] || ''}
                       onChange={(e) =>
-                        setNoteDrafts((prev) => ({ ...prev, [order.orderNumber]: e.target.value }))
+                        setNoteDrafts((prev) => ({ ...prev, [selectedOrder.orderNumber]: e.target.value }))
                       }
-                      aria-label={`Internal note for ${order.orderNumber}`}
-                      className="h-8 flex-1 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-xs"
-                      style={{ borderRadius: 'var(--radius-button)' }}
+                      aria-label={`Internal note for ${selectedOrder.orderNumber}`}
+                      className="h-9 flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]/60 px-3 text-xs"
                     />
                     <button
                       type="button"
-                      disabled={isDemoMode || !(noteDrafts[order.orderNumber] || '').trim()}
+                      disabled={isDemoMode || !(noteDrafts[selectedOrder.orderNumber] || '').trim()}
                       onClick={() => {
-                        const text = (noteDrafts[order.orderNumber] || '').trim();
+                        const text = (noteDrafts[selectedOrder.orderNumber] || '').trim();
                         if (!text) return;
-                        void onAddOrderNote(order.orderNumber, text);
-                        setNoteDrafts((prev) => ({ ...prev, [order.orderNumber]: '' }));
+                        void onAddOrderNote(selectedOrder.orderNumber, text);
+                        setNoteDrafts((prev) => ({ ...prev, [selectedOrder.orderNumber]: '' }));
                       }}
-                      className="inline-flex h-8 items-center gap-1 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 text-[11px] font-semibold hover:border-[var(--brand-primary)] disabled:opacity-50"
-                      style={{ borderRadius: 'var(--radius-button)' }}
+                      className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold hover:border-[var(--brand-primary)] disabled:opacity-50"
                     >
-                      <MessageSquarePlus className="h-3 w-3" />
-                      Add Note
+                      <MessageSquarePlus className="h-3.5 w-3.5" />
+                      Add
                     </button>
                   </div>
                 </div>
               )}
 
               {/* Activity Timeline */}
-              {timelineOpen && (
-                <ol className="mt-3 space-y-1.5 border-t border-[var(--border-hairline)] pt-3">
-                  {order.trackingEvents.map((ev, idx) => (
+              <div>
+                <h4 className="font-display text-xs font-bold uppercase tracking-[0.04em] text-[var(--text-secondary)]">
+                  Activity Timeline ({selectedOrder.trackingEvents.length})
+                </h4>
+                <ol className="mt-2 space-y-2">
+                  {selectedOrder.trackingEvents.map((ev, idx) => (
                     <li
                       key={`${ev.statusLabel}-${idx}`}
-                      className="flex flex-wrap items-baseline justify-between gap-2 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 py-2 text-[11px]"
-                      style={{ borderRadius: 'var(--radius-button)' }}
+                      className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]/40 px-3.5 py-2.5 text-[11px]"
                     >
-                      <div>
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
                         <span className="font-semibold text-[var(--text-primary)]">{ev.statusLabel}</span>
-                        <span className="ml-2 text-[var(--brand-primary-ink)]">{ev.location}</span>
-                        <p className="text-[var(--text-secondary)]">{ev.note}</p>
+                        <span className="text-[10px] text-[var(--text-secondary)]">
+                          {new Date(ev.timestamp).toLocaleString()}
+                        </span>
                       </div>
-                      <span className="font-mono-num text-[10px] text-[var(--text-secondary)]">
-                        {new Date(ev.timestamp).toLocaleString()}
-                      </span>
+                      <p className="text-[var(--brand-primary-ink)]">{ev.location}</p>
+                      <p className="text-[var(--text-secondary)]">{ev.note}</p>
                     </li>
                   ))}
                 </ol>
-              )}
-
-              {canRefund && (
-                <div className="mt-3 grid grid-cols-1 gap-2 border-t border-[var(--border-hairline)] pt-3 sm:grid-cols-12">
-                  <input
-                    type="number"
-                    min="0.01"
-                    step="0.01"
-                    max={String(remainingDisplay)}
-                    placeholder={`Partial amount (blank = full ${remainingDisplay})`}
-                    value={refundAmounts[order.orderNumber] || ''}
-                    onChange={(e) =>
-                      setRefundAmounts((prev) => ({ ...prev, [order.orderNumber]: e.target.value }))
-                    }
-                    aria-label={`Refund amount for ${order.orderNumber}`}
-                    className="font-mono-num h-9 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-3 sm:col-span-5"
-                    style={{ borderRadius: 'var(--radius-button)' }}
-                  />
-                  <select
-                    value={refundReasons[order.orderNumber] || 'requested_by_customer'}
-                    onChange={(e) =>
-                      setRefundReasons((prev) => ({
-                        ...prev,
-                        [order.orderNumber]: e.target.value as
-                          | 'duplicate'
-                          | 'fraudulent'
-                          | 'requested_by_customer',
-                      }))
-                    }
-                    aria-label={`Refund reason for ${order.orderNumber}`}
-                    className="h-9 border border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] px-2 sm:col-span-4"
-                    style={{ borderRadius: 'var(--radius-button)' }}
-                  >
-                    <option value="requested_by_customer">Requested by Customer</option>
-                    <option value="duplicate">Duplicate Charge</option>
-                    <option value="fraudulent">Fraudulent</option>
-                  </select>
-                  <button
-                    type="button"
-                    disabled={refundingOrder === order.orderNumber}
-                    onClick={() => {
-                      const rawAmt = (refundAmounts[order.orderNumber] || '').trim();
-                      const parsed = rawAmt ? Number(rawAmt) : undefined;
-                      void onRefundOrder?.(order.orderNumber, {
-                        amountDisplay:
-                          typeof parsed === 'number' && Number.isFinite(parsed) && parsed > 0
-                            ? parsed
-                            : undefined,
-                        reason: refundReasons[order.orderNumber] || 'requested_by_customer',
-                      });
-                    }}
-                    className="inline-flex h-9 items-center justify-center gap-1.5 border border-red-500/40 bg-[var(--bg-surface)] font-semibold text-[var(--status-danger-ink)] hover:border-red-500 disabled:opacity-55 sm:col-span-3"
-                    style={{ borderRadius: 'var(--radius-button)' }}
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    {refundingOrder === order.orderNumber ? 'Refunding...' : 'Issue Stripe Refund'}
-                  </button>
-                </div>
-              )}
+              </div>
             </div>
-          );
-        })
+          </div>
+        </div>
       )}
 
       {/* Printable Order Summary / Invoice Modal */}
@@ -861,8 +1125,7 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
         >
           <div
             ref={invoiceModalRef}
-            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 text-[var(--text-primary)] shadow-2xl"
-            style={{ borderRadius: 'var(--radius-card)' }}
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 text-[var(--text-primary)] shadow-2xl"
           >
             <div className="flex items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
               <div>
@@ -876,11 +1139,10 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex h-9 items-center gap-1.5 px-3 text-xs font-semibold"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold"
                   style={{
                     backgroundColor: 'var(--brand-primary)',
                     color: 'var(--on-primary)',
-                    borderRadius: 'var(--radius-button)',
                   }}
                 >
                   <Printer className="h-3.5 w-3.5" />
@@ -890,8 +1152,7 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                   type="button"
                   onClick={() => setInvoiceOrder(null)}
                   aria-label="Close invoice"
-                  className="inline-flex h-9 w-9 items-center justify-center border border-[var(--border-hairline)]"
-                  style={{ borderRadius: 'var(--radius-button)' }}
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)]"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -936,11 +1197,11 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                         {line.buildName ? ` · ${line.buildName}` : ''}
                       </p>
                     </td>
-                    <td className="font-mono-num py-2 text-right">{line.qty}</td>
-                    <td className="font-mono-num py-2 text-right">
+                    <td className="tabular-nums py-2 text-right">{line.qty}</td>
+                    <td className="tabular-nums py-2 text-right">
                       {invoiceOrder.currencyCode} {line.unitDisplay.toLocaleString()}
                     </td>
-                    <td className="font-mono-num py-2 text-right font-semibold">
+                    <td className="tabular-nums py-2 text-right font-semibold">
                       {invoiceOrder.currencyCode} {(line.unitDisplay * line.qty).toLocaleString()}
                     </td>
                   </tr>
@@ -951,7 +1212,7 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
             <dl className="mt-4 space-y-1 border-t border-[var(--border-hairline)] pt-3 text-xs sm:ml-auto sm:w-64">
               <div className="flex justify-between">
                 <dt className="text-[var(--text-secondary)]">Subtotal</dt>
-                <dd className="font-mono-num">
+                <dd className="tabular-nums">
                   {invoiceOrder.currencyCode} {invoiceOrder.subtotalDisplay.toLocaleString()}
                 </dd>
               </div>
@@ -959,7 +1220,7 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                 <dt className="text-[var(--text-secondary)]">
                   Shipping ({invoiceOrder.shippingMethodName || 'Standard'})
                 </dt>
-                <dd className="font-mono-num">
+                <dd className="tabular-nums">
                   {(invoiceOrder.shippingCostDisplay ?? 0) === 0
                     ? 'Free'
                     : `${invoiceOrder.currencyCode} ${(invoiceOrder.shippingCostDisplay ?? 0).toLocaleString()}`}
@@ -967,7 +1228,7 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
               </div>
               <div className="flex justify-between border-t border-[var(--border-hairline)] pt-2 text-sm font-bold">
                 <dt>Grand Total</dt>
-                <dd className="font-mono-num">
+                <dd className="tabular-nums">
                   {invoiceOrder.currencyCode} {invoiceOrder.grandTotalDisplay.toLocaleString()}
                 </dd>
               </div>
@@ -978,4 +1239,3 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
     </div>
   );
 };
-

@@ -119,3 +119,59 @@ test('computeAdminDashboardMetrics handles empty store cleanly with zero NaN val
   assert.equal(m.recentOrders.length, 0);
   assert.equal(m.alerts.length, 0);
 });
+
+test('filterOrdersByDateRange filters by 7d, 30d, 90d, year, and all', async () => {
+  const { filterOrdersByDateRange } = await import('./adminAnalytics');
+  const now = Date.parse('2026-06-15T12:00:00Z');
+  const sample = [
+    { orderNumber: 'O-1', createdAt: '2026-06-12T10:00:00Z' }, // 3d ago
+    { orderNumber: 'O-2', createdAt: '2026-05-25T10:00:00Z' }, // 21d ago
+    { orderNumber: 'O-3', createdAt: '2026-04-01T10:00:00Z' }, // 75d ago
+    { orderNumber: 'O-4', createdAt: '2025-12-20T10:00:00Z' }, // prior year
+  ] as Order[];
+
+  assert.deepEqual(filterOrdersByDateRange(sample, '7d', now, 2026).map((o) => o.orderNumber), ['O-1']);
+  assert.deepEqual(filterOrdersByDateRange(sample, '30d', now, 2026).map((o) => o.orderNumber), ['O-1', 'O-2']);
+  assert.deepEqual(filterOrdersByDateRange(sample, '90d', now, 2026).map((o) => o.orderNumber), ['O-1', 'O-2', 'O-3']);
+  assert.deepEqual(filterOrdersByDateRange(sample, 'year', now, 2026).map((o) => o.orderNumber), ['O-1', 'O-2', 'O-3']);
+  assert.equal(filterOrdersByDateRange(sample, 'all', now, 2026).length, 4);
+});
+
+test('buildOverviewMetricsCsv neutralizes spreadsheet formulas and includes sections', async () => {
+  const { buildOverviewMetricsCsv } = await import('./adminAnalytics');
+  const m = computeAdminDashboardMetrics({
+    orders: [
+      {
+        orderNumber: 'SB-9001',
+        customerName: '=HYPERLINK("http://evil")',
+        customerEmail: 'a@example.com',
+        shippingAddress: '1 Main',
+        currencyCode: 'USD',
+        subtotalDisplay: 100,
+        storefrontSaleSavingsDisplay: 0,
+        buildTierDiscountDisplay: 0,
+        promoDiscountDisplay: 0,
+        grandTotalDisplay: 100,
+        status: 'Shipped',
+        fulfillmentStatus: 'Shipped',
+        paymentStatus: 'paid',
+        itemsSummary: [{ sku: 'X', name: 'Test Item', qty: 1, unitDisplay: 100 }],
+        trackingEvents: [],
+        createdAt: '2026-05-01T10:00:00Z',
+      } as Order,
+    ],
+    products: [],
+    builds: [],
+    promotions: [],
+    referralLedger: [],
+    legalDocuments: [],
+    referenceYear: 2026,
+  });
+
+  const csv = buildOverviewMetricsCsv(m, 'Last 30 Days');
+  assert.ok(csv.includes('Last 30 Days'));
+  assert.ok(csv.includes('SB-9001'));
+  assert.ok(csv.includes("'=HYPERLINK"));
+  assert.ok(csv.includes('Monthly Series'));
+});
+

@@ -5,15 +5,23 @@ import {
   Box,
   Boxes,
   Calendar,
+  Download,
   Package,
   SlidersHorizontal,
 } from 'lucide-react';
-import type { AdminDashboardMetrics } from '../../lib/adminAnalytics';
+import {
+  buildOverviewMetricsCsv,
+  OVERVIEW_DATE_RANGE_OPTIONS,
+  type AdminDashboardMetrics,
+  type OverviewDateRange,
+} from '../../lib/adminAnalytics';
 import type { AdminTab } from './types';
 
 export interface AdminOverviewTabProps {
   metrics: AdminDashboardMetrics;
   storeName: string;
+  dateRange: OverviewDateRange;
+  onDateRangeChange: (next: OverviewDateRange) => void;
   onOpenTab: (tab: AdminTab, options?: { productSearch?: string }) => void;
 }
 
@@ -33,6 +41,8 @@ function formatCompactMoney(amount: number, currencyCode: string): string {
 export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
   metrics,
   storeName,
+  dateRange,
+  onDateRangeChange,
   onOpenTab,
 }) => {
   const [barMetric, setBarMetric] = React.useState<'orders' | 'revenue'>('orders');
@@ -40,6 +50,22 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
   const [areaTab, setAreaTab] = React.useState<'overview' | 'revenue' | 'orders'>('overview');
   const [hoveredMonth, setHoveredMonth] = React.useState<number | null>(null);
   const [hoveredAreaIdx, setHoveredAreaIdx] = React.useState<number | null>(null);
+
+  const activeRangeLabel =
+    OVERVIEW_DATE_RANGE_OPTIONS.find((opt) => opt.id === dateRange)?.label || 'This Year';
+
+  const handleExportOverviewCsv = () => {
+    const csv = buildOverviewMetricsCsv(metrics, activeRangeLabel);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `admin-overview-${dateRange}-${metrics.year}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
 
   const gaugePercent =
     gaugeMode === 'stock' ? metrics.inStockHealthPercent : metrics.fulfillmentCompletionPercent;
@@ -107,7 +133,44 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
 
   return (
     <div className="space-y-6">
-      <h1 className="sr-only">{storeName} Admin Dashboard Overview</h1>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="font-display text-xl font-bold text-[var(--text-primary)] sm:text-2xl">
+            Dashboard
+          </h1>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Live orders, revenue, and catalog health for {storeName} · {activeRangeLabel}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1">
+            <Calendar className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
+            <label htmlFor="overview-date-range" className="sr-only">
+              Filter dashboard date range
+            </label>
+            <select
+              id="overview-date-range"
+              value={dateRange}
+              onChange={(e) => onDateRangeChange(e.target.value as OverviewDateRange)}
+              className="h-7 bg-transparent pr-1 text-xs font-semibold text-[var(--text-primary)] focus:outline-none"
+            >
+              {OVERVIEW_DATE_RANGE_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button
+            type="button"
+            onClick={handleExportOverviewCsv}
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand-primary)]"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>Export CSV</span>
+          </button>
+        </div>
+      </div>
 
       {/* Row 1: Left (2 KPI cards + Monthly Bar Chart) | Right (Semi-Circle Gauge Card) */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
@@ -438,7 +501,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
             </div>
             <span className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-semibold text-[var(--text-primary)]">
               <Calendar className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-              Jan – Dec {metrics.year}
+              {activeRangeLabel} ({metrics.year})
             </span>
           </div>
         </div>

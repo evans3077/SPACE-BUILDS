@@ -21,7 +21,11 @@ import { getEffectiveFulfillmentStatus } from '../lib/orderStatus';
 import { getTopicLabelForFaqTopic } from '../lib/storefrontFaqs';
 import { applyThemeToDocument } from '../theme/applyTheme';
 import { buildValidatedColorSchemeFromPalette } from '../lib/colorPreview';
-import { computeAdminDashboardMetrics } from '../lib/adminAnalytics';
+import {
+  computeAdminDashboardMetrics,
+  filterOrdersByDateRange,
+  type OverviewDateRange,
+} from '../lib/adminAnalytics';
 import { AdminBuildsTab } from './admin/AdminBuildsTab';
 import { AdminCatalogTab } from './admin/AdminCatalogTab';
 import { AdminFaqsTab } from './admin/AdminFaqsTab';
@@ -92,6 +96,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
   const [data, setData] = React.useState<AdminOverviewPayload | null>(null);
   const [activeTab, setActiveTab] = React.useState<AdminTab>('overview');
+  const [overviewDateRange, setOverviewDateRange] = React.useState<OverviewDateRange>('all');
   const [toast, setToast] = React.useState('');
   const [errorBanner, setErrorBanner] = React.useState('');
 
@@ -308,8 +313,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       data.currencies.find((c) => c.code === 'USD')?.code ||
       data.currencies[0]?.code ||
       'USD';
+    const scopedOrders = filterOrdersByDateRange(data.orders, overviewDateRange);
     return computeAdminDashboardMetrics({
-      orders: data.orders,
+      orders: scopedOrders,
       products: data.products,
       builds: data.builds,
       promotions: data.promotions,
@@ -318,7 +324,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       currencies: data.currencies,
       baseCurrencyCode: baseCurrency,
     });
-  }, [data]);
+  }, [data, overviewDateRange]);
 
   if (!adminAuthenticated && !isDemoMode) {
     return (
@@ -1030,6 +1036,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         <AdminOverviewTab
           metrics={dashboardMetrics}
           storeName={data.storeProfile.storeName}
+          dateRange={overviewDateRange}
+          onDateRangeChange={setOverviewDateRange}
           onOpenTab={handleSelectShellTab}
         />
       )}
